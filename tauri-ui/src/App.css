@@ -211,6 +211,34 @@ html [data-slot='button']:not(.window-control) {
   @apply w-5.5 h-5.5 pointer-events-none;
 }
 
+@media (width > 1024px) {
+  .app-frame .app-sidebar {
+    @apply border-sidebar-border bg-sidebar text-sidebar-foreground;
+  }
+
+  .app-frame .primary-nav .onesync-nav-item {
+    @apply rounded-md text-sm/5 text-sidebar-foreground;
+  }
+
+  .app-frame .primary-nav .onesync-nav-item[aria-current='page'] {
+    @apply bg-sidebar-accent font-medium text-sidebar-accent-foreground;
+  }
+
+  .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
+    @apply bg-sidebar-primary;
+  }
+
+  .primary-nav .onesync-nav-icon svg {
+    @apply size-4;
+  }
+
+  @media (hover: hover) {
+    .app-frame .primary-nav .onesync-nav-item:hover:not([aria-current='page']) {
+      @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    }
+  }
+}
+
 .app-sidebar--collapsed {
   @apply px-1;
   @apply [padding-block-start:--spacing(2)];
@@ -1334,7 +1362,11 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 
 @media (hover: none) {
   .app-frame .primary-nav .onesync-nav-item:hover:not([aria-current='page']) {
-    @apply rounded-none text-foreground bg-transparent;
+    @apply bg-transparent;
+
+    @media (max-width: 1024px) {
+      @apply rounded-none text-foreground;
+    }
   }
 }
 

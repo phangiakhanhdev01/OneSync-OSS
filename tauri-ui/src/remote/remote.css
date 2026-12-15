@@ -269,6 +269,39 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply pointer-events-none absolute inset-y-3 start-1 ms-0 w-0.75 rounded-full bg-action content-[''];
 }
 
+@media (width > 1024px) {
+  .remote-shell .remote-sidebar {
+    @apply border-sidebar-border bg-sidebar text-sidebar-foreground;
+  }
+
+  .remote-primary-nav .remote-nav-item {
+    @apply text-sm/5 text-sidebar-foreground;
+  }
+
+  .remote-primary-nav .remote-nav-item[aria-current='page'],
+  .remote-primary-nav .remote-nav-item[aria-current='page']:hover {
+    @apply bg-sidebar-accent font-medium text-sidebar-accent-foreground;
+  }
+
+  .remote-primary-nav .remote-nav-item[aria-current='page']::after {
+    @apply bg-sidebar-primary;
+  }
+
+  .remote-primary-nav .remote-nav-item .onesync-nav-icon svg {
+    @apply size-4;
+  }
+
+  .remote-sidebar .remote-sidebar__footer {
+    @apply border-sidebar-border text-sidebar-foreground;
+  }
+
+  @media (hover: hover) {
+    .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
+      @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    }
+  }
+}
+
 .remote-nav-item__label {
   @apply min-w-0 wrap-anywhere;
 }
@@ -1005,7 +1038,11 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 @media (hover: none) {
   .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
-    @apply bg-transparent text-foreground;
+    @apply bg-transparent;
+
+    @media (max-width: 1024px) {
+      @apply text-foreground;
+    }
   }
 }
 

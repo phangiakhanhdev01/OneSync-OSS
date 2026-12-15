@@ -2592,23 +2592,50 @@ async function run() {
       0,
       'First-run Overview should offer an add-profile action without rendering the status banner.',
     )
-    const navigationRadius = await page.evaluate(() => ({
-      item: getComputedStyle(document.querySelector('.primary-nav .onesync-nav-item')).borderRadius,
-      toggle: getComputedStyle(document.querySelector('.sidebar-collapse-toggle')).borderRadius,
-    }))
-    assert.deepEqual(navigationRadius, { item: '8px', toggle: '0px' })
-    const navigationScale = await page.evaluate(() => ({
-      labelSize: Number.parseFloat(
-        getComputedStyle(document.querySelector('.primary-nav .onesync-nav-item')).fontSize,
-      ),
-      iconWidth: Math.round(
-        document.querySelector('.primary-nav .onesync-nav-icon svg')?.getBoundingClientRect()
-          .width ?? 0,
-      ),
-    }))
-    assert.ok(
-      navigationScale.labelSize >= 18 && navigationScale.iconWidth >= 22,
-      `Desktop navigation labels and icons should be large enough to scan: ${JSON.stringify(navigationScale)}`,
+    const navigationStyle = await page
+      .locator('.primary-nav .onesync-nav-item[aria-current="page"]')
+      .evaluate((item) => {
+        const style = getComputedStyle(item)
+        const sidebar = getComputedStyle(item.closest('.app-sidebar'))
+        // The Vite bundle may minify OKLCH lightness to a percentage.
+        const color = document.createElement('canvas').getContext('2d')
+        const normalize = (value) => {
+          color.fillStyle = value.trim()
+          return color.fillStyle
+        }
+        return {
+          wide: matchMedia('(width > 1024px)').matches,
+          item: style.borderRadius,
+          labelSize: style.fontSize,
+          iconWidth: item.querySelector('svg').getBoundingClientRect().width,
+          surface:
+            normalize(sidebar.backgroundColor) === normalize(sidebar.getPropertyValue('--sidebar')),
+          selection:
+            normalize(style.backgroundColor) ===
+            normalize(style.getPropertyValue('--sidebar-accent')),
+          toggle: getComputedStyle(document.querySelector('.sidebar-collapse-toggle')).borderRadius,
+        }
+      })
+    const { wide, surface, selection, ...navigationAppearance } = navigationStyle
+    if (wide) {
+      assert.equal(surface, true, 'Wide Sidebar uses the Rhea surface token')
+      assert.equal(selection, true, 'Wide Sidebar uses the Rhea selection token')
+    }
+    assert.deepEqual(
+      navigationAppearance,
+      wide
+        ? {
+            item: '8px',
+            labelSize: '14px',
+            iconWidth: 16,
+            toggle: '0px',
+          }
+        : {
+            item: '8px',
+            labelSize: '18px',
+            iconWidth: 22,
+            toggle: '0px',
+          },
     )
     console.log('[native-ui] Overview rendered')
     const windowControlsLayout = await page

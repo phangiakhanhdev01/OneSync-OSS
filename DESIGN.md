@@ -50,8 +50,13 @@ dialog, menu, popover and tooltip portals share the same colors.
 Use the official Radix Rhea [Sidebar slots](tauri-ui/src/components/ui/sidebar.tsx)
 for Desktop and LAN navigation. The same menu becomes a horizontal row at the
 existing narrow breakpoint, without a modal drawer. Preserve the persisted
-collapse state, active marker, native title bar, page order, and accessible names. Use the shared 32px desktop and 40px narrow form control heights with
-44px touch targets where needed. Preserve keyboard focus, visible loading,
+collapse state, active marker, native title bar, page order, and accessible names.
+Above 1024px, use the Rhea sidebar surface, border, hover and selection tokens,
+14px labels and 16px icons. Keep the lightly rounded rectangular hover and
+selection fills (`rounded-md`) and the OneSync active marker in `sidebar-primary`.
+Retain button hit areas, sidebar widths, and compact styling. Use the shared
+32px desktop and 40px narrow form control heights with 44px touch targets where
+needed. Preserve keyboard focus, visible loading,
 empty, error and success states, and English/Vietnamese strings. Keep History
 tables scrollable, use compact rows on touch widths, and keep pagination
 visible beneath the data. Maintain the existing LAN CSP: use static CSS and

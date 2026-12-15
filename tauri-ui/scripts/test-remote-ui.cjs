@@ -943,6 +943,7 @@ async function verifyFocusOwnership(browser, base) {
   try {
     for (const [width, theme, forcedColors] of [
       [320, 'light', 'none'],
+      [1180, 'light', 'none'],
       [1180, 'dark', 'none'],
       [320, 'light', 'active'],
     ]) {
@@ -981,11 +982,57 @@ async function verifyFocusOwnership(browser, base) {
         await probe.screenshot({ path: path.join(output, 'sidebar-last-keyboard-focus-320.png') })
       }
       await navigate('settings')
-      await check(
-        'sidebar-' + suffix,
-        probe.locator('.remote-nav-item[data-route="settings"]'),
-        width === 320 ? 'inset' : 'rhea',
-      )
+      const sidebarSettings = probe.locator('.remote-nav-item[data-route="settings"]')
+      await check('sidebar-' + suffix, sidebarSettings, width === 320 ? 'inset' : 'rhea')
+      if (width > 1024) {
+        await probe.locator('.remote-nav-item[data-route="overview"]').hover()
+        const appearance = await sidebarSettings.evaluate(async (item) => {
+          const sidebar = item.closest('.remote-sidebar')
+          const hovered = sidebar.querySelector('.remote-nav-item:hover')
+          await Promise.allSettled(
+            [item, hovered].flatMap((node) =>
+              (node?.getAnimations() ?? []).map((animation) => animation.finished),
+            ),
+          )
+          const style = getComputedStyle(item)
+          const surface = getComputedStyle(sidebar)
+          const hoverStyle = getComputedStyle(hovered)
+          // The Vite bundle may minify OKLCH lightness to a percentage.
+          const color = document.createElement('canvas').getContext('2d')
+          const normalize = (value) => {
+            color.fillStyle = value.trim()
+            return color.fillStyle
+          }
+          return {
+            radius: style.borderRadius,
+            hoverRadius: hoverStyle.borderRadius,
+            hover:
+              normalize(hoverStyle.backgroundColor) ===
+              normalize(hoverStyle.getPropertyValue('--sidebar-accent')),
+            labelSize: style.fontSize,
+            iconWidth: item.querySelector('svg').getBoundingClientRect().width,
+            surface:
+              normalize(surface.backgroundColor) ===
+              normalize(surface.getPropertyValue('--sidebar')),
+            selection:
+              normalize(style.backgroundColor) ===
+              normalize(style.getPropertyValue('--sidebar-accent')),
+            marker:
+              normalize(getComputedStyle(item, '::after').backgroundColor) ===
+              normalize(style.getPropertyValue('--sidebar-primary')),
+          }
+        })
+        assert.deepEqual(appearance, {
+          radius: '8px',
+          hoverRadius: '8px',
+          hover: true,
+          labelSize: '14px',
+          iconWidth: 16,
+          surface: true,
+          selection: true,
+          marker: true,
+        })
+      }
       const themeSelect = probe.getByRole('combobox', { name: 'Theme' })
       await check('select-' + suffix, themeSelect, forcedColors === 'active' ? 'inset' : 'rhea')
       await themeSelect.press('Enter')
