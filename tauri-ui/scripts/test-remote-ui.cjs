@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { selectLeapDayFromHistoryCalendar } = require('./calendar-pointer-regression.cjs')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
@@ -932,6 +933,7 @@ async function verifyFocusOwnership(browser, base) {
       )
       if (width === 320) {
         const dialog = probe.getByRole('dialog', { name: 'Filter', exact: true })
+        await dialog.getByRole('button', { name: 'Advanced filters', exact: true }).click()
         const maxSize = dialog.getByRole('textbox', { name: 'Maximum size (bytes)', exact: true })
         await check('filter-last-field-' + suffix, maxSize, 'inset')
         const gap = await maxSize.evaluate((node) => {
@@ -1365,6 +1367,7 @@ async function verifyResizeOverlays(browser, base) {
       await page.locator('.remote-nav-item[data-route="history"]').click()
       await page.locator('.onesync-table-action-panel__trigger').first().click()
       const startDate = page.getByLabel('Từ ngày', { exact: true })
+      assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
       await startDate.fill('2024-02-29')
       assert.equal(await startDate.inputValue(), '29/02/2024')
       if (process.argv.includes('--axe')) {

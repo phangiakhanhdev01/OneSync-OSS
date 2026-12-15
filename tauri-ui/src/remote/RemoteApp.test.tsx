@@ -954,6 +954,7 @@ describe('remote UI user operations', () => {
     await screen.findByRole('heading', { name: language.overview })
     fireEvent.click(view.container.querySelector<HTMLButtonElement>('[data-route="history"]')!)
     fireEvent.click(await screen.findByRole('button', { name: language.filterButton }))
+    fireEvent.click(screen.getByRole('button', { name: language.advancedFilters }))
     fireEvent.change(screen.getByPlaceholderText(language.activitySearchPlaceholder), {
       target: { value: language.copiedFile.normalize('NFD') },
     })
@@ -1041,6 +1042,9 @@ describe('remote UI user operations', () => {
     expect(requests.some((request) => request.path.includes('fileNameQuery=report-61'))).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: copy.filterButton }))
+    expect(screen.getByLabelText(copy.from)).toBeTruthy()
+    expect(screen.queryByRole('searchbox', { name: copy.activityFilter })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: copy.advancedFilters }))
     expect(
       (screen.getByRole('searchbox', { name: copy.activityFilter }) as HTMLInputElement)
         .placeholder,
@@ -1084,6 +1088,7 @@ describe('remote UI user operations', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: copy.filterButton }))
+    fireEvent.click(screen.getByRole('button', { name: copy.advancedFilters }))
     fireEvent.input(screen.getByLabelText(copy.minSize), { target: { value: '90000' } })
     fireEvent.input(screen.getByLabelText(copy.maxSize), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: copy.applyFilters }))

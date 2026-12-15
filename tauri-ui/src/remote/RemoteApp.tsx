@@ -4,6 +4,7 @@ import {
   type DataTableColumn,
 } from '@/components/data-table/data-table'
 import { MaskedDateInput } from '@/components/MaskedDateInput'
+import { HistoryFilterLayout } from '@/components/HistoryFilterLayout'
 import { MaskedNumberInput } from '@/components/MaskedNumberInput'
 import {
   calendarDate,
@@ -2879,120 +2880,142 @@ function HistoryView({
     ['bytes', copy.sortSize],
   ]
   const filterFields = (
-    <div className="remote-history-filter-fields">
-      <Field label={copy.profileFilter}>
-        <Dropdown
-          value={
-            draft.profileId
-              ? (profiles.find((profile) => profile.id === draft.profileId)?.name ??
-                copy.allProfiles)
-              : copy.allProfiles
-          }
-          selectedOptions={draft.profileId ? [draft.profileId] : ['']}
-          onOptionSelect={(_, option) => {
-            const profileId = String(option.optionValue ?? '')
-            updateDraft((current) => ({
-              ...current,
-              profileId,
-              includeUnassigned: Boolean(profileId) && current.includeUnassigned,
-            }))
-          }}
-        >
-          <Option value="">{copy.allProfiles}</Option>
-          {profiles.map((profile) => (
-            <Option key={profile.id} value={profile.id}>
-              {profile.name}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-      {draft.profileId && (
-        <Switch
-          label={copy.includeUnassigned}
-          checked={draft.includeUnassigned}
-          onChange={(_, value) =>
-            updateDraft((current) => ({ ...current, includeUnassigned: value.checked }))
-          }
-        />
-      )}
-      <Field label={copy.status}>
-        <Dropdown
-          value={
-            draft.level
-              ? (
-                  {
-                    success: copy.success,
-                    warning: copy.warning,
-                    error: copy.failure,
-                    info: copy.info,
-                  } as Record<string, string>
-                )[draft.level]
-              : copy.allStatuses
-          }
-          selectedOptions={[draft.level]}
-          onOptionSelect={(_, option) =>
-            updateDraft((current) => ({ ...current, level: String(option.optionValue ?? '') }))
-          }
-        >
-          <Option value="">{copy.allStatuses}</Option>
-          <Option value="success">{copy.success}</Option>
-          <Option value="warning">{copy.warning}</Option>
-          <Option value="error">{copy.failure}</Option>
-          <Option value="info">{copy.info}</Option>
-        </Dropdown>
-      </Field>
-      <Field label={copy.activityFilter}>
-        <Input
-          type="search"
-          placeholder={copy.activitySearchPlaceholder}
-          value={draft.activityQuery}
-          onChange={(_, value) =>
-            updateDraft((current) => ({ ...current, activityQuery: value.value }))
-          }
-        />
-      </Field>
-      <Field label={copy.from}>
-        <MaskedDateInput
-          locale={locale}
-          calendarLabel={copy.openCalendar + ': ' + copy.from}
-          value={draft.from}
-          onValueChange={(value) => updateDraft((current) => ({ ...current, from: value }))}
-        />
-      </Field>
-      <Field label={copy.to}>
-        <MaskedDateInput
-          locale={locale}
-          calendarLabel={copy.openCalendar + ': ' + copy.to}
-          value={draft.to}
-          onValueChange={(value) => updateDraft((current) => ({ ...current, to: value }))}
-        />
-      </Field>
-      <Field label={copy.minSize}>
-        <MaskedNumberInput
-          locale={locale}
-          min={0}
-          precision={0}
-          placeholder={copy.anySizePlaceholder}
-          value={draft.minBytes}
-          onValueChange={(value) => updateDraft((current) => ({ ...current, minBytes: value }))}
-        />
-      </Field>
-      <Field label={copy.maxSize}>
-        <MaskedNumberInput
-          locale={locale}
-          min={0}
-          precision={0}
-          placeholder={copy.anySizePlaceholder}
-          value={draft.maxBytes}
-          onValueChange={(value) => updateDraft((current) => ({ ...current, maxBytes: value }))}
-        />
-      </Field>
-      {validation && (
-        <FieldError className="remote-history-filter-validation remote-history-filter-field--wide">
-          {validation}
-        </FieldError>
-      )}
-    </div>
+    <HistoryFilterLayout
+      className="remote-history-filter-fields"
+      dateLabel={copy.dateRangeFilter}
+      dates={
+        <>
+          <Field label={copy.from}>
+            <MaskedDateInput
+              locale={locale}
+              calendarLabel={copy.openCalendar + ': ' + copy.from}
+              value={draft.from}
+              onValueChange={(value) => updateDraft((current) => ({ ...current, from: value }))}
+            />
+          </Field>
+          <Field label={copy.to}>
+            <MaskedDateInput
+              locale={locale}
+              calendarLabel={copy.openCalendar + ': ' + copy.to}
+              value={draft.to}
+              onValueChange={(value) => updateDraft((current) => ({ ...current, to: value }))}
+            />
+          </Field>
+        </>
+      }
+      scope={
+        <>
+          <Field label={copy.profileFilter}>
+            <Dropdown
+              value={
+                draft.profileId
+                  ? (profiles.find((profile) => profile.id === draft.profileId)?.name ??
+                    copy.allProfiles)
+                  : copy.allProfiles
+              }
+              selectedOptions={draft.profileId ? [draft.profileId] : ['']}
+              onOptionSelect={(_, option) => {
+                const profileId = String(option.optionValue ?? '')
+                updateDraft((current) => ({
+                  ...current,
+                  profileId,
+                  includeUnassigned: Boolean(profileId) && current.includeUnassigned,
+                }))
+              }}
+            >
+              <Option value="">{copy.allProfiles}</Option>
+              {profiles.map((profile) => (
+                <Option key={profile.id} value={profile.id}>
+                  {profile.name}
+                </Option>
+              ))}
+            </Dropdown>
+          </Field>
+          <Field label={copy.status}>
+            <Dropdown
+              value={
+                draft.level
+                  ? (
+                      {
+                        success: copy.success,
+                        warning: copy.warning,
+                        error: copy.failure,
+                        info: copy.info,
+                      } as Record<string, string>
+                    )[draft.level]
+                  : copy.allStatuses
+              }
+              selectedOptions={[draft.level]}
+              onOptionSelect={(_, option) =>
+                updateDraft((current) => ({ ...current, level: String(option.optionValue ?? '') }))
+              }
+            >
+              <Option value="">{copy.allStatuses}</Option>
+              <Option value="success">{copy.success}</Option>
+              <Option value="warning">{copy.warning}</Option>
+              <Option value="error">{copy.failure}</Option>
+              <Option value="info">{copy.info}</Option>
+            </Dropdown>
+          </Field>
+          {draft.profileId && (
+            <div className="col-span-full">
+              <Switch
+                label={copy.includeUnassigned}
+                checked={draft.includeUnassigned}
+                onChange={(_, value) =>
+                  updateDraft((current) => ({ ...current, includeUnassigned: value.checked }))
+                }
+              />
+            </div>
+          )}
+        </>
+      }
+      advancedLabel={copy.advancedFilters}
+      advancedCount={[draft.activityQuery, draft.minBytes, draft.maxBytes].filter(Boolean).length}
+      advanced={
+        <>
+          <div className="col-span-full min-w-0">
+            <Field label={copy.activityFilter}>
+              <Input
+                type="search"
+                placeholder={copy.activitySearchPlaceholder}
+                value={draft.activityQuery}
+                onChange={(_, value) =>
+                  updateDraft((current) => ({ ...current, activityQuery: value.value }))
+                }
+              />
+            </Field>
+          </div>
+          <Field label={copy.minSize}>
+            <MaskedNumberInput
+              locale={locale}
+              min={0}
+              precision={0}
+              placeholder={copy.anySizePlaceholder}
+              value={draft.minBytes}
+              onValueChange={(value) => updateDraft((current) => ({ ...current, minBytes: value }))}
+            />
+          </Field>
+          <Field label={copy.maxSize}>
+            <MaskedNumberInput
+              locale={locale}
+              min={0}
+              precision={0}
+              placeholder={copy.anySizePlaceholder}
+              value={draft.maxBytes}
+              onValueChange={(value) => updateDraft((current) => ({ ...current, maxBytes: value }))}
+            />
+          </Field>
+        </>
+      }
+      feedback={
+        <>
+          {validation && (
+            <FieldError className="remote-history-filter-validation">{validation}</FieldError>
+          )}
+        </>
+      }
+    />
   )
   const sortFields = (
     <div className="remote-history-sort-fields">

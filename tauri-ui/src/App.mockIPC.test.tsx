@@ -682,6 +682,14 @@ describe('OneSync UI with Tauri mockIPC', () => {
     fireEvent.click(screen.getByRole('button', { name: 'History' }))
     expect(await screen.findByText('Copied file')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const dates = screen.getByRole('group', { name: 'Date range' })
+    expect(within(dates).getByLabelText('From')).toBeTruthy()
+    expect(within(dates).getByLabelText('To')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'History profile filter' })).toBeTruthy()
+    expect(screen.queryByRole('searchbox', { name: 'Filter file path' })).toBeNull()
+    const advanced = screen.getByRole('button', { name: 'Advanced filters' })
+    expect(advanced.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(advanced)
     const fileFilter = await screen.findByRole('searchbox', { name: 'Filter file path' })
     fireEvent.change(fileFilter, { target: { value: 'fixture' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
@@ -719,6 +727,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
     expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy()
     expect(document.querySelectorAll('.history-table-scroll thead button')).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced filters' }))
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Filter activity' }), {
       target: { value: 'fixture' },
     })
@@ -733,6 +742,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced filters' }))
     fireEvent.input(await screen.findByRole('textbox', { name: 'Minimum size (MB)' }), {
       target: { value: '0.000004' },
     })
