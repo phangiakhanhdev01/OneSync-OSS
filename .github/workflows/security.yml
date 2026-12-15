@@ -13,6 +13,8 @@ jobs:
     name: Dependency audit (Windows runtime + npm)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CARGO_AUDIT_VERSION: '0.23.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -24,7 +26,30 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           cache: false
-      - run: cargo install cargo-audit --version 0.23.0 --locked
+      # Cache only the executable. The audit still refreshes the advisory database on every run.
+      - name: Restore pinned cargo-audit
+        id: cargo-audit-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/onesync-cargo-audit/bin/cargo-audit
+          key: onesync-cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
+      - name: Install pinned cargo-audit on cache miss
+        if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked --force --root "$RUNNER_TEMP/onesync-cargo-audit"
+      - name: Verify pinned cargo-audit and add it to PATH
+        shell: bash
+        run: |
+          audit_bin="$RUNNER_TEMP/onesync-cargo-audit/bin"
+          test -x "$audit_bin/cargo-audit"
+          installed_version="$("$audit_bin/cargo-audit" --version)"
+          test "${installed_version##* }" = "$CARGO_AUDIT_VERSION"
+          printf '%s\n' "$audit_bin" >> "$GITHUB_PATH"
+      - name: Save pinned cargo-audit from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-audit-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/onesync-cargo-audit/bin/cargo-audit
+          key: ${{ steps.cargo-audit-cache.outputs.cache-primary-key }}
       - name: Check current dependencies and compare with the PR base
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -32,7 +57,7 @@ jobs:
           args=(--out "$RUNNER_TEMP/onesync-security")
           if [ -n "$PR_BASE" ]; then args+=(--base "$PR_BASE"); fi
           node scripts/security-audit.cjs "${args[@]}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: dependency-audit

@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import geometry from './overview-popover-geometry.cjs'
 
-const { overviewPopoverPlacementError } = geometry
+const { overviewPopoverPlacementError, overviewTriggerIsStable } = geometry
 const ciLayout = {
   visualTop: 0,
   visualBottom: 780,
@@ -42,4 +42,47 @@ test('uses the full text height when the popover content can scroll', () => {
   expect(
     overviewPopoverPlacementError({ ...ciLayout, visualBottom: 810, requiredHeight: 104 }),
   ).toBeNull()
+})
+
+const readyTrigger = {
+  fileName: 'wdio-proof.txt',
+  left: 26,
+  right: 148,
+  top: 684,
+  bottom: 724,
+  rowHeight: 151,
+  viewportWidth: 320,
+  viewportHeight: 780,
+  safeTop: 172,
+  safeBottom: 740,
+  scrollTop: 380,
+  chromeHidden: 'true',
+  chromeIsMoving: false,
+  centerHitsTrigger: true,
+}
+
+test('does not authorize a click on the first measurement or during compact chrome motion', () => {
+  expect(overviewTriggerIsStable(null, readyTrigger)).toBe(false)
+  expect(overviewTriggerIsStable(readyTrigger, { ...readyTrigger, chromeIsMoving: true })).toBe(
+    false,
+  )
+  expect(overviewTriggerIsStable(readyTrigger, { ...readyTrigger, top: 671, bottom: 711 })).toBe(
+    false,
+  )
+  expect(overviewTriggerIsStable(readyTrigger, { ...readyTrigger, chromeHidden: 'false' })).toBe(
+    false,
+  )
+  expect(overviewTriggerIsStable(readyTrigger, { ...readyTrigger, scrollTop: 359 })).toBe(false)
+})
+
+test('waits for an unobstructed button inside its actual scroll region', () => {
+  for (const changes of [
+    { centerHitsTrigger: false },
+    { top: 150, bottom: 190 },
+    { top: 719, bottom: 759 },
+  ]) {
+    const sample = { ...readyTrigger, ...changes }
+    expect(overviewTriggerIsStable(sample, sample)).toBe(false)
+  }
+  expect(overviewTriggerIsStable(readyTrigger, { ...readyTrigger, top: 684.125 })).toBe(true)
 })
