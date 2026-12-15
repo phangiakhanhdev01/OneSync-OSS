@@ -42,14 +42,30 @@ function repositoryUrl(value, fallback) {
   return fallback
 }
 
+function redactAttributionContacts(entry) {
+  // Treat bracket delimiters as contact syntax only around an email token.
+  // All remaining text is escaped at the Markdown output boundary.
+  const tokens = entry.match(/[<>]|\s+|[^\s<>]+/gu) ?? []
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!/^[^\s<>@]+@[^\s<>@]+$/u.test(tokens[index])) continue
+    const left = index - (tokens[index - 1]?.trim() === '' ? 2 : 1)
+    const right = index + (tokens[index + 1]?.trim() === '' ? 2 : 1)
+    if (tokens[left] === '<' && tokens[right] === '>') {
+      for (let part = left; part <= right; part += 1) tokens[part] = ''
+      index = right
+    } else {
+      tokens[index] = ''
+    }
+  }
+  return tokens.join('')
+}
+
 function attribution(value) {
   const entries = Array.isArray(value) ? value : [value]
   return entries
     .filter((entry) => typeof entry === 'string')
     .map((entry) =>
-      entry
-        .replace(/<[^>]*>/g, '')
-        .replace(/\b[^\s<>@]+@[^\s<>@]+\b/g, '')
+      redactAttributionContacts(entry)
         .replace(/\s*\([^)]*\)/g, '')
         .replace(/\s{2,}/g, ' ')
         .trim(),
@@ -235,15 +251,43 @@ function cargoDependencies(repositoryDirectory, overridesDirectory) {
   )
 }
 
+function singleLine(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ')
+}
+
 function markdownCell(value) {
-  return String(value || '')
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n/g, ' ')
+  return singleLine(value).replace(/[&<>\\|`[\]*_~]/g, (character) => {
+    if (character === '&') return '&amp;'
+    if (character === '<') return '&lt;'
+    if (character === '>') return '&gt;'
+    return `&#${character.charCodeAt(0)};`
+  })
+}
+
+function markdownCodeCell(value) {
+  const text = singleLine(value)
+  // Keep normal identifiers readable in the generated Markdown; escape exceptional
+  // punctuation in a fixed inline code element instead of splicing into backticks.
+  return /[&<>\\|`]/.test(text) ? `<code>${markdownCell(text)}</code>` : `\`${text}\``
 }
 
 function markdownSource(value) {
-  const url = markdownCell(value).replace(/^git@github\.com:/i, 'https://github.com/')
-  return /^https?:\/\//i.test(url) ? `<${url}>` : url
+  const source = singleLine(value).replace(/^git@github\.com:/i, 'https://github.com/')
+  try {
+    const url = new URL(source)
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
+      return `<${url.href.replace(/[<>|\\`]/g, encodeURIComponent)}>`
+    }
+  } catch {
+    // Non-URL metadata is rendered as text, never as a Markdown autolink.
+  }
+  return markdownCell(source)
+}
+
+function licenseFence(content) {
+  let size = 4
+  for (const run of content.matchAll(/`+/g)) size = Math.max(size, run[0].length + 1)
+  return '`'.repeat(size)
 }
 
 function formatThirdPartyNotices(packages) {
@@ -264,7 +308,7 @@ function formatThirdPartyNotices(packages) {
 
   for (const item of packages.filter((entry) => entry.ecosystem === 'Cargo')) {
     lines.push(
-      `| \`${markdownCell(item.name)}\` | \`${markdownCell(item.version)}\` | \`${markdownCell(item.license)}\` | ${markdownCell(item.authors)} | ${markdownSource(item.repository)} |`,
+      `| ${markdownCodeCell(item.name)} | ${markdownCodeCell(item.version)} | ${markdownCodeCell(item.license)} | ${markdownCell(item.authors)} | ${markdownSource(item.repository)} |`,
     )
   }
 
@@ -277,7 +321,7 @@ function formatThirdPartyNotices(packages) {
   )
   for (const item of packages.filter((entry) => entry.ecosystem === 'npm')) {
     lines.push(
-      `| \`${markdownCell(item.name)}\` | \`${markdownCell(item.version)}\` | \`${markdownCell(item.license)}\` | ${markdownCell(item.authors)} | ${markdownSource(item.repository)} |`,
+      `| ${markdownCodeCell(item.name)} | ${markdownCodeCell(item.version)} | ${markdownCodeCell(item.license)} | ${markdownCell(item.authors)} | ${markdownSource(item.repository)} |`,
     )
   }
 
@@ -298,17 +342,16 @@ function formatThirdPartyNotices(packages) {
   let index = 0
   for (const group of textGroups.values()) {
     index += 1
+    const licenseText = group.content.trimEnd()
+    const fence = licenseFence(licenseText)
     lines.push(
-      `### Text ${index}: \`${markdownCell(group.name)}\``,
+      `### Text ${index}: ${markdownCodeCell(group.name)}`,
       '',
-      `Used by: ${[...group.packages]
-        .sort()
-        .map((name) => `\`${name}\``)
-        .join(', ')}`,
+      `Used by: ${[...group.packages].sort().map(markdownCodeCell).join(', ')}`,
       '',
-      '````text',
-      group.content.trimEnd(),
-      '````',
+      `${fence}text`,
+      licenseText,
+      fence,
       '',
     )
   }
@@ -349,4 +392,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { formatThirdPartyNotices, generateThirdPartyNotices }
+module.exports = { attribution, formatThirdPartyNotices, generateThirdPartyNotices }
