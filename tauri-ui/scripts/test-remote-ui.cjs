@@ -544,7 +544,16 @@ async function clickRoute(page, route, name) {
 }
 
 async function adjustRemotePageScroll(page, delta) {
-  return page.evaluate((scrollDelta) => {
+  return page.evaluate(async (scrollDelta) => {
+    // Crossing the compact breakpoint animates the chrome and changes scroll geometry.
+    // Wait for those transitions, rather than counting layout-driven motion as user input.
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+    await nextFrame()
+    await nextFrame()
+    const chrome = [...document.querySelectorAll('.remote-shell, .remote-header, .remote-sidebar')]
+    await Promise.allSettled(
+      chrome.flatMap((element) => element.getAnimations().map((a) => a.finished)),
+    )
     const shell = document.querySelector('.remote-shell')
     if (!shell) throw new Error('The authenticated remote shell is missing.')
     const candidates = [
@@ -565,6 +574,9 @@ async function adjustRemotePageScroll(page, delta) {
     if (!scroller)
       throw new Error('The remote page has no vertical scroll region for the hide-on-scroll check.')
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    // The app intentionally ignores scroll events with changed geometry. Establish the
+    // current geometry before moving scrollTop, even if layout did not emit a scroll event.
+    scroller.dispatchEvent(new Event('scroll'))
     scroller.scrollTop = Math.max(0, Math.min(maxScroll, scroller.scrollTop + scrollDelta))
     scroller.dispatchEvent(new Event('scroll'))
     return {

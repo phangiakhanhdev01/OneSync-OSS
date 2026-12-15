@@ -28,6 +28,7 @@ jobs:
       pull-requests: read
     outputs:
       tauri: ${{ steps.filter.outputs.tauri }}
+      release: ${{ steps.filter.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -49,6 +50,9 @@ jobs:
               - '.gitignore'
               - 'package.json'
               - 'package-lock.json'
+            release:
+              - 'config/release-notes.json'
+              - 'tauri-ui/src-tauri/tauri.conf.json'
   docs-quality:
     name: Documentation quality (ubuntu-latest)
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_tauri_artifacts }}
@@ -157,18 +161,18 @@ jobs:
       - name: Run fast LAN fixture smoke
         run: npm run test:tauri:remote-ui:smoke
       - name: Run full responsive LAN fixture suite
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.changes.outputs.release == 'true'
         run: npm run test:tauri:remote-ui
       - name: Scan key LAN surfaces with axe
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.changes.outputs.release == 'true'
         run: npm run test:tauri:remote-ui:a11y
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || needs.changes.outputs.release == 'true'
         with:
           toolchain: stable
           cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
       - name: Run Playwright LAN smoke against real Rust TLS and API
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || needs.changes.outputs.release == 'true'
         run: npm run test:tauri:remote-lan
       - name: Upload LAN reports and screenshots
         if: always()
