@@ -1,0 +1,11 @@
+{
+  "globs": ["**/*.md"],
+  "ignores": ["**/node_modules/**", "dist/**", ".impeccable/**", ".agents/**"],
+  "config": {
+    "default": true,
+    // Evidence prose and reproducible commands intentionally stay on one line.
+    "MD013": false,
+    // Compact pipes are the established table style in historical reports.
+    "MD060": false
+  }
+}

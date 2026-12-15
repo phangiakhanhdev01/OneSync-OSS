@@ -1,0 +1,9 @@
+name: OneSync source analysis
+paths:
+  - tauri-ui/src
+  - tauri-ui/src-tauri/src
+  - tauri-ui/scripts
+  - scripts
+paths-ignore:
+  - '**/*.test.*'
+  - '**/*.spec.*'

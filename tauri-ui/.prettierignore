@@ -1,0 +1,11 @@
+# Builds, local test output and dependencies
+/node_modules/
+/dist/
+/.vitest/
+/logs/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/remote-assets/
+/package-lock.json
+/scripts/license-overrides/
+**/*.md

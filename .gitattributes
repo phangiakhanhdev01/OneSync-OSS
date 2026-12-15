@@ -1,0 +1,6 @@
+# Keep text compatible with Prettier and clean Windows checkouts.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Generated bundle includes literal whitespace supplied by third-party dependencies.
+tauri-ui/src-tauri/remote-assets/app.js whitespace=-blank-at-eol

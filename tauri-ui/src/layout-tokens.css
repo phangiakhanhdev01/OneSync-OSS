@@ -1,0 +1,191 @@
+@reference "./index.css";
+
+:root {
+  --onesync-form-control-height: 32px;
+  --onesync-page-header-height: 64px;
+  --onesync-popover-max-height: min(640px, calc(100vh - 64px));
+  --onesync-visual-viewport-height: 100vh;
+  --onesync-visual-viewport-top: 0px;
+}
+
+/* One canvas and one content-aligned divider, independent of the Windows caption. */
+:is(.topbar, .remote-header) {
+  @apply relative border-b border-transparent bg-background;
+}
+
+:is(.topbar, .remote-header)::after {
+  @apply pointer-events-none absolute -bottom-px border-b border-border content-[''];
+  inset-inline: var(--onesync-page-rule-inset, 0px);
+}
+
+@media (forced-colors: active) {
+  :is(.topbar, .remote-header)::after {
+    border-block-end-color: CanvasText;
+  }
+}
+
+.onesync-touch-target {
+  @apply relative;
+}
+
+.onesync-dialog-title-row {
+  @apply flex min-w-0 items-center gap-3;
+}
+
+.onesync-dialog-title-row > [data-slot='dialog-title'] {
+  @apply flex-auto min-w-0;
+}
+
+.onesync-dialog-title-row > .onesync-dialog-title-action {
+  @apply flex flex-none items-center;
+  @apply self-center;
+}
+
+.onesync-dialog-close-button.onesync-touch-target[data-slot='button'] {
+  @apply flex-none m-0 p-0;
+  @apply [width:var(--onesync-form-control-height)] [min-width:var(--onesync-form-control-height)];
+  @apply [height:var(--onesync-form-control-height)] [min-height:var(--onesync-form-control-height)];
+}
+
+/* Use the component's Rhea cue by default; plain text stops have no ring. */
+:where(a[href], summary, span[tabindex='0']):not([data-slot='button']):focus-visible {
+  @apply [outline:2px_solid_var(--ring)] [outline-offset:2px];
+}
+
+@media (forced-colors: active) {
+  /* Chromium discards ring shadows here. The visible composite owns the cue,
+     not the transparent OTP input or the inner InputGroup text field. */
+  :where(
+      button,
+      input,
+      select,
+      textarea,
+      a[href],
+      summary,
+      [tabindex='0'],
+      [role='option'],
+      [role^='menuitem']
+    ):not(:where([data-slot='input-group-control'], [data-slot='input-otp'])):focus-visible,
+  [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible),
+  [data-slot='input-otp-slot'][data-active='true'] {
+    @apply [outline:2px_solid_Highlight] [outline-offset:-2px];
+  }
+
+  /* System colors can make invalid and regular borders indistinguishable. */
+  [data-slot='input-group']:has(> [data-slot='input-group-control'][aria-invalid='true']),
+  [data-slot='select-trigger'][aria-invalid='true'],
+  [data-slot='input'][aria-invalid='true'] {
+    @apply border-dashed [border-color:CanvasText];
+  }
+}
+
+/* Keep a single visible focus outline within scrollable or edge-aligned controls. */
+:is(
+  .onesync-dialog-close-button,
+  .onesync-help-button,
+  .remote-help-trigger,
+  .onesync-calendar-trigger,
+  .onesync-password-visibility
+):focus-visible,
+.onesync-table-action-panel__dialog
+  .onesync-table-action-panel__content
+  [data-slot='input']:focus-visible {
+  @apply [outline:2px_solid_var(--foreground)] [outline-offset:-3px] [box-shadow:none];
+}
+
+@media (forced-colors: active) {
+  :is(
+    .onesync-dialog-close-button,
+    .onesync-help-button,
+    .remote-help-trigger,
+    .onesync-calendar-trigger,
+    .onesync-password-visibility
+  ):focus-visible,
+  .onesync-table-action-panel__dialog
+    .onesync-table-action-panel__content
+    [data-slot='input']:focus-visible {
+    @apply [outline-color:Highlight];
+  }
+}
+
+/* The Radix arrow is a sibling of the scroll pane, not inside its clip. */
+.onesync-help-scroll {
+  @apply min-w-0 max-w-full [max-height:var(--onesync-help-max-height,_var(--onesync-popover-max-height))];
+  @apply overflow-y-auto overflow-x-hidden overscroll-contain rounded-[inherit] p-4;
+}
+
+:is([data-slot='alert-dialog-action'], [data-slot='alert-dialog-cancel']) {
+  @apply [height:var(--onesync-form-control-height)] [min-height:var(--onesync-form-control-height)] box-border;
+}
+
+[data-variant='destructive'] {
+  @apply text-danger-foreground;
+}
+
+@media (any-pointer: coarse) {
+  .app-frame .page-content [data-slot='button'],
+  body [data-slot='dialog-content'] [data-slot='button'],
+  .remote-provider [data-slot='button'],
+  .remote-dialog [data-slot='button'],
+  :is([data-slot='alert-dialog-action'], [data-slot='alert-dialog-cancel']),
+  .onesync-touch-target {
+    @apply relative;
+  }
+
+  .app-frame .page-content [data-slot='button']::before,
+  body [data-slot='dialog-content'] [data-slot='button']::before,
+  .remote-provider [data-slot='button']::before,
+  .remote-dialog [data-slot='button']::before,
+  :is([data-slot='alert-dialog-action'], [data-slot='alert-dialog-cancel'])::before,
+  .onesync-touch-target::before {
+    @apply absolute z-1 [inset:calc((var(--onesync-form-control-height,_32px)_-_44px)_/_2)] bg-transparent content-[''];
+  }
+
+  .onesync-touch-target {
+    @apply isolate;
+  }
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --onesync-popover-max-height: min(640px, calc(100dvh - 64px));
+    --onesync-visual-viewport-height: 100dvh;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --onesync-form-control-height: 40px;
+    --onesync-page-header-height: 48px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1024px) {
+  :root {
+    --onesync-page-header-height: 56px;
+  }
+}
+
+/* DayPicker's native month/year dropdowns are transparent over their labels. */
+.onesync-date-calendar .rdp-dropdown_root:focus-within {
+  @apply [outline:2px_solid_var(--ring)] [outline-offset:2px];
+}
+
+@media (forced-colors: active) {
+  .onesync-date-calendar .rdp-dropdown_root:focus-within {
+    @apply [outline-color:Highlight];
+  }
+}
+
+/* Short windows use a centered calendar to fit both dropdowns and the grid. */
+.onesync-calendar-dialog .onesync-date-calendar {
+  @apply [--cell-size:--spacing(7)] p-2;
+}
+
+.onesync-calendar-dialog .rdp-month {
+  @apply gap-2;
+}
+
+.onesync-calendar-dialog .rdp-week {
+  @apply mt-1;
+}

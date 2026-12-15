@@ -1,0 +1,177 @@
+{
+  "developer": "OneSync",
+  "releases": [
+    {
+      "version": "1.0.6-beta.2",
+      "date": "2026-12-14",
+      "draft": false,
+      "title": {
+        "en": "Windows internal beta",
+        "vi": "Bản beta Windows nội bộ"
+      },
+      "items": {
+        "en": [
+          "Unified the Desktop and LAN interfaces on shadcn/ui, with more compact layouts and localized date entry.",
+          "Improved Windows window placement and added native Windows 11 Snap Layouts.",
+          "Kept Overview totals consistent after History cleanup and made legacy History imports safer to retry.",
+          "Hardened LAN account sessions and file access on Windows without changing sync or deletion policy."
+        ],
+        "vi": [
+          "Đồng nhất giao diện Desktop và LAN với shadcn/ui, bố cục gọn hơn và nhập ngày theo ngôn ngữ.",
+          "Cải thiện vị trí cửa sổ khi mở và thêm Snap Layouts gốc trên Windows 11.",
+          "Giữ số liệu Tổng quan nhất quán khi dọn Lịch sử và tránh tạo bản ghi trùng khi nhập lại dữ liệu cũ.",
+          "Siết bảo mật phiên LAN và truy cập tệp trên Windows, không thay đổi quy tắc đồng bộ hoặc xóa tệp."
+        ]
+      }
+    },
+    {
+      "version": "1.0.6-beta.1",
+      "date": "2026-11-17",
+      "draft": false,
+      "title": {
+        "en": "Windows Tauri beta",
+        "vi": "Bản beta Tauri cho Windows"
+      },
+      "items": {
+        "en": [
+          "Initial OneSync Tauri beta packages for Windows Setup and Portable testing."
+        ],
+        "vi": [
+          "Bản beta Tauri đầu tiên của OneSync dành cho kiểm thử Setup và Portable trên Windows."
+        ]
+      }
+    },
+    {
+      "version": "1.0.5",
+      "date": "2026-10-22",
+      "draft": false,
+      "title": {
+        "en": "Interface and synchronization fixes",
+        "vi": "Sửa lỗi giao diện và đồng bộ"
+      },
+      "items": {
+        "en": [
+          "Default to English while preserving saved language and regional preferences.",
+          "Keep failed sync starts in activity history and show clear, localized error messages.",
+          "Keep History filters and pagination visible while scrolling records.",
+          "Unify editor backgrounds and improve dark theme readability and path tooltips.",
+          "Keep focused dates and all month options visible, with a consistent calendar year range.",
+          "Protect conflict copies and avoid replacing files that changed during comparison."
+        ],
+        "vi": [
+          "Mặc định dùng tiếng Anh, đồng thời giữ lựa chọn ngôn ngữ và định dạng vùng đã lưu.",
+          "Lưu lỗi khởi chạy đồng bộ vào lịch sử và hiển thị thông báo lỗi rõ ràng theo ngôn ngữ đã chọn.",
+          "Giữ bộ lọc và phân trang History trong vùng nhìn thấy khi cuộn danh sách bản ghi.",
+          "Đồng nhất nền biểu mẫu, cải thiện độ rõ của chữ trong giao diện tối và tooltip đường dẫn.",
+          "Hiển thị đầy đủ ngày đang focus và các tháng, đồng thời thống nhất phạm vi năm trong lịch.",
+          "Bảo vệ các bản xung đột và tránh thay thế tệp đã thay đổi trong lúc so sánh."
+        ]
+      }
+    },
+    {
+      "version": "1.0.4",
+      "date": "2026-10-22",
+      "draft": false,
+      "title": {
+        "en": "Packaging and folder sync fixes",
+        "vi": "Sửa lỗi đóng gói và đồng bộ thư mục"
+      },
+      "items": {
+        "en": [
+          "Include the Lucide icon library in packaged applications.",
+          "Check real folder paths to prevent overlapping roots through junctions, including across profiles.",
+          "Check files when a populated folder is moved into a monitored location, while respecting existing filters."
+        ],
+        "vi": [
+          "Đưa thư viện biểu tượng Lucide vào bản đóng gói để giao diện hoạt động đầy đủ khi cài đặt.",
+          "Kiểm tra đường dẫn thực để chặn thư mục nguồn/đích trùng hoặc lồng nhau qua junction, kể cả giữa các cấu hình.",
+          "Tự đối chiếu khi di chuyển thư mục chứa tệp vào thư mục đang theo dõi, đồng thời giữ các tùy chọn lọc hiện có."
+        ]
+      }
+    },
+    {
+      "version": "1.0.3",
+      "date": "2026-10-17",
+      "draft": false,
+      "title": {
+        "en": "Interface and build management improvements",
+        "vi": "Hoàn thiện giao diện và quản lý bản build"
+      },
+      "items": {
+        "en": [
+          "Use consistent colors, typography, and controls in light and dark themes.",
+          "Refine text weight in history filter dropdowns.",
+          "Archive each Windows build with an identifier, manifest, and SHA-256 checksums."
+        ],
+        "vi": [
+          "Chuẩn hóa màu sắc, kiểu chữ và thành phần điều khiển để giao diện sáng/tối nhất quán hơn.",
+          "Tinh chỉnh độ đậm chữ ở các danh sách chọn trong bộ lọc lịch sử.",
+          "Lưu riêng từng bản build Windows với mã build, manifest và SHA-256 để tra cứu và xác minh artifact."
+        ]
+      }
+    },
+    {
+      "version": "1.0.2",
+      "date": "2026-10-17",
+      "draft": false,
+      "title": {
+        "en": "Safer sync and release packaging",
+        "vi": "Gia cố an toàn đồng bộ và phát hành"
+      },
+      "items": {
+        "en": [
+          "Prevent writes through symbolic links or junctions in the destination folder.",
+          "Block navigation outside the application and untrusted new windows.",
+          "Update the Electron download dependency to address security advisories. Node.js 22.12 or later is required."
+        ],
+        "vi": [
+          "Chặn đồng bộ qua liên kết symbolic link/junction trong thư mục đích để tránh ghi tệp ra ngoài cây thư mục đã chọn.",
+          "Chặn renderer điều hướng đến trang ngoài ứng dụng và từ chối mở cửa sổ mới không được tin cậy.",
+          "Cập nhật dependency tải Electron để xử lý các cảnh báo bảo mật của chuỗi công cụ đóng gói; yêu cầu Node.js 22.12 trở lên."
+        ]
+      }
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-10-17",
+      "draft": false,
+      "title": {
+        "en": "More reliable sync",
+        "vi": "Cải thiện độ ổn định đồng bộ"
+      },
+      "items": {
+        "en": [
+          "Retry folder monitoring with backoff when a folder stops responding.",
+          "Normalize recorded file paths for Windows case and separator differences.",
+          "Add release notes and version management to track future releases."
+        ],
+        "vi": [
+          "Tăng độ ổn định của watcher bằng cơ chế retry có backoff, giảm nguy cơ lặp vô hạn khi thư mục không phản hồi.",
+          "Chuẩn hóa đường dẫn tệp khi kiểm tra lịch sử và mở tệp đã đồng bộ, tránh sai lệch trên Windows do khác nhau về hoa/thường và ký tự phân cách.",
+          "Thêm tài liệu release notes và quản lý phiên bản để dễ theo dõi các bản phát hành tiếp theo."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-10-17",
+      "draft": false,
+      "title": {
+        "en": "Initial release",
+        "vi": "Bản phát hành đầu tiên"
+      },
+      "items": {
+        "en": [
+          "Real-time file sync with multiple profiles and SQLite activity history.",
+          "Windows startup, system tray controls, sync history, and application preferences.",
+          "Folder conflict checks and settings backups to reduce the risk of overwriting data."
+        ],
+        "vi": [
+          "Ra mắt OneSync với đồng bộ tệp thời gian thực, cấu hình đa kênh và phân tích lịch sử SQLite.",
+          "Hỗ trợ khởi động cùng Windows, khay hệ thống, lịch sử đồng bộ và các tùy chọn cài đặt nền.",
+          "Tích hợp kiểm tra xung đột đường dẫn và sao lưu cấu hình để giảm rủi ro ghi đè dữ liệu."
+        ]
+      }
+    }
+  ]
+}

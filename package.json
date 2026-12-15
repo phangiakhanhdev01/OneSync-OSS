@@ -1,0 +1,37 @@
+{
+  "name": "onesync-workspace",
+  "version": "1.0.6-beta.2",
+  "private": true,
+  "description": "OneSync Tauri workspace metadata and shared build tooling",
+  "scripts": {
+    "start": "npm run tauri --prefix tauri-ui -- dev",
+    "test": "npm test --prefix tauri-ui",
+    "test:tauri:ui": "npm test --prefix tauri-ui",
+    "test:tauri:coverage": "npm run test:coverage --prefix tauri-ui",
+    "test:tauri:remote-ui": "npm run test:remote-ui --prefix tauri-ui",
+    "test:tauri:rust": "cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked",
+    "test:tauri:wdio": "npm run test:wdio --prefix tauri-ui",
+    "test:tauri:native-ui": "npm run test:native-ui --prefix tauri-ui --",
+    "lint": "npm run lint --prefix tauri-ui",
+    "check:repo": "node scripts/check-repo-hygiene.cjs",
+    "lint:md": "markdownlint-cli2 && node scripts/check-markdown-links.cjs",
+    "typecheck": "npm run typecheck --prefix tauri-ui",
+    "build": "npm run build:all",
+    "build:setup": "npm run build:setup --prefix tauri-ui",
+    "build:portable": "npm run build:portable --prefix tauri-ui",
+    "build:all": "npm run build:all --prefix tauri-ui",
+    "version:patch": "node scripts/version.js patch",
+    "version:minor": "node scripts/version.js minor",
+    "version:major": "node scripts/version.js major",
+    "release:notes": "node -e \"console.log(JSON.stringify(require('./config/release-notes.json'), null, 2))\"",
+    "format": "npm run format --prefix tauri-ui",
+    "format:check": "npm run format:check --prefix tauri-ui",
+    "test:tauri:remote-ui:smoke": "npm run test:remote-ui:smoke --prefix tauri-ui",
+    "test:tauri:remote-ui:a11y": "npm run test:remote-ui:a11y --prefix tauri-ui",
+    "test:tauri:remote-lan": "npm run test:remote-lan --prefix tauri-ui"
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "0.24.2",
+    "sharp": "0.35.6"
+  }
+}

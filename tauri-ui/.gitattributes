@@ -1,0 +1,21 @@
+# Keep the files checked by Prettier consistent on Windows and in CI.
+/src/**/*.ts text eol=lf
+/src/**/*.tsx text eol=lf
+/src/**/*.css text eol=lf
+/src/**/*.html text eol=lf
+/scripts/**/*.cjs text eol=lf
+/scripts/**/*.mjs text eol=lf
+/scripts/**/*.ts text eol=lf
+/wdio/**/*.cjs text eol=lf
+/*.config.* text eol=lf
+/*.conf.* text eol=lf
+/*.html text eol=lf
+/.prettierrc.json text eol=lf
+/components.json text eol=lf
+/package.json text eol=lf
+/tsconfig*.json text eol=lf
+
+# Keep the embedded LAN bundle reproducible after a fresh Windows checkout.
+/src-tauri/remote-assets/**/*.html text eol=lf
+/src-tauri/remote-assets/**/*.js text eol=lf
+/src-tauri/remote-assets/**/*.css text eol=lf

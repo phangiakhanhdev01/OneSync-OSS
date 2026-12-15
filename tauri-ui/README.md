@@ -1,0 +1,55 @@
+# OneSync Tauri app
+
+Tauri 2, Rust, React, TypeScript, and shadcn/ui (Radix Rhea with Tailwind CSS v4) in this folder are the active product. Legacy application source and package trees are not part of this checkout. Tauri retains import support for existing OneSync user data. Operational parity is not fully verified.
+
+## Development
+
+Install shared brand tooling and Tauri dependencies from the project root on Windows x64 with Node.js 24 and the Rust toolchain:
+
+```powershell
+npm ci
+npm ci --prefix tauri-ui
+npm start
+```
+
+The shared icon generator reads canonical SVG assets from the workspace root; running `npm ci` only inside this folder is sufficient for UI development but not for Setup/Portable packaging.
+
+The UI has Overview, Profiles, History, Settings, and About. Profiles paginates at 50 cards; this is a page size, not a limit on stored profiles. Brand icons are generated from the shared OneSync SVG sources in `../assets/brand/`.
+
+Settings includes an opt-in LAN-only remote view. It serves a separate HTTPS read-only dashboard, uses one-time browser pairing, and stops when OneSync exits. See the [remote access guide](../docs/REMOTE_ACCESS.md) for certificate verification, data scope, and network limitations.
+
+## Verification
+
+See the [Tauri STLC](../docs/STLC.md) for requirement-to-test traceability, test selection, environment setup, defect handling, and completion criteria.
+
+```powershell
+npm test
+npm run lint
+npm run test:wdio
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --all-features --locked
+```
+
+`npm test` runs React and build-script tests. WDIO launches a debug desktop runtime with disposable data and folders. These are not release packages or clean-account installer tests. See the [test matrix](../docs/TESTING.md) for the current suites for coverage and platform limits.
+
+The CI workflow runs Tauri UI tests/lint/typecheck, Rust format/Clippy/Cargo tests, and WDIO. Tauri Setup/Portable packaging is an opt-in `workflow_dispatch` job with `build_tauri_artifacts=true` and runs only after Tauri quality passes. The GitHub workflow builds artifacts without publishing them. Verify the exact binaries before creating a private prerelease.
+
+`npm run test:native-ui` launches Windows WebView2 with isolated temporary app data. `ONESYNC_WATCHER_STRESS_COUNT` controls files per profile (1–10,000), and `ONESYNC_WATCHER_STRESS_PROFILES` controls the number of concurrent profiles (2–8; default 2). The smoke verifies every destination, progress/counters, source bytes, restart persistence, and a same-size content-hash copy. The latest run tested 8 profiles ×1,250 files (10,000 total). `npm run test:portable-ui` runs the same smoke harness against the EXE in `ONESYNC_PORTABLE_EXE_PATH`. `npm run benchmark:profiles` seeds isolated data for 50, 100, 500, and 1,000 synthetic profiles and writes measurements under `../dist/test-results/profile-list-benchmark/`.
+
+## Setup and Portable data
+
+Tauri Setup uses `%APPDATA%\OneSync`. On first Setup start, Tauri can import settings, History, and sync stats from the previous OneSync data directory at `%APPDATA%\com.onesync.desktop`. Existing `OneSync` settings take precedence; missing fields and profiles with new IDs merge, path conflicts are preserved in the old directory, and History import is idempotent. The previous Tauri folder is kept as a recovery source. Portable mode stores data in `OneSyncData` beside the executable.
+
+Only one app instance should access a shared OneSync data directory at a time; cross-process settings writes are unsupported because the lock is process-local. Unit coverage exercises populated-root merge and profile-path conflicts, but interrupted import and relocation of an existing Portable data folder remain unverified.
+
+## Implemented feature areas
+
+- Rust profile validation and persistence, one-way/two-way reconciliation, comparison, atomic copy, filesystem watching, cancellation, progress events, a process-wide limit of 32 concurrent file operations, and History SQLite storage.
+- Overview bulk start/pause, running status, dashboard counts, and recent History.
+- History localized search, filters, server-side paging, deletion preview/confirmation, recorded-file checks, and opening the data folder.
+- Settings for theme, language, tray/startup, notifications, and number/date format locale, plus explicit legacy import.
+- Optional LAN remote view for read-only sync status and History, with paired sessions and verified in-profile file downloads.
+- Tauri tray, single-instance, autostart, notification, diagnostics, Setup/Portable staging, and shared bilingual release metadata.
+
+The presence of a feature in source is not a verification result. Native tray actions, OS autostart, notification delivery, clean-account Setup, direct screen-reader use, native watcher disconnect/overflow, and performance acceptance remain open. Fixed internal Windows volumes skip per-file flush; removable, remote, USB-class, and unknown volumes flush. Historical benchmarks do not establish current throughput.

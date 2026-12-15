@@ -1,0 +1,96 @@
+:root {
+  --onesync-link: var(--primary);
+  --onesync-selected: color-mix(in srgb, var(--primary) 12%, var(--background));
+  --onesync-success: oklch(0.45 0.12 150);
+  --onesync-warning: oklch(0.48 0.12 72);
+  --onesync-danger-fill: oklch(0.48 0.19 27);
+}
+
+:root.dark {
+  @apply [color-scheme:dark];
+  --onesync-link: var(--sidebar-primary);
+  --onesync-success: oklch(0.78 0.12 150);
+  --onesync-warning: oklch(0.81 0.13 82);
+}
+
+.onesync-theme {
+  @apply font-sans;
+  @apply text-sm text-foreground bg-background;
+}
+
+.onesync-check-label,
+[data-slot='labeled-spinner'] {
+  @apply inline-flex items-center gap-2;
+}
+
+.onesync-nav-item[aria-current='page'] {
+  @apply text-action bg-selection;
+}
+
+[data-slot='input-group'] > [data-slot='input-group-addon'] {
+  @apply min-w-0;
+}
+
+.onesync-search-box input::-webkit-search-cancel-button {
+  @apply hidden;
+}
+
+[data-tone='brand'],
+[data-tone='informative'] {
+  --onesync-tone: var(--onesync-link);
+}
+
+[data-tone='success'] {
+  --onesync-tone: var(--onesync-success);
+}
+[data-tone='warning'] {
+  --onesync-tone: var(--onesync-warning);
+}
+[data-tone='danger'],
+[data-tone='error'] {
+  --onesync-tone: var(--onesync-danger-foreground);
+}
+
+[data-slot='badge'][data-tone],
+[data-slot='alert'][data-tone] {
+  @apply [color:var(--onesync-tone,_var(--foreground))] [background-color:color-mix(in_srgb,_var(--onesync-tone,_var(--foreground))_9%,_var(--card))];
+}
+
+[data-slot='progress'][data-tone='warning'] > [data-slot='progress-indicator'] {
+  @apply bg-warning;
+}
+
+[data-slot='table-container'] {
+  @apply overflow-visible;
+}
+
+[data-text-size='200'] {
+  @apply text-xs;
+}
+[data-text-size='300'] {
+  @apply text-sm;
+}
+[data-text-size='600'] {
+  @apply text-2xl;
+}
+
+.onesync-skeleton-item {
+  @apply [min-height:1rem];
+}
+.onesync-skeleton-item[data-shape='circle'] {
+  @apply rounded-full;
+}
+
+.onesync-dialog-surface {
+  @apply [top:calc(var(--onesync-visual-viewport-top,_0px)_+_var(--onesync-visual-viewport-height,_100vh)_/_2)] [transition-property:none];
+}
+
+@media (max-width: 760px), (any-pointer: coarse), (hover: none) {
+  .onesync-check-label {
+    @apply min-h-[44px];
+  }
+  [data-slot='switch']::after {
+    @apply inset-y-[-12px];
+    @apply inset-x-[-6px];
+  }
+}

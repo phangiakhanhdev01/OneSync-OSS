@@ -1,0 +1,31 @@
+# Security checks and Windows release policy
+
+The `Security` GitHub Actions workflow checks npm and Cargo dependencies without running npm package lifecycle scripts. It compares a pull request with its base commit using the same RustSec database snapshot. A new high/critical advisory in an npm production dependency or in the Windows x64 Cargo runtime graph fails the dependency check. Other warnings and advisories are saved in workflow artifacts. Scheduled and manual runs are reports, not comparisons. Make the dependency job a required branch check in GitHub before treating it as a merge gate.
+
+Run the same report from the repository root with Node 24, Rust and cargo-audit installed:
+
+```powershell
+node scripts/security-audit.cjs --out dist/test-results/security-audit
+```
+
+Add `--base <40-character-commit-SHA>` to run the PR comparison locally. CodeQL is configured for Rust and JavaScript/TypeScript. It runs automatically for public repositories; set `ONESYNC_CODEQL_ENABLED=true` only for a private repository that is eligible and has GitHub Code Security enabled. There is no second static scanner.
+
+## Windows packages
+
+The source distribution includes no Windows executables. Locally built Setup and Portable packages are unsigned by default. Windows may warn about unsigned executables. Verify the manifest and each package before running it; do not bypass Windows security controls.
+
+See the [build guide](BUILDING.md#verify-packages-before-running) for the checks. A matching hash confirms the bytes, not the publisher. Do not disable Windows security controls to run an unsigned build.
+
+## Optional signing for future public releases
+
+Do not reuse private build artifacts for a public release. If signing a public release, use an approved Authenticode signing identity and a trusted timestamp service. Sign the final Setup and Portable executables, regenerate their manifests from the signed files, and run the following on Windows with PowerShell 7 before publishing:
+
+```powershell
+pwsh -File scripts/verify-release-signatures.ps1 -SetupDirectory <setup-dir> -PortableDirectory <portable-dir> -SignerSha256 <approved-certificate-fingerprint>
+```
+
+This check rejects unsigned or untrusted executables, missing timestamp signatures, an unexpected signer, mismatched versions/manifests and a missing/modified Portable marker. Obtain the expected SHA-256 certificate fingerprint through the release owner's trusted channel. No certificate or signing secret is kept in the repository. This repository has no automatic public publication step; the verifier is only for a future signed public release, not required for source publication.
+
+## Sync path policy on Windows
+
+Windows holds the source and destination directory chain open while copying or publishing files and rejects reparse points rather than following them. This includes directory junctions and may include paths managed by cloud placeholder providers. Use a regular local directory with fully available files; do not run sync from folders whose contents or directory structure you do not trust. The LAN download path uses its checked open file and does not reopen by path during streaming.

@@ -1,0 +1,171 @@
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useScrollAwareChrome } from './useScrollAwareChrome'
+
+const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+
+function ScrollChromeProbe({ resetKey = 'overview' }: { resetKey?: string }) {
+  const isHidden = useScrollAwareChrome('.test-scroll-shell', resetKey)
+  return (
+    <div className="test-scroll-shell" data-scroll-hidden={isHidden}>
+      <div className="test-scroll-area" style={{ overflowY: 'auto' }}>
+        <input aria-label="Search" />
+      </div>
+    </div>
+  )
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia)
+  else Reflect.deleteProperty(window, 'matchMedia')
+})
+
+function enableCompactViewport() {
+  const media = {
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn(() => media) })
+  return media
+}
+
+function configureScroller(element: HTMLElement) {
+  let scrollTop = 0
+  let clientHeight = 400
+  Object.defineProperties(element, {
+    scrollHeight: { configurable: true, get: () => 1200 },
+    clientHeight: { configurable: true, get: () => clientHeight },
+    scrollTop: {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value
+      },
+    },
+  })
+  return (height: number) => {
+    clientHeight = height
+  }
+}
+
+function fireScroll(element: HTMLElement, scrollTop: number) {
+  act(() => {
+    element.scrollTop = scrollTop
+    element.dispatchEvent(new Event('scroll'))
+  })
+}
+
+describe('useScrollAwareChrome', () => {
+  it('hides after a deliberate downward scroll and reveals after reversing direction', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+
+    fireScroll(scroller, 10)
+    fireScroll(scroller, 2)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+  })
+
+  it('recognizes the first downward scroll on a scroll region mounted after the hook', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+  })
+
+  it('keeps the chrome visible while an editable control has focus', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+
+    act(() => screen.getByRole('textbox', { name: 'Search' }).focus())
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+    fireScroll(scroller, 40)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+  })
+
+  it('reveals the chrome when the active scroller returns to the top', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+    fireScroll(scroller, 0)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+  })
+
+  it('keeps the chrome hidden when collapsing it clamps the scroll position at the bottom', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+
+    fireScroll(scroller, 800)
+    resizeScroller(500)
+    fireScroll(scroller, 700)
+
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+  })
+
+  it('reveals at the top even after collapsing chrome removes the remaining scroll range', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'true',
+    )
+
+    resizeScroller(1200)
+    fireScroll(scroller, 0)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+  })
+})
