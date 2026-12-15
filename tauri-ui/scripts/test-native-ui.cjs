@@ -2604,6 +2604,10 @@ async function run() {
           color.fillStyle = value.trim()
           return color.fillStyle
         }
+        const toggle = document.querySelector('.sidebar-collapse-toggle')
+        const toggleStyle = getComputedStyle(toggle)
+        const { width, height } = toggle.getBoundingClientRect()
+        const radius = Number.parseFloat(toggleStyle.borderTopLeftRadius)
         return {
           wide: matchMedia('(width > 1024px)').matches,
           item: style.borderRadius,
@@ -2613,7 +2617,7 @@ async function run() {
             normalize(sidebar.backgroundColor) === normalize(sidebar.getPropertyValue('--sidebar')),
           selection:
             normalize(style.backgroundColor) === normalize(style.getPropertyValue('--primary')),
-          toggle: getComputedStyle(document.querySelector('.sidebar-collapse-toggle')).borderRadius,
+          roundToggle: width === 32 && height === 32 && radius >= 16,
         }
       })
     const { wide, surface, selection, ...navigationAppearance } = navigationStyle
@@ -2628,13 +2632,13 @@ async function run() {
             item: '8px',
             labelSize: '14px',
             iconWidth: 16,
-            toggle: '0px',
+            roundToggle: true,
           }
         : {
             item: '8px',
             labelSize: '18px',
             iconWidth: 22,
-            toggle: '0px',
+            roundToggle: true,
           },
     )
     console.log('[native-ui] Overview rendered')

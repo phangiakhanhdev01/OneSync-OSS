@@ -223,7 +223,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 }
 
 .remote-sidebar__brand > [data-slot='button'] {
-  @apply min-w-8 min-h-8 flex-none;
+  @apply size-8 min-w-8 min-h-8 flex-none rounded-full;
 }
 
 .remote-primary-nav {

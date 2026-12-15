@@ -167,9 +167,7 @@ html [data-slot='button']:not(.window-control) {
 }
 
 .app-frame .sidebar-collapse-toggle {
-  @apply box-border flex-none w-9;
-  @apply min-w-9 min-h-9;
-  @apply h-9 p-0 rounded-none;
+  @apply box-border size-8 min-w-8 min-h-8 flex-none rounded-full p-0;
 }
 
 .nav-caption {

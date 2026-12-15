@@ -52,6 +52,7 @@ for Desktop and LAN navigation. The same menu becomes a horizontal row at the
 existing narrow breakpoint, without a modal drawer. Preserve the persisted
 collapse state, active marker, native title bar, page order, and accessible names.
 Keep the navigation landmark named without a visible Workspace heading.
+Use a 32px circular background for the collapse/expand button in both renderers.
 Above 1024px, use the Rhea sidebar surface and border, 14px labels, and 16px icons.
 Keep the lightly rounded rectangular fills (`rounded-md`). Match the primary
 Button: use `primary` for the current page, `primary-hover` for pointer hover,

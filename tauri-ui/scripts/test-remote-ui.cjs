@@ -985,6 +985,20 @@ async function verifyFocusOwnership(browser, base) {
       const sidebarSettings = probe.locator('.remote-nav-item[data-route="settings"]')
       await check('sidebar-' + suffix, sidebarSettings, width === 320 ? 'inset' : 'rhea')
       if (width > 1024) {
+        const toggle = probe.locator('.remote-sidebar__brand > button')
+        const isCircular = (button) => {
+          const { width, height } = button.getBoundingClientRect()
+          const radius = Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)
+          return width === 32 && height === 32 && radius >= 16
+        }
+        await toggle.hover()
+        assert.equal(await toggle.evaluate(isCircular), true, 'The expanded toggle is circular')
+        await toggle.click()
+        await probe.locator('.remote-sidebar[data-state="collapsed"]').waitFor()
+        await toggle.hover()
+        assert.equal(await toggle.evaluate(isCircular), true, 'The collapsed toggle is circular')
+        await toggle.press('Enter')
+        await probe.locator('.remote-sidebar[data-state="expanded"]').waitFor()
         await probe.locator('.remote-nav-item[data-route="overview"]').hover()
         const appearance = await sidebarSettings.evaluate(async (item) => {
           const sidebar = item.closest('.remote-sidebar')
