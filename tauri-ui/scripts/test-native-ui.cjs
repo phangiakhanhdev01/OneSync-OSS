@@ -5,6 +5,7 @@ const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { performance } = require('node:perf_hooks')
 const { chromium } = require('playwright')
+const { isOneSyncPageUrl } = require('./native-ui-page-url.cjs')
 const {
   setSimulatedWebViewViewport,
   readNativeWindowGeometry,
@@ -577,12 +578,7 @@ async function waitForTauriPage(browser, process, logs, isDevMode) {
     const page = browser
       .contexts()
       .flatMap((context) => context.pages())
-      .find((candidate) => {
-        const url = candidate.url()
-        return isDevMode
-          ? url.startsWith('http://localhost:5173/')
-          : url.startsWith('tauri://localhost') || url.startsWith('http://tauri.localhost')
-      })
+      .find((candidate) => isOneSyncPageUrl(candidate.url(), isDevMode))
     if (page) return page
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
