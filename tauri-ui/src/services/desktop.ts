@@ -1,4 +1,4 @@
-import { invoke as invokeRaw } from '@tauri-apps/api/core'
+import { Channel, invoke as invokeRaw } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 function diagnosticDetail(error: unknown): string {
@@ -265,8 +265,17 @@ export function checkSoftwareUpdate(): Promise<{ version: string } | 'unavailabl
   return invoke('check_software_update')
 }
 
-export function installSoftwareUpdate(version: string): Promise<void> {
-  return invoke('install_software_update', { version })
+export type SoftwareUpdateProgress =
+  { phase: 'downloading'; percent: number } | { phase: 'verifying' } | { phase: 'installing' }
+
+export function installSoftwareUpdate(
+  version: string,
+  report: (progress: SoftwareUpdateProgress) => void,
+): Promise<void> {
+  const progress = new Channel<SoftwareUpdateProgress>(report)
+  return invoke<void>('install_software_update', { version, progress }).finally(() => {
+    progress.onmessage = () => {}
+  })
 }
 
 export function openSoftwareReleases(): Promise<void> {

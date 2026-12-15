@@ -100,3 +100,28 @@ fn update_reservation_and_sync_run_are_mutually_exclusive() {
     drop(reservation);
     assert!(registry.begin("new-profile").is_ok());
 }
+
+#[test]
+fn download_progress_is_measured_only_with_a_nonzero_known_total() {
+    assert_eq!(download_percent(10, None), None);
+    assert_eq!(download_percent(10, Some(0)), None);
+    assert_eq!(download_percent(5, Some(12)), Some(41));
+    assert_eq!(download_percent(80, Some(40)), Some(100));
+    assert_eq!(download_percent(u64::MAX - 1, Some(u64::MAX)), Some(99));
+}
+
+#[test]
+fn install_progress_matches_the_frontend_channel_contract() {
+    assert_eq!(
+        serde_json::to_value(InstallProgress::Downloading { percent: 42 }).unwrap(),
+        serde_json::json!({"phase": "downloading", "percent": 42})
+    );
+    assert_eq!(
+        serde_json::to_value(InstallProgress::Verifying).unwrap(),
+        serde_json::json!({"phase": "verifying"})
+    );
+    assert_eq!(
+        serde_json::to_value(InstallProgress::Installing).unwrap(),
+        serde_json::json!({"phase": "installing"})
+    );
+}

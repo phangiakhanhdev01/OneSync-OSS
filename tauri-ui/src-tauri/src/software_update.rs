@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use semver::Version;
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow, ipc::Channel};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
@@ -112,6 +112,20 @@ pub(crate) async fn check_software_update(
     }
 }
 
+#[derive(Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub(crate) enum InstallProgress {
+    Downloading { percent: u8 },
+    Verifying,
+    Installing,
+}
+
+fn download_percent(received: u64, total: Option<u64>) -> Option<u8> {
+    let total = total.filter(|&size| size > 0)?;
+    // Wider arithmetic avoids overflow even if a response reports a very large size.
+    Some((u128::from(received.min(total)) * 100 / u128::from(total)) as u8)
+}
+
 #[tauri::command]
 pub(crate) async fn install_software_update(
     window: WebviewWindow,
@@ -120,6 +134,7 @@ pub(crate) async fn install_software_update(
     sync_runs: State<'_, SyncRunRegistry>,
     sync_stats: State<'_, SyncStatsStore>,
     version: String,
+    progress: Channel<InstallProgress>,
 ) -> Result<(), &'static str> {
     if window.label() != "main" || build_update_mode(portable.0) != Some("setup") {
         return Err("update_unavailable");
@@ -134,16 +149,35 @@ pub(crate) async fn install_software_update(
     }
     let reservation = sync_runs.reserve_update().ok_or("update_sync_running")?;
     let update = offer.take().ok_or("update_offer_expired")?;
-    let outcome = update.download(|_, _| {}, || {}).await.map_err(|error| {
-        log::warn!("Unable to download and verify the OneSync update: {error}");
-        "update_install_failed"
-    });
+    let mut received = 0_u64;
+    let mut last_percent = None;
+    let outcome = update
+        .download(
+            |chunk, total| {
+                received = received.saturating_add(chunk as u64);
+                if let Some(percent) = download_percent(received, total)
+                    && last_percent.is_none_or(|last| last < percent)
+                {
+                    last_percent = Some(percent);
+                    let _ = progress.send(InstallProgress::Downloading { percent });
+                }
+            },
+            || {
+                let _ = progress.send(InstallProgress::Verifying);
+            },
+        )
+        .await
+        .map_err(|error| {
+            log::warn!("Unable to download and verify the OneSync update: {error}");
+            "update_install_failed"
+        });
     let bytes = outcome?;
     // The Windows updater exits directly after starting NSIS, bypassing the usual exit hook.
     sync_stats.flush().map_err(|error| {
         log::warn!("Unable to flush OneSync statistics before updating: {error}");
         "update_install_failed"
     })?;
+    let _ = progress.send(InstallProgress::Installing);
     let result = update.install(bytes).map_err(|error| {
         log::warn!("Unable to start the OneSync installer: {error}");
         "update_install_failed"
