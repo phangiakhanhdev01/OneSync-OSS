@@ -6,6 +6,8 @@ Open a pull request and wait for **Quality gate**, **Dependency audit (Windows r
 and both **CodeQL** checks. The Quality gate always checks documentation and repository hygiene.
 It also requires Desktop and LAN jobs when the change detector selects the application. A
 documentation-only pull request does not have to run the Windows jobs.
+Pull requests that change the release notes or Tauri release configuration also run the full
+LAN responsive, accessibility, and real Rust TLS suite before a release tag is pushed.
 
 ## Configure updater signing once
 

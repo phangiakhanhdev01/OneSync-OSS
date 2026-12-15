@@ -2,6 +2,25 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.6-beta.3",
+      "date": "2026-12-15",
+      "draft": false,
+      "title": {
+        "en": "First public Windows beta",
+        "vi": "Bản beta Windows công khai đầu tiên"
+      },
+      "items": {
+        "en": [
+          "Windows Setup verifies Tauri signatures before installing a stable update, with confirmation and no active sync profiles.",
+          "Portable opens GitHub Releases for manual updates. This beta is not offered by the stable update feed."
+        ],
+        "vi": [
+          "Bản Setup xác minh chữ ký Tauri trước khi cài bản ổn định, hỏi xác nhận và chỉ cài khi không còn hồ sơ đồng bộ đang chạy.",
+          "Bản Portable mở GitHub Releases để cập nhật thủ công. Bản beta này không được phân phối qua kênh ổn định."
+        ]
+      }
+    },
+    {
       "version": "1.0.6-beta.2",
       "date": "2026-12-14",
       "draft": false,
