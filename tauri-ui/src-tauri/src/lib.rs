@@ -7259,3 +7259,145 @@ mod tests {
         );
     }
 }
+
+#[cfg(windows)]
+fn remove_setup_data(config_base: &Path) -> std::io::Result<()> {
+    use std::{io, os::windows::fs::MetadataExt};
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    let directory = setup_data_directory(config_base);
+    match fs::symlink_metadata(&directory) {
+        Ok(metadata) => {
+            if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "unsafe OneSync data root",
+                ));
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+
+    // Rust's Windows implementation does not traverse junctions or symbolic links.
+    fs::remove_dir_all(directory)
+}
+
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn uninstall_setup_data() -> std::io::Result<()> {
+    use std::{ffi::OsString, io, os::windows::ffi::OsStringExt, ptr, slice};
+    use windows_sys::Win32::{
+        Security::Authentication::Identity::{GetUserNameExW, NameSamCompatible},
+        System::{
+            Com::CoTaskMemFree,
+            RemoteDesktop::{
+                WTS_CURRENT_SESSION, WTS_INFO_CLASS, WTSDomainName, WTSFreeMemory,
+                WTSQuerySessionInformationW, WTSUserName,
+            },
+        },
+        UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath},
+    };
+
+    fn session_value(which: WTS_INFO_CLASS) -> Option<String> {
+        let mut value = ptr::null_mut();
+        let mut bytes = 0;
+        // SAFETY: WTS provides a buffer of bytes whose lifetime ends at WTSFreeMemory.
+        unsafe {
+            if WTSQuerySessionInformationW(
+                ptr::null_mut(),
+                WTS_CURRENT_SESSION,
+                which,
+                &mut value,
+                &mut bytes,
+            ) == 0
+                || value.is_null()
+            {
+                return None;
+            }
+            let wide = slice::from_raw_parts(value, bytes as usize / 2);
+            let text = String::from_utf16_lossy(wide)
+                .trim_end_matches('\0')
+                .to_owned();
+            WTSFreeMemory(value.cast());
+            (!text.is_empty()).then_some(text)
+        }
+    }
+
+    // With alternate admin credentials the elevated installer must not erase
+    // that administrator's profile instead of the signed-in user's profile.
+    let mut account = [0_u16; 513];
+    let mut size = account.len() as u32;
+    // SAFETY: account is a writable buffer of the declared capacity.
+    let identity_ok = unsafe { GetUserNameExW(NameSamCompatible, account.as_mut_ptr(), &mut size) };
+    let account = String::from_utf16_lossy(
+        &account[..account
+            .iter()
+            .position(|&ch| ch == 0)
+            .unwrap_or(account.len())],
+    );
+    let same_account = session_value(WTSDomainName)
+        .zip(session_value(WTSUserName))
+        .is_some_and(|(domain, user)| {
+            account.to_lowercase() == format!("{domain}\\{user}").to_lowercase()
+        });
+    if !identity_ok || !same_account {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "OneSync cleanup requires the signed-in user's own administrator token",
+        ));
+    }
+
+    let mut base = ptr::null_mut();
+    // SAFETY: the known-folder API writes an allocated, NUL-terminated UTF-16 path.
+    // We copy it before freeing it with its documented allocator.
+    let base = unsafe {
+        let result = SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, ptr::null_mut(), &mut base);
+        let path = if result >= 0 && !base.is_null() {
+            let length = (0..).find(|&offset| *base.add(offset) == 0).unwrap_or(0);
+            Some(PathBuf::from(OsString::from_wide(slice::from_raw_parts(
+                base, length,
+            ))))
+        } else {
+            None
+        };
+        if !base.is_null() {
+            CoTaskMemFree(base.cast());
+        }
+        path
+    }
+    .filter(|base| base.is_absolute())
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "OneSync config folder unavailable"))?;
+
+    remove_setup_data(&base)
+}
+
+#[cfg(all(test, windows))]
+mod uninstall_data_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn uninstall_removes_only_the_onesync_data_directory() {
+        let fixture =
+            std::env::temp_dir().join(format!("onesync-uninstall-test-{}", uuid::Uuid::new_v4()));
+        let config = fixture.join("roaming");
+        let data = setup_data_directory(&config);
+        let sync = fixture.join("sync");
+        fs::create_dir_all(data.join("logs")).unwrap();
+        fs::create_dir(&sync).unwrap();
+        fs::write(data.join("settings.json"), b"synthetic profile").unwrap();
+        fs::write(data.join("history.sqlite"), b"synthetic history").unwrap();
+        fs::write(data.join("logs").join("test.log"), b"synthetic log").unwrap();
+        fs::write(sync.join("file.txt"), b"keep").unwrap();
+        fs::write(config.join("other.txt"), b"keep").unwrap();
+
+        remove_setup_data(&config).unwrap();
+        assert!(!data.exists());
+        assert_eq!(fs::read(sync.join("file.txt")).unwrap(), b"keep");
+        assert_eq!(fs::read(config.join("other.txt")).unwrap(), b"keep");
+        remove_setup_data(&config).unwrap();
+        fs::remove_dir_all(fixture).unwrap();
+    }
+}
