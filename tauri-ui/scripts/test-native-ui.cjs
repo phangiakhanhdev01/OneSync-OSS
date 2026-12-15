@@ -1,4 +1,8 @@
 const assert = require('node:assert/strict')
+const {
+  assertWheelRoundTrips,
+  assertMaskedDateThroughKeys,
+} = require('./browser-input-regression.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -2251,11 +2255,30 @@ async function run() {
       await page.locator('.app-frame[data-theme="light"]').waitFor()
       await page.locator('.activity-section [data-slot="empty"]').waitFor()
       await capture('shadcn-overview-empty')
+      await setSimulatedWebViewViewport(page, { width: 390, height: 640 })
+      await navigate('Settings')
+      desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
+        scrollport: '.page-content',
+        shell: '.app-frame',
+        requireChrome: process.argv.includes('--native-wheel-chrome-audit'),
+      })
+      await setSimulatedWebViewViewport(page, desktopSize)
       await navigate('History')
       await capture('shadcn-history-empty')
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyDate = page.getByLabel('From', { exact: true })
-      await historyDate.fill('2024-02-29')
+      const dateTemplate = await historyDate.getAttribute('placeholder')
+      assert.ok(dateTemplate, 'History date input should expose its active date format')
+      const expectedDate = dateTemplate
+        .replace(/yyyy/i, '2024')
+        .replace(/mm/i, '02')
+        .replace(/dd/i, '29')
+      desktopReview.historyKeyboardOrder = await assertMaskedDateThroughKeys(page, {
+        from: historyDate,
+        to: page.getByLabel('To', { exact: true }),
+        digits: expectedDate.replace(/[^0-9]/g, ''),
+        printed: expectedDate,
+      })
       const printedDate = await historyDate.inputValue()
       assert.notEqual(printedDate, '2024-02-29')
       assert.match(printedDate, /2024/)
