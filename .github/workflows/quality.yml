@@ -1,6 +1,8 @@
 name: Quality and localization
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   schedule:
     - cron: "35 20 * * 0"
@@ -65,6 +67,9 @@ jobs:
         run: npm run check:repo
       - name: Check maintained Markdown and local links
         run: npm run lint:md
+      - name: Verify release asset preparation with fixtures
+        shell: pwsh
+        run: ./scripts/test-prepare-release-assets.ps1
   tauri-quality:
     name: Tauri Rust and desktop quality
     needs: changes
@@ -118,7 +123,7 @@ jobs:
         run: cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked
       - name: Run Tauri WebDriver desktop flows
         env:
-          ONESYNC_WDIO_AXE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
+          ONESYNC_WDIO_AXE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && '1' || '0' }}
         run: npm run test:wdio --prefix tauri-ui
       - name: Upload frontend test reports and Desktop evidence
         if: always()
@@ -152,10 +157,10 @@ jobs:
       - name: Run fast LAN fixture smoke
         run: npm run test:tauri:remote-ui:smoke
       - name: Run full responsive LAN fixture suite
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         run: npm run test:tauri:remote-ui
       - name: Scan key LAN surfaces with axe
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         run: npm run test:tauri:remote-ui:a11y
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
@@ -175,10 +180,82 @@ jobs:
             dist/test-results/remote-lan/
           if-no-files-found: ignore
           retention-days: 7
+  quality-gate:
+    name: Quality gate
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [changes, docs-quality, tauri-quality, lan-quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable quality jobs
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          TAURI_CHANGED: ${{ needs.changes.outputs.tauri }}
+          DOCS_RESULT: ${{ needs.docs-quality.result }}
+          DESKTOP_RESULT: ${{ needs.tauri-quality.result }}
+          LAN_RESULT: ${{ needs.lan-quality.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT tauri=$TAURI_CHANGED docs=$DOCS_RESULT desktop=$DESKTOP_RESULT lan=$LAN_RESULT"
+          [[ "$CHANGES_RESULT" == success && "$DOCS_RESULT" == success ]]
+          case "$TAURI_CHANGED" in
+            true) [[ "$DESKTOP_RESULT" == success && "$LAN_RESULT" == success ]] ;;
+            false) [[ "$DESKTOP_RESULT" == skipped && "$LAN_RESULT" == skipped ]] ;;
+            *) exit 1 ;;
+          esac
+  release-tag:
+    name: Verify release tag and main CI
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Match the version and verified main commit
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Expected a release tag vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease."
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          test "v$version" = "$tag"
+          commit="$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$commit" refs/remotes/origin/main
+          for workflow in quality.yml security.yml; do
+            status="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
+              -f head_sha="$commit" -f branch=main -f event=push -F per_page=1 \
+              --jq '.workflow_runs[0].conclusion // "missing"')"
+            if [[ "$status" != success ]]; then
+              echo "::error::$workflow has not passed for $commit on main (latest result: $status)."
+              exit 1
+            fi
+          done
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
   windows-artifacts:
     name: Build and upload Tauri Windows artifacts
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_tauri_artifacts }}
-    needs: [tauri-quality, lan-quality]
+    if: >-
+      ${{ always() &&
+          needs.tauri-quality.result == 'success' && needs.lan-quality.result == 'success' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.build_tauri_artifacts &&
+            needs.docs-quality.result == 'skipped') ||
+           (github.event_name == 'push' && github.ref_type == 'tag' &&
+            needs.release-tag.result == 'success' && needs.docs-quality.result == 'success')) }}
+    needs: [docs-quality, tauri-quality, lan-quality, release-tag]
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -251,3 +328,47 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+  release-draft:
+    name: Prepare GitHub release draft
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [release-tag, windows-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: OneSync-Tauri-Windows-${{ github.sha }}
+          path: ${{ runner.temp }}/release-input
+      - name: Verify and assemble the same tested package bytes
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
+        run: |
+          ./scripts/prepare-release-assets.ps1 -Source (Join-Path $env:RUNNER_TEMP 'release-input') -Output (Join-Path $env:RUNNER_TEMP 'release-output') -Version $env:RELEASE_VERSION
+      - name: Create draft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          ref="refs/tags/$GITHUB_REF_NAME"
+          remote="$(git ls-remote origin "$ref" "$ref^{}")"
+          commit="$(printf '%s\n' "$remote" | awk '$2 ~ /\^\{\}$/ { print $1; found=1 } { if (!first) first=$1 } END { if (!found) print first }')"
+          test "$commit" = "$RELEASE_COMMIT"
+          flags=(--draft --verify-tag --target "$RELEASE_COMMIT" --title "OneSync $RELEASE_VERSION")
+          if [[ "$RELEASE_VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          notes="$(mktemp)"
+          cat > "$notes" <<EOF
+          Windows x64. Source commit: $RELEASE_COMMIT.
+
+          The executables are unsigned. Verify each download against SHA256SUMS.txt.
+          Extract the entire Portable archive and keep OneSyncPortable.flag beside the executable.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-output/"* "${flags[@]}" --notes-file "$notes"
