@@ -51,6 +51,10 @@ WebdriverIO resizes and centers the actual Windows application within a monitor'
 It keeps feasible viewport sizes exact. If a physical matrix case cannot fit any active monitor,
 the runner reports the requested case as unsupported instead of reducing the dimensions silently.
 
+GitHub Actions sets the Windows runner's display to 1920x1080 before WebdriverIO and checks
+the usable work area with the same probe as the tests. The taskbar and frame can still prevent
+exact fullscreen-width or taller optional cases from fitting; their documented fallbacks still run.
+
 The Playwright WebView2 harness sets renderer viewport metrics for its responsive matrix without moving
 or resizing the native application. Run `npm run test:tauri:native-ui -- --viewport-simulation-smoke`
 to assert the native bounds are unchanged while taking screenshots at 390×844, 1180×780 and 3840×2160.

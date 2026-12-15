@@ -76,6 +76,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Configure native Desktop test display
+        shell: powershell
+        run: |
+          # Hosted Windows can start at 1024x768, too small for real WebView2 viewports.
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop
+          $env:ONESYNC_WDIO_NATIVE_RECT_OP = 'areas'
+          $areas = & ./tauri-ui/wdio/viewport-win32.ps1
+          Write-Host "Native Desktop test work areas: $areas"
+          $usable = $areas | ConvertFrom-Json | Where-Object {
+            $_.width / $_.scale -ge 1900 -and $_.height / $_.scale -ge 900
+          }
+          if (-not $usable) {
+            throw 'No Windows display has a usable work area of at least 1900x900 CSS pixels after setting the resolution.'
+          }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
