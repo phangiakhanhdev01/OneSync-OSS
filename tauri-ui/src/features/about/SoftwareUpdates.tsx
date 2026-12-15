@@ -11,17 +11,21 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { Spinner } from '@/components/ui/spinner'
 import { t } from '@/i18n'
 import {
   checkSoftwareUpdate,
   installSoftwareUpdate,
   openSoftwareReleases,
+  type SoftwareUpdateProgress,
 } from '@/services/desktop'
 
 export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; portable: boolean }) {
   const [version, setVersion] = useState<string>()
   const [message, setMessage] = useState<Parameters<typeof t>[1]>()
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<SoftwareUpdateProgress>()
   const pending = useRef(false)
 
   async function perform(operation: () => Promise<void>) {
@@ -57,9 +61,9 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
   function install() {
     if (!version || portable) return
     void perform(async () => {
-      setMessage('updates.working')
+      setMessage('updates.downloading')
       try {
-        await installSoftwareUpdate(version)
+        await installSoftwareUpdate(version, setProgress)
         setVersion(undefined)
         setMessage('updates.launched')
       } catch (error) {
@@ -69,6 +73,8 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
           setVersion(undefined)
           setMessage('updates.install_error')
         }
+      } finally {
+        setProgress(undefined)
       }
     })
   }
@@ -83,6 +89,14 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
       }
     })
   }
+
+  const status =
+    progress?.phase === 'verifying'
+      ? 'updates.verifying'
+      : progress?.phase === 'installing'
+        ? 'updates.installing'
+        : message
+  const percent = progress?.phase === 'downloading' ? progress.percent : undefined
 
   return (
     <section className="about-release-notes" aria-labelledby="software-updates-title">
@@ -118,9 +132,26 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
           </AlertDialog>
         )}
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
-        {message && t(locale, message, { version: version ?? '' })}
-      </p>
+      <div className="grid min-w-0 gap-2">
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          {busy && percent === undefined && (
+            <Spinner aria-hidden="true" className="shrink-0 motion-reduce:animate-none" />
+          )}
+          {status && <span>{t(locale, status, { version: version ?? '' })}</span>}
+        </p>
+        {percent !== undefined && (
+          <div className="flex min-w-0 items-center gap-2">
+            <Progress
+              aria-label={t(locale, 'updates.download_progress')}
+              className="min-w-0 flex-1"
+              value={percent}
+            />
+            <span aria-hidden="true" className="shrink-0 text-sm tabular-nums">
+              {new Intl.NumberFormat(locale, { style: 'percent' }).format(percent / 100)}
+            </span>
+          </div>
+        )}
+      </div>
     </section>
   )
 }

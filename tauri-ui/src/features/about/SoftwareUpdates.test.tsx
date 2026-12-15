@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoftwareUpdates } from './SoftwareUpdates'
 import {
@@ -31,9 +31,44 @@ describe('OneSync software updates', () => {
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     expect(installSoftwareUpdate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
-    expect(installSoftwareUpdate).toHaveBeenCalledWith('1.1.0')
+    expect(installSoftwareUpdate).toHaveBeenCalledWith('1.1.0', expect.any(Function))
   })
 
+  it('shows measured download progress and separates verification from installer handoff', async () => {
+    let finish!: () => void
+    vi.mocked(installSoftwareUpdate).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    )
+    await offer(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('Downloading update')
+    const report = vi.mocked(installSoftwareUpdate).mock.calls[0]![1]
+    act(() => report({ phase: 'downloading', percent: 42 }))
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42')
+    expect(screen.getByText('42%')).toBeTruthy()
+    act(() => report({ phase: 'verifying' }))
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('Verifying update signature')
+    act(() => report({ phase: 'installing' }))
+    expect(screen.getByRole('status').textContent).toContain('Opening the Windows installer')
+    await act(async () => finish())
+    expect(screen.getByRole('status').textContent).toContain('The installer has started.')
+  })
+
+  it('keeps the Setup offer after sync blocks installation so the user can retry', async () => {
+    vi.mocked(installSoftwareUpdate).mockRejectedValueOnce('update_sync_running')
+    await offer(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
+    await screen.findByText('Stop any running sync profiles before installing the update.')
+    expect(screen.getByRole('button', { name: 'Install update' })).toBeTruthy()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
   it('does not install when the user cancels', async () => {
     await offer(false)
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
@@ -50,6 +85,27 @@ describe('OneSync software updates', () => {
     expect(installSoftwareUpdate).not.toHaveBeenCalled()
   })
 
+  it('uses the preset spinner during a check without announcing a second status', async () => {
+    let finish!: () => void
+    vi.mocked(checkSoftwareUpdate).mockImplementation(
+      () =>
+        new Promise<null>((resolve) => {
+          finish = () => resolve(null)
+        }),
+    )
+    const { container } = render(<SoftwareUpdates locale="vi" portable={false} />)
+    const button = screen.getByRole('button', { name: 'Kiểm tra cập nhật' })
+    fireEvent.click(button)
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(container.querySelector('[data-slot="spinner"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    )
+    expect(screen.getByRole('status').textContent).toContain('Đang kiểm tra cập nhật')
+    await act(async () => finish())
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull()
+    expect((button as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByRole('status').textContent).toContain('Bạn đang dùng phiên bản mới nhất.')
+  })
   it('distinguishes a failed check from already being up to date', async () => {
     vi.mocked(checkSoftwareUpdate).mockRejectedValueOnce('update_check_failed')
     vi.mocked(checkSoftwareUpdate).mockResolvedValueOnce(null)
