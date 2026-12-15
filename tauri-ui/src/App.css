@@ -1026,13 +1026,7 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 }
 
 .profile-editor-tabs {
-  @apply w-fit;
-  @apply max-w-full [margin-block:--spacing(3)_--spacing(2)] [border-bottom:1px_solid_var(--border)];
-}
-
-.profile-editor-tabs [data-slot='tabs-trigger'] {
-  @apply box-border [height:var(--onesync-form-control-height,_32px)];
-  @apply [min-height:var(--onesync-form-control-height,_32px)];
+  @apply max-w-full [margin-block:--spacing(3)_--spacing(2)];
 }
 
 .profile-editor-tabpanel {
@@ -2365,7 +2359,7 @@ html
       .history-delete-surface,
       .app-issue-surface
     )
-    button:not([data-slot='switch'], [data-slot='checkbox']) {
+    button:not([data-slot='switch'], [data-slot='checkbox'], [data-slot='tabs-trigger']) {
     @apply [min-height:var(--onesync-form-control-height,_40px)];
   }
 
