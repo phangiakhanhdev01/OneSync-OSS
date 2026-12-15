@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import notices from './generate-third-party-notices.cjs'
 
-const { formatThirdPartyNotices } = notices
+const { attribution, formatThirdPartyNotices } = notices
 const dependency = {
   ecosystem: 'npm',
   name: 'sample-package',
@@ -33,4 +33,17 @@ it('preserves a literal code-fence line inside a license document', () => {
   ])
 
   expect(output).toContain('\n`````text\nLicense text\n````\nEnd.\n`````\n')
+})
+
+it('redacts contact tokens without dropping angle-bracketed attribution text', () => {
+  const authors = attribution([
+    'Studio <Design> <  contact@example.org  >',
+    'Docs team địa@example.net',
+    '<billing@example.com>',
+  ])
+
+  expect(authors).toBe('Studio <Design>; Docs team')
+  const output = formatThirdPartyNotices([{ ...dependency, authors }])
+  expect(output).toContain('Studio &lt;Design&gt;; Docs team')
+  expect(output).not.toContain('@example.')
 })

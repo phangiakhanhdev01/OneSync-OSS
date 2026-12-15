@@ -42,14 +42,30 @@ function repositoryUrl(value, fallback) {
   return fallback
 }
 
+function redactAttributionContacts(entry) {
+  // Treat bracket delimiters as contact syntax only around an email token.
+  // All remaining text is escaped at the Markdown output boundary.
+  const tokens = entry.match(/[<>]|\s+|[^\s<>]+/gu) ?? []
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!/^[^\s<>@]+@[^\s<>@]+$/u.test(tokens[index])) continue
+    const left = index - (tokens[index - 1]?.trim() === '' ? 2 : 1)
+    const right = index + (tokens[index + 1]?.trim() === '' ? 2 : 1)
+    if (tokens[left] === '<' && tokens[right] === '>') {
+      for (let part = left; part <= right; part += 1) tokens[part] = ''
+      index = right
+    } else {
+      tokens[index] = ''
+    }
+  }
+  return tokens.join('')
+}
+
 function attribution(value) {
   const entries = Array.isArray(value) ? value : [value]
   return entries
     .filter((entry) => typeof entry === 'string')
     .map((entry) =>
-      entry
-        .replace(/<\s*[^\s<>@]+@[^\s<>@]+\s*>/g, '')
-        .replace(/\b[^\s<>@]+@[^\s<>@]+\b/g, '')
+      redactAttributionContacts(entry)
         .replace(/\s*\([^)]*\)/g, '')
         .replace(/\s{2,}/g, ' ')
         .trim(),
@@ -376,4 +392,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { formatThirdPartyNotices, generateThirdPartyNotices }
+module.exports = { attribution, formatThirdPartyNotices, generateThirdPartyNotices }
