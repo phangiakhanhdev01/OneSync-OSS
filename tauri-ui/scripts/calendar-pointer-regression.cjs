@@ -1,13 +1,14 @@
 /* global document */
 const assert = require('node:assert/strict')
 
-async function selectLeapDayFromHistoryCalendar(page, field) {
+async function selectLeapDayFromHistoryCalendar(page, field, whileYearMenuOpen) {
   const before = await field.inputValue()
   await field.locator('..').getByRole('button').first().click()
   const calendar = page.locator('[data-slot="calendar"]')
   await calendar.waitFor()
   const month = calendar.getByRole('combobox').nth(0)
-  const year = calendar.getByRole('combobox').nth(1)
+  // Radix hides the trigger from the accessibility tree while the list owns focus.
+  const year = calendar.getByRole('combobox', { includeHidden: true }).nth(1)
   const list = page.getByRole('listbox')
   const waitForMenuClose = () =>
     page.locator('[data-slot="select-content"]').waitFor({ state: 'detached', timeout: 4000 })
@@ -37,6 +38,8 @@ async function selectLeapDayFromHistoryCalendar(page, field) {
   await waitForMenuClose()
   assert.ok(await calendar.isVisible(), 'Escape closes the year list, not the calendar')
   await year.click()
+  await list.waitFor()
+  await whileYearMenuOpen?.(list, year)
   await list.getByRole('option', { name: '2024', exact: true }).click()
   await waitForMenuClose()
   assert.equal((await year.innerText()).trim(), '2024')

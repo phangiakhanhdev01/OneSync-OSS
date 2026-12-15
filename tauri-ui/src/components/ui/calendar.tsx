@@ -7,6 +7,7 @@ import {
   getDefaultClassNames,
   type DayButton,
   type DropdownProps,
+  type RootProps,
 } from 'react-day-picker'
 
 import { Button } from '@/components/ui/button'
@@ -131,9 +132,7 @@ function Calendar({
         Dropdown: CalendarDropdown,
         PreviousMonthButton: (props) => <Button variant={buttonVariant} {...props} />,
         NextMonthButton: (props) => <Button variant={buttonVariant} {...props} />,
-        Root: ({ className, rootRef, ...props }) => {
-          return <div data-slot="calendar" ref={rootRef} className={cn(className)} {...props} />
-        },
+        Root: CalendarRoot,
         Chevron: ({ className, orientation, ...props }) => {
           const Icon =
             orientation === 'left'
@@ -158,6 +157,11 @@ function Calendar({
       {...props}
     />
   )
+}
+
+// Keep the DayPicker subtree mounted when the surrounding view refreshes.
+function CalendarRoot({ className, rootRef, ...props }: RootProps) {
+  return <div data-slot="calendar" ref={rootRef} className={cn(className)} {...props} />
 }
 
 function CalendarDropdown({

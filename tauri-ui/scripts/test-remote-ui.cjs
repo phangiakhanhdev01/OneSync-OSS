@@ -1482,7 +1482,31 @@ async function verifyResizeOverlays(browser, base) {
       await page.keyboard.press('Backspace')
       assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
       await page.setViewportSize({ width: 320, height: 470 })
-      assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
+      const shortDate = await selectLeapDayFromHistoryCalendar(
+        page,
+        startDate,
+        async (menu, year) => {
+          const response = await page.waitForResponse(
+            (candidate) => new URL(candidate.url()).pathname === '/api/v1/history',
+            { timeout: 12_000 },
+          )
+          assert.equal(response.status(), 200)
+          await response.finished()
+          await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+          )
+          assert.equal(
+            await year.getAttribute('aria-expanded'),
+            'true',
+            'History refresh must leave the year menu open',
+          )
+          assert.ok(
+            await menu.isVisible(),
+            'History refresh must preserve the visible year options',
+          )
+        },
+      )
+      assert.equal(shortDate, '29/02/2024')
       await page.setViewportSize({ width: 320, height: 800 })
       assert.equal(await startDate.inputValue(), '29/02/2024')
       if (process.argv.includes('--axe')) {
