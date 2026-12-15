@@ -1,4 +1,10 @@
 const assert = require('node:assert/strict')
+const {
+  assertWheelRoundTrips,
+  assertMaskedDateThroughKeys,
+  verifyHostedPaste,
+  dragWithTouch,
+} = require('./browser-input-regression.cjs')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
@@ -516,6 +522,88 @@ async function scanAccessibility(page, surface, selector = null) {
   }, selector)
   assert.ok(checks.passed > 0, 'axe did not scan the page')
   return { surface, ...checks }
+}
+
+async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false } = {}) {
+  const context = await browser.newContext({
+    locale: 'en-US',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    const page = await context.newPage()
+    await page.goto(base, { waitUntil: 'networkidle' })
+    await page.locator('.remote-nav-item[data-route="history"]').tap()
+    const row = page.locator('.remote-history-row--touch').first()
+    await row.waitFor()
+    const cdp = await context.newCDPSession(page)
+    if (requireSwipe) {
+      await row.evaluate((node) => {
+        node.dataset.inputAuditCancel = ''
+        for (const name of ['pointercancel', 'touchcancel']) {
+          node.addEventListener(name, () => {
+            node.dataset.inputAuditCancel += name + ' '
+          })
+        }
+      })
+      const rowBox = await row.boundingBox()
+      assert.ok(rowBox)
+      await dragWithTouch(
+        cdp,
+        {
+          x: Math.round(rowBox.x + rowBox.width * 0.65),
+          y: Math.round(rowBox.y + rowBox.height / 2),
+        },
+        { dx: -88, dy: 1 },
+      )
+      try {
+        await page
+          .locator('.remote-history-mobile-details__swipe-actions')
+          .getByRole('button', { name: 'View event details' })
+          .tap({ timeout: 5000 })
+      } catch (cause) {
+        const cancelled = await row.getAttribute('data-input-audit-cancel')
+        throw new Error(
+          'Touch swipe did not reveal History actions: ' +
+            (cancelled?.trim() || 'no cancellation reported'),
+          {
+            cause,
+          },
+        )
+      }
+    } else {
+      const rowBox = await row.boundingBox()
+      assert.ok(rowBox)
+      await page.touchscreen.tap(rowBox.x + 8, rowBox.y + 8)
+    }
+    const details = page.getByRole('dialog', { name: 'History event details' })
+    await details.waitFor()
+    await details.getByRole('button', { name: 'Close' }).last().tap()
+    await details.waitFor({ state: 'hidden' })
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const handle = page.getByRole('separator', { name: 'Resize the File column' })
+    await handle.waitFor()
+    const cell = page.locator('.remote-history-table th[data-history-column="file"]')
+    const measure = () => cell.evaluate((node) => node.getBoundingClientRect().width)
+    const before = await measure()
+    const handleBox = await handle.boundingBox()
+    assert.ok(handleBox)
+    await dragWithTouch(
+      cdp,
+      {
+        x: Math.round(handleBox.x + handleBox.width / 2),
+        y: Math.round(handleBox.y + handleBox.height / 2),
+      },
+      { dx: 48, dy: 0 },
+    )
+    const after = await measure()
+    assert.ok(after > before + 20, `Touch drag should widen the column (${before} -> ${after})`)
+    return { detailsOpened: true, input: requireSwipe ? 'swipe' : 'tap', before, after }
+  } finally {
+    await context.close()
+  }
 }
 
 async function clickRoute(page, route, name) {
@@ -1316,7 +1404,20 @@ async function verifyResizeOverlays(browser, base) {
     await page.reload({ waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
     await page.getByText('Scan 2', { exact: true }).waitFor()
+    if (process.argv.includes('--touch-swipe-audit')) {
+      const touchGestures = await verifyHistoryTouchGestures(browser, base, { requireSwipe: true })
+      console.log(JSON.stringify({ touchGestures, evidence: output }))
+      return
+    }
     if (process.argv.includes('--pr-smoke')) {
+      await page.setViewportSize({ width: 390, height: 500 })
+      const wheelRoundTrips = await assertWheelRoundTrips(page, {
+        scrollport: '.remote-content',
+        shell: '.remote-shell',
+        keepScrollportHeight: true,
+      })
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      const touchGestures = await verifyHistoryTouchGestures(browser, base)
       const headerSurfaces = [
         await require('./page-header-contract.cjs').verifyPageHeader(
           page.locator('.remote-header'),
@@ -1365,7 +1466,13 @@ async function verifyResizeOverlays(browser, base) {
       await page.locator('.remote-nav-item[data-route="history"]').click()
       await page.locator('.onesync-table-action-panel__trigger').first().click()
       const startDate = page.getByLabel('Từ ngày', { exact: true })
-      await startDate.fill('2024-02-29')
+      const keyboardOrder = await assertMaskedDateThroughKeys(page, {
+        from: startDate,
+        to: page.getByLabel('Đến ngày', { exact: true }),
+        digits: '29022024',
+        printed: '29/02/2024',
+      })
+      const paste = await verifyHostedPaste(page, startDate, '2024-02-29', '29/02/2024')
       assert.equal(await startDate.inputValue(), '29/02/2024')
       if (process.argv.includes('--axe')) {
         axeScans.push(await scanAccessibility(page, 'history-filters-vi-320'))
@@ -1390,6 +1497,7 @@ async function verifyResizeOverlays(browser, base) {
       const result = {
         result: blockingAxe ? 'failed' : 'passed',
         mode: 'pr-smoke',
+        inputInteractions: { wheelRoundTrips, touchGestures, keyboardOrder, paste },
         headerSurfaces,
         bootstrapRecovery,
         isoDate: '2024-02-29',
