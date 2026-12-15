@@ -26,4 +26,35 @@ function overviewPopoverPlacementError(layout) {
   return null
 }
 
-module.exports = { overviewPopoverPlacementError }
+function overviewTriggerIsStable(previous, current) {
+  if (
+    !previous ||
+    !current ||
+    previous.chromeIsMoving ||
+    current.chromeIsMoving ||
+    !previous.centerHitsTrigger ||
+    !current.centerHitsTrigger ||
+    previous.top < previous.safeTop ||
+    previous.bottom > previous.safeBottom ||
+    current.top < current.safeTop ||
+    current.bottom > current.safeBottom ||
+    previous.chromeHidden !== current.chromeHidden ||
+    previous.fileName !== current.fileName
+  ) {
+    return false
+  }
+  return [
+    'left',
+    'right',
+    'top',
+    'bottom',
+    'rowHeight',
+    'safeTop',
+    'safeBottom',
+    'scrollTop',
+    'viewportWidth',
+    'viewportHeight',
+  ].every((key) => Math.abs(current[key] - previous[key]) <= 0.5)
+}
+
+module.exports = { overviewPopoverPlacementError, overviewTriggerIsStable }

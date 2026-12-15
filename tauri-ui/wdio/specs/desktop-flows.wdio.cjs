@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { readSettingsGeometry, assertSettingsGeometry } = require('../settings-geometry.cjs')
-const { overviewPopoverPlacementError } = require('../overview-popover-geometry.cjs')
+const {
+  overviewPopoverPlacementError,
+  overviewTriggerIsStable,
+} = require('../overview-popover-geometry.cjs')
 const path = require('node:path')
 
 const { readViewport, readWindowsWorkAreas, setCenteredNativeViewport } = require('../viewport.cjs')
@@ -612,98 +615,136 @@ describe('OneSync desktop flows', () => {
       await browser.waitUntil(async () => (await $$('.recent-activity-path-toggle')).length > 0)
       const [pathToggle] = await $$('.recent-activity-path-toggle')
       await pathToggle.waitForDisplayed()
-      await browser.execute((trigger) => {
-        const scroller = trigger?.closest('.page-content')
-        if (!(trigger instanceof HTMLElement) || !(scroller instanceof HTMLElement)) return
-        const statusBarTop =
-          document.querySelector('.app-status-bar')?.getBoundingClientRect().top ??
-          window.innerHeight
-        const targetBottom = Math.min(window.innerHeight - 56, statusBarTop - 8)
-        const nextScrollTop =
-          scroller.scrollTop + trigger.getBoundingClientRect().bottom - targetBottom
-        scroller.scrollTop = Math.max(
-          0,
-          Math.min(scroller.scrollHeight - scroller.clientHeight, nextScrollTop),
-        )
-      }, pathToggle)
-      await browser.waitUntil(
-        async () =>
-          await browser.execute((trigger) => {
-            const bounds = trigger.getBoundingClientRect()
+      async function readPathTrigger(reveal = false) {
+        return browser.execute(
+          (trigger, shouldReveal) => {
+            const scroller = trigger?.closest('.page-content')
+            const frame = scroller?.closest('.app-frame')
+            if (!(trigger instanceof HTMLElement) || !trigger.isConnected || !scroller || !frame) {
+              return null
+            }
+
+            const viewportTop = window.visualViewport?.offsetTop ?? 0
+            const viewportBottom =
+              viewportTop + (window.visualViewport?.height ?? window.innerHeight)
+            const scrollBounds = scroller.getBoundingClientRect()
             const statusBarTop =
               document.querySelector('.app-status-bar')?.getBoundingClientRect().top ??
-              window.innerHeight
-            return Boolean(bounds && bounds.top >= 0 && bounds.bottom <= statusBarTop - 8)
-          }, pathToggle),
-        {
-          timeout: 1500,
-          interval: 25,
-          timeoutMsg: 'Full-path trigger did not clear the viewport status bar at ' + width + 'px.',
-        },
-      )
-      const triggerBeforeClick = await browser.execute((trigger) => {
-        const scroller = trigger?.closest('.page-content')
-        const statusBar = document.querySelector('.app-status-bar')?.getBoundingClientRect()
-        if (!(trigger instanceof HTMLElement) || !(scroller instanceof HTMLElement)) return null
-        const viewportTop = window.visualViewport?.offsetTop ?? 0
-        const viewportBottom = viewportTop + (window.visualViewport?.height ?? window.innerHeight)
-        const safeTop = viewportTop + 8
-        const safeBottom = Math.max(
-          safeTop,
-          Math.min(viewportBottom - 8, (statusBar?.top ?? viewportBottom) - 8),
+              viewportBottom
+            const safeTop = Math.max(viewportTop, scrollBounds.top) + 8
+            const safeBottom = Math.min(viewportBottom, scrollBounds.bottom, statusBarTop) - 8
+            if (shouldReveal) {
+              const targetBottom = Math.max(safeTop, Math.min(viewportBottom - 56, safeBottom))
+              const delta = trigger.getBoundingClientRect().bottom - targetBottom
+              scroller.scrollTop = Math.max(
+                0,
+                Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + delta),
+              )
+            }
+            const rect = trigger.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            )
+            return {
+              fileName:
+                trigger.closest('li')?.querySelector('.recent-activity-file-name')?.textContent ??
+                '',
+              rowHeight: trigger.closest('li')?.getBoundingClientRect().height ?? 0,
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+              viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
+              safeTop,
+              safeBottom,
+              scrollTop: scroller.scrollTop,
+              chromeHidden: frame.getAttribute('data-scroll-hidden'),
+              chromeIsMoving: [
+                frame,
+                frame.querySelector('.topbar'),
+                frame.querySelector('.app-sidebar'),
+              ].some((element) =>
+                element
+                  ?.getAnimations()
+                  .some((animation) => animation.pending || animation.playState === 'running'),
+              ),
+              centerHitsTrigger: hit === trigger || trigger.contains(hit),
+              expanded: trigger.getAttribute('aria-expanded'),
+              controls: trigger.getAttribute('aria-controls'),
+              surfaceCount: document.querySelectorAll('.recent-activity-full-path-popover').length,
+            }
+          },
+          pathToggle,
+          reveal,
         )
-        const beforeRect = trigger.getBoundingClientRect()
-        const scrollDelta =
-          beforeRect.bottom > safeBottom
-            ? beforeRect.bottom - safeBottom
-            : beforeRect.top < safeTop
-              ? beforeRect.top - safeTop
-              : 0
-        scroller.scrollTop = Math.max(
-          0,
-          Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + scrollDelta),
+      }
+
+      // Scrolling at compact widths collapses or reveals the chrome and can move the
+      // button after a successful hit test. Wait for a stable hit target before one real click.
+      await readPathTrigger(true)
+      let triggerBeforeClick
+      let stableSince
+      let lastRevealAt = performance.now()
+      await browser
+        .waitUntil(
+          async () => {
+            const sample = await readPathTrigger()
+            const now = performance.now()
+            if (overviewTriggerIsStable(triggerBeforeClick, sample)) {
+              stableSince ??= now
+            } else {
+              stableSince = undefined
+            }
+            triggerBeforeClick = sample
+            if (
+              sample &&
+              !sample.chromeIsMoving &&
+              (sample.top < sample.safeTop || sample.bottom > sample.safeBottom) &&
+              now - lastRevealAt >= 200
+            ) {
+              await readPathTrigger(true)
+              triggerBeforeClick = null
+              lastRevealAt = now
+            }
+            return stableSince !== undefined && now - stableSince >= 90
+          },
+          { timeout: 3500, interval: 35 },
         )
-        const rect = trigger.getBoundingClientRect()
-        const hitTarget = document.elementFromPoint(
-          rect.left + rect.width / 2,
-          rect.top + rect.height / 2,
-        )
-        const row = trigger.closest('li')
-        return {
-          fileName: row?.querySelector('.recent-activity-file-name')?.textContent ?? '',
-          rowHeight: row?.getBoundingClientRect().height ?? 0,
-          top: rect.top,
-          bottom: rect.bottom,
-          viewportHeight: window.innerHeight,
-          statusBarTop: statusBar?.top ?? null,
-          centerHitsTrigger: hitTarget === trigger || trigger.contains(hitTarget),
-        }
-      }, pathToggle)
-      assert.ok(
-        triggerBeforeClick &&
-          triggerBeforeClick.top >= 0 &&
-          triggerBeforeClick.bottom <=
-            (triggerBeforeClick.statusBarTop ?? triggerBeforeClick.viewportHeight) - 8 &&
-          triggerBeforeClick.centerHitsTrigger,
-        'Full-path trigger was not the visible click target at ' +
-          width +
-          'px: ' +
-          JSON.stringify(triggerBeforeClick),
-      )
+        .catch((error) => {
+          throw new Error(
+            'Full-path trigger did not settle at ' +
+              width +
+              'px: ' +
+              JSON.stringify(triggerBeforeClick),
+            { cause: error },
+          )
+        })
       const expectedPath = expectedFiles.find(
         (file) => path.basename(file) === triggerBeforeClick.fileName,
       )
       assert.ok(expectedPath, 'Unexpected copy in Overview: ' + triggerBeforeClick.fileName)
       await pathToggle.click()
-      let popoverId
-      await browser.waitUntil(
-        async () => Boolean((popoverId = await pathToggle.getAttribute('aria-controls'))),
-        {
-          timeout: 3000,
-          interval: 50,
-          timeoutMsg: 'The clicked trigger did not identify its popover.',
-        },
-      )
+      let triggerAfterClick
+      await browser
+        .waitUntil(
+          async () => {
+            triggerAfterClick = await readPathTrigger()
+            return triggerAfterClick?.expanded === 'true' && Boolean(triggerAfterClick.controls)
+          },
+          { timeout: 3000, interval: 50 },
+        )
+        .catch((error) => {
+          throw new Error(
+            'Full-path trigger did not open at ' +
+              width +
+              'px: ' +
+              JSON.stringify({ before: triggerBeforeClick, after: triggerAfterClick }),
+            { cause: error },
+          )
+        })
+      const popoverId = triggerAfterClick.controls
       const popover = await $('[id="' + popoverId + '"].recent-activity-full-path-popover')
       try {
         await popover.waitForDisplayed({ timeout: 3000, interval: 50 })
