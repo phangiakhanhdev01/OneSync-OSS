@@ -13,12 +13,12 @@
         "en": [
           "Windows Setup verifies Tauri signatures before installing a stable update, with confirmation and no active sync profiles.",
           "Portable opens GitHub Releases for manual updates. This beta is not offered by the stable update feed.",
-          "LAN navigation on small screens no longer moves the content when it slides away. Paginated lists keep their controls visible."
+          "LAN navigation on small screens slides away without repeatedly shifting the scroll area. Paginated lists reclaim space once scrolling settles."
         ],
         "vi": [
           "Bản Setup xác minh chữ ký Tauri trước khi cài bản ổn định, hỏi xác nhận và chỉ cài khi không còn hồ sơ đồng bộ đang chạy.",
           "Bản Portable mở GitHub Releases để cập nhật thủ công. Bản beta này không được phân phối qua kênh ổn định.",
-          "Thanh điều hướng LAN trên màn hình nhỏ không còn đẩy nội dung khi trượt ẩn. Các trang phân trang giữ bộ điều khiển ở vị trí cố định."
+          "Thanh điều hướng LAN trên màn hình nhỏ trượt ẩn mà không làm vùng cuộn dịch chuyển liên tục. Các trang phân trang mở rộng phần nội dung khi cuộn dừng."
         ]
       }
     },

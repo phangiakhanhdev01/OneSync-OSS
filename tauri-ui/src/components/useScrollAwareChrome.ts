@@ -181,6 +181,27 @@ export function useScrollAwareChrome(
     }
 
     seedScrollPositions()
+    // The LAN shell reclaims space once a gesture settles. Seed the new geometry
+    // even when that layout change emits no scroll event (e.g. already at the top).
+    const layoutObserver =
+      overlay && typeof MutationObserver !== 'undefined'
+        ? new MutationObserver((records) => {
+            if (
+              records.some(
+                (record) =>
+                  record.target instanceof Element && record.target.matches(scopeSelector),
+              )
+            ) {
+              resetDirection()
+              seedScrollPositions()
+            }
+          })
+        : null
+    layoutObserver?.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-scroll-expanded'],
+    })
     document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
     document.addEventListener('focusin', handleFocusIn, true)
     document.addEventListener('focusout', handleFocusOut, true)
@@ -188,6 +209,7 @@ export function useScrollAwareChrome(
     media?.addEventListener?.('change', handleBreakpointChange)
 
     return () => {
+      layoutObserver?.disconnect()
       document.removeEventListener('scroll', handleScroll, true)
       document.removeEventListener('focusin', handleFocusIn, true)
       document.removeEventListener('focusout', handleFocusOut, true)

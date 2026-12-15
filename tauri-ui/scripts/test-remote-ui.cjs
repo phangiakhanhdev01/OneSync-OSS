@@ -1596,6 +1596,36 @@ async function verifyResizeOverlays(browser, base) {
         const { y, height } = element.getBoundingClientRect()
         return { y, height }
       })
+    const compactTitle = page.locator('.remote-header h1')
+    const headingBefore = await compactTitle.textContent()
+    const naturalHeaderHeight = await page
+      .locator('.remote-header')
+      .evaluate((node) => node.offsetHeight)
+    await compactTitle.evaluate((node) => {
+      node.textContent = 'Đổi mật khẩu để tiếp tục và xác minh quyền truy cập tài khoản OneSync'
+    })
+    await page.waitForFunction((originalHeight) => {
+      const header = document.querySelector('.remote-header')
+      const title = header?.querySelector('h1')?.getBoundingClientRect()
+      const first = document
+        .querySelector('.remote-content > .remote-page')
+        ?.getBoundingClientRect()
+      return Boolean(
+        header &&
+        title &&
+        first &&
+        header.offsetHeight > originalHeight &&
+        title.bottom <= header.getBoundingClientRect().bottom &&
+        first.top >= header.getBoundingClientRect().bottom,
+      )
+    }, naturalHeaderHeight)
+    await compactTitle.evaluate((node, text) => {
+      node.textContent = text
+    }, headingBefore)
+    await page.waitForFunction((originalHeight) => {
+      const header = document.querySelector('.remote-header')
+      return header?.offsetHeight === originalHeight
+    }, naturalHeaderHeight)
     const scrollportBeforeHide = await readMobileScrollport()
     await adjustRemotePageScroll(page, 14)
     assert.equal(await page.locator('.remote-shell').getAttribute('data-scroll-hidden'), 'false')
@@ -1657,19 +1687,25 @@ async function verifyResizeOverlays(browser, base) {
     await page.waitForFunction(() => {
       const header = document.querySelector('.remote-header')?.getBoundingClientRect()
       const navigation = document.querySelector('.remote-sidebar')?.getBoundingClientRect()
-      return Boolean(header && navigation && header.bottom < 1 && navigation.width > 0)
+      return Boolean(
+        header &&
+        navigation &&
+        header.bottom < 1 &&
+        navigation.right < 1 &&
+        document.querySelector('.remote-main')?.getBoundingClientRect().left === 0,
+      )
     })
     const tabletChromeHidden = await page.evaluate(() => ({
       headerBottom:
         document.querySelector('.remote-header')?.getBoundingClientRect().bottom ?? null,
-      navigationWidth:
-        document.querySelector('.remote-sidebar')?.getBoundingClientRect().width ?? null,
+      navigationRight:
+        document.querySelector('.remote-sidebar')?.getBoundingClientRect().right ?? null,
     }))
     assert.ok(
       tabletChromeHidden.headerBottom !== null &&
         tabletChromeHidden.headerBottom < 1 &&
-        tabletChromeHidden.navigationWidth !== null &&
-        tabletChromeHidden.navigationWidth > 0,
+        tabletChromeHidden.navigationRight !== null &&
+        tabletChromeHidden.navigationRight < 1,
       JSON.stringify(tabletChromeHidden),
     )
     await page.screenshot({
@@ -3728,6 +3764,34 @@ async function verifyResizeOverlays(browser, base) {
     await clickRoute(page, 'history', 'History')
     await page.locator('.page-navigation--multi-page').waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
+    const paginatedToolbar = page.locator('.remote-history-toolbar')
+    const paginatedBody = page.locator('.remote-history-page .remote-page__body')
+    const paginatedBodyBefore = (await paginatedBody.boundingBox()).height
+    const paginatedToolbarBefore = (await paginatedToolbar.boundingBox()).y
+    await adjustRemotePageScroll(page, 180)
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.remote-shell')
+      return (
+        shell?.getAttribute('data-scroll-hidden') === 'true' &&
+        shell?.getAttribute('data-scroll-expanded') === 'true'
+      )
+    })
+    assert.ok(
+      (await paginatedBody.boundingBox()).height > paginatedBodyBefore + 50,
+      'Mobile History must reclaim the chrome height for its results.',
+    )
+    await adjustRemotePageScroll(page, -100000)
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.remote-shell')
+      return (
+        shell?.getAttribute('data-scroll-hidden') === 'false' &&
+        shell?.getAttribute('data-scroll-expanded') === 'false'
+      )
+    })
+    assert.ok(
+      Math.abs((await paginatedToolbar.boundingBox()).y - paginatedToolbarBefore) <= 1,
+      'Returning to the top must restore the History filters to their original position.',
+    )
     const historyMultiPagePagination = await page
       .locator('.remote-history-page')
       .evaluate((root) => {

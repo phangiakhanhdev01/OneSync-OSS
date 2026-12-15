@@ -43,6 +43,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -625,12 +626,117 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [authUsername, setAuthUsername] = useState('')
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false)
   const [page, setPage] = useState<RemotePage>('overview')
-  // The paginated views keep their filters and results viewport in fixed positions.
   const isPaginatedPage = page === 'history' || page === 'profiles' || page === 'accounts'
-  const isScrollChromeHidden = useScrollAwareChrome('.remote-shell', page, {
-    enabled: !isPaginatedPage,
-    overlay: true,
-  })
+  const isScrollChromeHidden = useScrollAwareChrome('.remote-shell', page, { overlay: true })
+  const [chromeHeader, setChromeHeader] = useState<HTMLElement | null>(null)
+  const [chromeHeight, setChromeHeight] = useState(0)
+  const [chromeLayout, setChromeLayout] = useState({ page, expanded: false })
+  const isScrollLayoutExpanded = chromeLayout.page === page && chromeLayout.expanded
+  const lastChromeScroller = useRef<HTMLElement | null>(null)
+  const chromeTouchActive = useRef(false)
+  const scrollAnchor = useRef<{
+    scroller: HTMLElement
+    atEnd: boolean
+    element: Element | null
+    y: number | null
+  } | null>(null)
+
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current
+    scrollAnchor.current = null
+    if (!anchor?.scroller.isConnected) return
+    if (anchor.atEnd) {
+      anchor.scroller.scrollTop = anchor.scroller.scrollHeight
+    } else if (anchor.element?.isConnected && anchor.y !== null) {
+      anchor.scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.y
+    }
+  }, [isScrollLayoutExpanded])
+
+  useLayoutEffect(() => {
+    if (!chromeHeader) return
+    const measure = () => setChromeHeight(Math.ceil(chromeHeader.getBoundingClientRect().height))
+    measure()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(chromeHeader)
+    return () => observer.disconnect()
+  }, [chromeHeader])
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const compact = window.matchMedia('(max-width: 1024px)')
+    const schedule = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (chromeTouchActive.current || isScrollLayoutExpanded === isScrollChromeHidden) return
+        const scroller = lastChromeScroller.current
+        if (
+          scroller?.isConnected &&
+          scroller.scrollTop > 0 &&
+          (isPaginatedPage || window.matchMedia('(min-width: 761px)').matches)
+        ) {
+          const bounds = scroller.getBoundingClientRect()
+          const target = document.elementFromPoint(
+            bounds.left + bounds.width / 2,
+            bounds.top + Math.min(160, bounds.height / 2),
+          )
+          const element = target && target !== scroller && scroller.contains(target) ? target : null
+          scrollAnchor.current = {
+            scroller,
+            atEnd: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1,
+            element,
+            y: element?.getBoundingClientRect().top ?? null,
+          }
+        }
+        setChromeLayout({ page, expanded: isScrollChromeHidden })
+      }, 180)
+    }
+    const onScroll = (event: Event) => {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.matches(
+          '.remote-content, .remote-page__body, .remote-table-scroll, .remote-account-table-scroll',
+        ) &&
+        event.target.closest('.remote-shell') &&
+        compact.matches
+      ) {
+        lastChromeScroller.current = event.target
+        schedule()
+      }
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      if (
+        compact.matches &&
+        event.target instanceof Element &&
+        event.target.closest('.remote-shell')
+      ) {
+        chromeTouchActive.current = true
+        clearTimeout(timer)
+      }
+    }
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length || !chromeTouchActive.current) return
+      chromeTouchActive.current = false
+      schedule()
+    }
+    // Move the overlay immediately, but reclaim layout tracks once the gesture
+    // and momentum settle. Never animate a scrollport's height or width.
+    schedule()
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true })
+    document.addEventListener('touchend', onTouchEnd, { capture: true, passive: true })
+    document.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true })
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('scroll', onScroll, true)
+      document.removeEventListener('touchstart', onTouchStart, true)
+      document.removeEventListener('touchend', onTouchEnd, true)
+      document.removeEventListener('touchcancel', onTouchEnd, true)
+    }
+  }, [isPaginatedPage, isScrollChromeHidden, isScrollLayoutExpanded, page])
   const [isLoading, setIsLoading] = useState(false)
   const [pageError, setPageError] = useState('')
   const [pageReadTimedOut, setPageReadTimedOut] = useState(false)
@@ -1246,7 +1352,12 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           : 1
   return (
     <>
-      <style nonce={cspNonce}>{historyColumnStyles}</style>
+      <style nonce={cspNonce}>
+        {historyColumnStyles +
+          (chromeHeight > 0
+            ? `.remote-shell--overlay-chrome { --remote-measured-header-height: ${chromeHeight}px; }`
+            : '')}
+      </style>
       <ThemeScope className="remote-provider" dark={isDark}>
         <Notifications dark={isDark} label={copy.notifications} />
         {isBootstrapping ? (
@@ -1292,9 +1403,10 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           <SidebarProvider
             open={!navIsCollapsed}
             keyboardShortcut={false}
-            className={`remote-shell${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}${isPaginatedPage ? '' : ' remote-shell--overlay-chrome'}`}
+            className={`remote-shell remote-shell--overlay-chrome${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}`}
             data-theme={isDark ? 'dark' : 'light'}
             data-scroll-hidden={isScrollChromeHidden}
+            data-scroll-expanded={isScrollLayoutExpanded}
           >
             <a className="remote-skip-link" href="#remote-content">
               {copy.skipToContent}
@@ -1302,7 +1414,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
             <Sidebar
               collapsible="none"
               className="remote-sidebar w-full"
-              inert={isScrollChromeHidden && isHorizontalNavigation}
+              inert={isScrollChromeHidden}
               role="complementary"
               aria-label={copy.workspace}
               data-state={navIsCollapsed ? 'collapsed' : 'expanded'}
@@ -1375,7 +1487,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
               </SidebarFooter>
             </Sidebar>
             <main className="remote-main">
-              <header className="remote-header" inert={isScrollChromeHidden}>
+              <header ref={setChromeHeader} className="remote-header" inert={isScrollChromeHidden}>
                 <div className="remote-header__title">
                   <h1 tabIndex={-1}>{currentPageTitle}</h1>
                 </div>
@@ -2388,9 +2500,11 @@ function HistoryView({
   })
   const tableRef = useRef<HTMLTableElement>(null)
   const historyPageRef = useRef<HTMLDivElement>(null)
-  const [isCompactTable, setIsCompactTable] = useState(
-    () => window.matchMedia?.('(max-width: 760px)').matches ?? false,
-  )
+  const [{ compact: isCompactTable, bodyScroll: isHistoryBodyScroller }, setHistoryTableLayout] =
+    useState(() => ({
+      compact: window.matchMedia?.('(max-width: 760px)').matches ?? false,
+      bodyScroll: window.matchMedia?.('(max-width: 600px)').matches ?? false,
+    }))
   const [hasCoarsePointer, setHasCoarsePointer] = useState(
     () => window.matchMedia?.('(any-pointer: coarse)').matches ?? false,
   )
@@ -2401,24 +2515,36 @@ function HistoryView({
     const historyPage = historyPageRef.current
     if (!historyPage) return
 
+    const updateLayout = (width: number) => {
+      if (width <= 0) return
+      // Keep the selected scroll owner and row presentation when the tablet rail
+      // is temporarily hidden. Reclaiming width must not swap scrolling elements.
+      const expandedShell = historyPage.closest('.remote-shell[data-scroll-expanded="true"]')
+      const tablet = window.innerWidth > 760 && window.innerWidth <= 1024
+      const railWidth = tablet
+        ? (expandedShell?.querySelector('.remote-sidebar')?.getBoundingClientRect().width ?? 0)
+        : 0
+      const available = width - railWidth
+      const compact = available < 760
+      const bodyScroll = available <= 600
+      setHistoryTableLayout((current) =>
+        current.compact === compact && current.bodyScroll === bodyScroll
+          ? current
+          : { compact, bodyScroll },
+      )
+    }
+    const measure = () => updateLayout(historyPage.getBoundingClientRect().width)
+    measure()
     if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver((entries) => {
-        const width = entries[0]?.contentRect.width
-        if (width !== undefined && width > 0) setIsCompactTable(width < 760)
-      })
+      const observer = new ResizeObserver((entries) =>
+        updateLayout(entries[0]?.contentRect.width ?? 0),
+      )
       observer.observe(historyPage)
-      const initialWidth = historyPage.getBoundingClientRect().width
-      if (initialWidth > 0) setIsCompactTable(initialWidth < 760)
       return () => observer.disconnect()
     }
 
-    const mediaQuery =
-      typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 760px)') : null
-    if (!mediaQuery) return
-    const updateLayout = () => setIsCompactTable(mediaQuery.matches)
-    updateLayout()
-    mediaQuery.addEventListener?.('change', updateLayout)
-    return () => mediaQuery.removeEventListener?.('change', updateLayout)
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [])
 
   useEffect(() => {
@@ -2913,6 +3039,7 @@ function HistoryView({
       ref={historyPageRef}
       className={`remote-page remote-history-page remote-history-page--${density} remote-page--paginated`}
       data-history-compact={isCompactTable ? 'true' : 'false'}
+      data-history-body-scroll={isHistoryBodyScroller}
     >
       <div className="remote-page__body">
         <div className="remote-history-toolbar" role="group" aria-label={copy.history}>

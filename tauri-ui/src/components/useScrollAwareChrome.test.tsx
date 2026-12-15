@@ -126,6 +126,22 @@ describe('useScrollAwareChrome', () => {
     expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
   })
 
+  it('uses fresh geometry when a coalesced layout change emitted no scroll event', async () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe overlay />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resize = configureScroller(scroller)
+    fireScroll(scroller, 0)
+
+    await act(async () => {
+      resize(440)
+      shell.setAttribute('data-scroll-expanded', 'false')
+    })
+    fireScroll(scroller, 250)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+  })
+
   it('keeps the chrome pinned when the active page opts out', () => {
     enableCompactViewport()
     const { container } = render(<ScrollChromeProbe enabled={false} overlay />)
