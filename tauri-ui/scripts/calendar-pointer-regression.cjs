@@ -78,4 +78,9 @@ async function selectLeapDayFromHistoryCalendar(page, field) {
   return field.inputValue()
 }
 
-module.exports = { selectLeapDayFromHistoryCalendar }
+async function expandAdvancedHistoryFilters(dialog) {
+  const toggle = dialog.getByRole('button', { name: 'Advanced filters', exact: true })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+}
+
+module.exports = { selectLeapDayFromHistoryCalendar, expandAdvancedHistoryFilters }

@@ -1,5 +1,12 @@
 const assert = require('node:assert/strict')
-const { selectLeapDayFromHistoryCalendar } = require('./calendar-pointer-regression.cjs')
+const {
+  selectLeapDayFromHistoryCalendar,
+  expandAdvancedHistoryFilters,
+} = require('./calendar-pointer-regression.cjs')
+const {
+  assertWheelRoundTrips,
+  assertMaskedDateThroughKeys,
+} = require('./browser-input-regression.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -23,6 +30,43 @@ const expectedProductVersion = JSON.parse(
 const evidenceDirectory = path.join(repositoryDirectory, 'dist', 'test-results', 'tauri-native-ui')
 const evidenceId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`
 const evidencePath = path.join(evidenceDirectory, `${evidenceId}.json`)
+async function assertProfileTabsGeometry(editor) {
+  const geometry = await editor.getByRole('tablist').evaluate((list) => {
+    const rect = list.getBoundingClientRect()
+    const style = getComputedStyle(list)
+    return {
+      viewport: innerWidth,
+      variant: list.dataset.variant,
+      height: rect.height,
+      padding: style.padding,
+      borderBottom: style.borderBottomWidth,
+      tabs: Array.from(list.querySelectorAll('[role="tab"]'), (tab) => {
+        const box = tab.getBoundingClientRect()
+        return {
+          name: tab.textContent.trim(),
+          height: box.height,
+          insetTop: box.top - rect.top,
+          insetBottom: rect.bottom - box.bottom,
+        }
+      }),
+    }
+  })
+  const matchesRhea =
+    geometry.variant === 'default' &&
+    geometry.height === 32 &&
+    geometry.padding === '3px' &&
+    geometry.borderBottom === '0px' &&
+    geometry.tabs.length === 2 &&
+    geometry.tabs.every(
+      (tab) =>
+        Math.abs(tab.height - 25) <= 1 &&
+        Math.min(tab.insetTop, tab.insetBottom) >= 2.5 &&
+        Math.abs(tab.insetTop - tab.insetBottom) <= 1,
+    )
+  assert.ok(matchesRhea, 'Profile tabs must fit the Rhea track: ' + JSON.stringify(geometry))
+  return geometry
+}
+
 const formControlHeightChecks = {}
 let desktopLayoutEvidence = null
 async function assertFormControlHeight(scope, expectedHeight, surfaceName) {
@@ -1803,6 +1847,7 @@ async function run() {
         await page.getByRole('button', { name: 'Filter', exact: true }).click()
       await form.waitFor()
       const filter = page.getByRole('dialog', { name: 'Filter' })
+      await expandAdvancedHistoryFilters(filter)
       const search = filter.getByRole('searchbox', { name: 'Filter file path' })
       await search.fill('long filename')
       assert.equal(await search.evaluate((node) => document.activeElement === node), true)
@@ -2026,6 +2071,7 @@ async function run() {
       await resize(short)
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyFilter = page.getByRole('dialog', { name: 'Filter' })
+      await expandAdvancedHistoryFilters(historyFilter)
       await historyFilter
         .getByRole('searchbox', { name: 'Filter file path' })
         .fill('layout-fixture')
@@ -2215,14 +2261,35 @@ async function run() {
       await page.locator('.app-frame[data-theme="light"]').waitFor()
       await page.locator('.activity-section [data-slot="empty"]').waitFor()
       await capture('shadcn-overview-empty')
+      await setSimulatedWebViewViewport(page, { width: 390, height: 640 })
+      await navigate('Settings')
+      desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
+        scrollport: '.page-content',
+        shell: '.app-frame',
+        requireChrome: process.argv.includes('--native-wheel-chrome-audit'),
+      })
+      await setSimulatedWebViewViewport(page, desktopSize)
       await navigate('History')
       await capture('shadcn-history-empty')
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyDate = page.getByLabel('From', { exact: true })
+      const dateTemplate = await historyDate.getAttribute('placeholder')
+      assert.ok(dateTemplate, 'History date input should expose its active date format')
+      const expectedDate = dateTemplate
+        .replace(/yyyy/i, '2024')
+        .replace(/mm/i, '02')
+        .replace(/dd/i, '29')
+      desktopReview.historyKeyboardOrder = await assertMaskedDateThroughKeys(page, {
+        from: historyDate,
+        to: page.getByLabel('To', { exact: true }),
+        digits: expectedDate.replace(/[^0-9]/g, ''),
+        printed: expectedDate,
+      })
+      await page.keyboard.press('Control+a')
+      await page.keyboard.press('Backspace')
       const selectedDate = await selectLeapDayFromHistoryCalendar(page, historyDate)
       assert.match(selectedDate, /2024/)
       assert.match(selectedDate, /29/)
-      await historyDate.fill('2024-02-29')
       const printedDate = await historyDate.inputValue()
       assert.notEqual(printedDate, '2024-02-29')
       assert.match(printedDate, /2024/)
@@ -2268,6 +2335,7 @@ async function run() {
         await advancedTab.getAttribute('aria-controls'),
         await selectedAdvanced.getAttribute('id'),
       )
+      desktopReview.profileTabsWide = await assertProfileTabsGeometry(editor)
       await capture('shadcn-profile-editor-advanced-wide')
       await basicTab.click()
       await setSimulatedWebViewViewport(page, narrowSize)
@@ -2293,6 +2361,7 @@ async function run() {
         desktopReview.narrowEditorOverflow <= 1,
         `Profile editor overflows horizontally: ${desktopReview.narrowEditorOverflow}px`,
       )
+      desktopReview.profileTabsNarrow = await assertProfileTabsGeometry(editor)
       await capture('shadcn-profile-editor-narrow')
       await setSimulatedWebViewViewport(page, desktopSize)
       await editor
@@ -4023,6 +4092,7 @@ async function run() {
       await page.locator('.history-page').waitFor()
       await setSimulatedWebViewViewport(page, { width: 1440, height: 900 })
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
+      await expandAdvancedHistoryFilters(page.getByRole('dialog', { name: 'Filter' }))
       const activityFilter = page.getByRole('searchbox', { name: 'Filter activity' })
       await activityFilter.fill('Native migration')
       await page.getByRole('button', { name: 'Apply filters' }).click()
@@ -4136,6 +4206,7 @@ async function run() {
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyFilterDialog = page.getByRole('dialog', { name: 'Filter' })
       await historyFilterDialog.waitFor()
+      await expandAdvancedHistoryFilters(historyFilterDialog)
       await page.getByRole('searchbox', { name: 'Filter activity' }).waitFor()
       const historyFilterDialogLayout = await historyFilterDialog.evaluate((surface) => {
         const bounds = surface.getBoundingClientRect()

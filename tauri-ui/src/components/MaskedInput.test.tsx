@@ -39,6 +39,8 @@ describe('localized input masking', () => {
         aria-label="Date"
         calendarLabel="Open calendar"
         locale="vi-VN"
+        min="2023-01-01"
+        max="2026-12-31"
         value="2025-04-12"
         onValueChange={change}
       />,
