@@ -15,9 +15,18 @@ function stageSetupArtifact({
   version,
   buildId,
   architecture = 'x64',
+  signed = false,
 }) {
-  const sourceName = fs.readdirSync(bundleDirectory).find((name) => /setup.*\.exe$/i.test(name))
-  if (!sourceName) throw new Error('NSIS setup executable was not produced.')
+  const sources = fs.readdirSync(bundleDirectory).filter((name) => /-setup\.exe$/i.test(name))
+  if (sources.length !== 1) throw new Error('Expected exactly one NSIS setup executable.')
+  const [sourceName] = sources
+  const signatureSource = path.join(bundleDirectory, sourceName + '.sig')
+  if (
+    signed &&
+    (!fs.existsSync(signatureSource) || !fs.readFileSync(signatureSource, 'utf8').trim())
+  ) {
+    throw new Error('Missing NSIS updater signature.')
+  }
   if (!/^[0-9A-Za-z.+-]+$/.test(version) || !/^[0-9A-Za-z.+-]+$/.test(buildId)) {
     throw new Error('Setup version or build identifier is invalid.')
   }
@@ -35,6 +44,15 @@ function stageSetupArtifact({
       sha256: sha256File(artifactPath),
     },
   ]
+  if (signed) {
+    const signaturePath = artifactPath + '.sig'
+    fs.copyFileSync(signatureSource, signaturePath, fs.constants.COPYFILE_EXCL)
+    artifacts.push({
+      name: artifactName + '.sig',
+      size: fs.statSync(signaturePath).size,
+      sha256: sha256File(signaturePath),
+    })
+  }
   const manifestPath = path.join(buildDirectory, 'manifest.json')
   fs.writeFileSync(
     manifestPath,
@@ -67,8 +85,23 @@ function buildSetup() {
     '.staging',
     `tauri-setup-${buildId}`,
   )
+  const signed = process.env.ONESYNC_OSS_UPDATE_PACKAGE === 'setup'
+  const publicKey = process.env.ONESYNC_OSS_UPDATER_PUBLIC_KEY?.trim()
+  const args = [cliPath, 'build', '--bundles', 'nsis']
+  if (signed) {
+    if (!publicKey || !process.env.TAURI_SIGNING_PRIVATE_KEY?.trim()) {
+      throw new Error('Public Setup requires the OneSync updater public and private signing keys.')
+    }
+    args.push(
+      '--config',
+      JSON.stringify({
+        bundle: { createUpdaterArtifacts: true },
+        plugins: { updater: { pubkey: publicKey } },
+      }),
+    )
+  }
   prepareCargoTargetDirectory(stagingDirectory)
-  const build = spawnSync(process.execPath, [cliPath, 'build', '--bundles', 'nsis'], {
+  const build = spawnSync(process.execPath, args, {
     cwd: appDirectory,
     stdio: 'inherit',
     env: { ...process.env, CARGO_TARGET_DIR: stagingDirectory },
@@ -84,6 +117,7 @@ function buildSetup() {
     outputDirectory: path.join(repositoryDirectory, 'dist', 'releases'),
     version: config.version,
     buildId,
+    signed,
   })
   process.stdout.write(`Setup artifact: ${artifact.artifactPath}\n`)
   process.stdout.write(`Manifest: ${artifact.manifestPath}\n`)

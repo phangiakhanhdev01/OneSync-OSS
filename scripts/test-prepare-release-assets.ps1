@@ -8,7 +8,7 @@ $prefix = "OneSync-$version-win-x64"
 try {
   New-Item -ItemType Directory -Path $setup, $portable | Out-Null
   $sets = @{
-    $setup = @("$prefix-setup.exe")
+    $setup = @("$prefix-setup.exe", "$prefix-setup.exe.sig")
     $portable = @("$prefix-portable.exe", 'OneSyncPortable.flag', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
   }
   foreach ($dir in $sets.Keys) {
@@ -36,12 +36,18 @@ try {
       throw "Portable ZIP changed $name."
     }
   }
-  $setupHash = (Get-FileHash -LiteralPath (Join-Path $setup "$prefix-setup.exe")).Hash
-  if ($setupHash -ne (Get-FileHash -LiteralPath (Join-Path $output "$prefix-setup.exe")).Hash) {
-    throw 'Setup bytes changed.'
+  foreach ($name in $sets[$setup]) {
+    if ((Get-FileHash -LiteralPath (Join-Path $setup $name)).Hash -ne
+        (Get-FileHash -LiteralPath (Join-Path $output $name)).Hash) {
+      throw "Setup packaging changed $name."
+    }
   }
-  if (@(Get-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt')).Count -ne 3) {
-    throw 'Expected three checksummed release assets.'
+  $sums = @(Get-Content -LiteralPath (Join-Path $output 'SHA256SUMS.txt'))
+  if ($sums.Count -ne 4 -or @($sums -match ([regex]::Escape("$prefix-setup.exe.sig") + '$')).Count -ne 1) {
+    throw 'Expected four checksummed release assets, including the updater signature.'
+  }
+  if (Test-Path -LiteralPath (Join-Path $output 'latest.json')) {
+    throw 'A prerelease must not include latest.json.'
   }
   function Assert-Rejected([string]$label, [string]$expected, [scriptblock]$run) {
     try { & $run } catch {

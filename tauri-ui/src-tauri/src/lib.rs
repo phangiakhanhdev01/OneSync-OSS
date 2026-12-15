@@ -2,6 +2,8 @@ mod file_boundary;
 pub mod history_store;
 mod remote_access;
 mod remote_accounts;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod software_update;
 pub mod sync;
 mod sync_stats;
 mod tray;
@@ -329,6 +331,8 @@ fn refresh_tray(_: &tauri::AppHandle, _: &SyncRunRegistry) {}
 struct SyncRunRegistry {
     active: Arc<Mutex<HashMap<String, ActiveSyncRun>>>,
     drained: Arc<Condvar>,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    update_reserved: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -341,12 +345,37 @@ struct ActiveSyncRun {
     last_published_watchers_degraded: usize,
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+struct UpdateReservation<'a>(&'a AtomicBool);
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl Drop for UpdateReservation<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 impl SyncRunRegistry {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn reserve_update(&self) -> Option<UpdateReservation<'_>> {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !active.is_empty() || self.update_reserved.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        Some(UpdateReservation(&self.update_reserved))
+    }
     fn begin(&self, profile_id: &str) -> Result<Arc<AtomicBool>, ()> {
         let mut active = self
             .active
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if self.update_reserved.load(Ordering::Acquire) {
+            return Err(());
+        }
         if active.contains_key(profile_id) {
             return Err(());
         }
@@ -2801,6 +2830,11 @@ pub fn run() {
                     .build(),
             );
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let builder = builder
+        .manage(software_update::UpdateState::default())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
     let app = builder
         .manage(SyncRunRegistry::default())
         .manage(remote_access::RemoteAccessManager::default())
@@ -2992,6 +3026,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            software_update::check_software_update,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            software_update::install_software_update,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            software_update::open_software_releases,
             list_profiles,
             get_runtime_status,
             get_dashboard_stats,
@@ -3084,6 +3124,7 @@ pub struct AppInfo {
     pub portable: bool,
     pub developer: String,
     pub release_notes: Vec<ReleaseNoteInfo>,
+    pub update_mode: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -3281,6 +3322,10 @@ fn app_info(portable: bool) -> AppInfo {
         portable,
         developer: release_metadata.developer.clone(),
         release_notes: release_metadata.releases.clone(),
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        update_mode: software_update::build_update_mode(portable).map(str::to_string),
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        update_mode: None,
     }
 }
 

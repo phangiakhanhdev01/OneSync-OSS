@@ -3750,6 +3750,7 @@ mod tests {
     #[test]
     fn remote_application_snapshot_exposes_only_selected_preferences() {
         let application = AppInfo {
+            update_mode: None,
             name: "OneSync".to_string(),
             version: "1.0.6-beta.2".to_string(),
             portable: false,

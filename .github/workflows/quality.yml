@@ -258,6 +258,7 @@ jobs:
     needs: [docs-quality, tauri-quality, lan-quality, release-tag]
     runs-on: windows-2022
     timeout-minutes: 60
+    environment: ${{ github.ref_type == 'tag' && 'oss-release-signing' || 'manual-packaging' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -275,8 +276,23 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
           cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
-      - name: Build Tauri Setup and Portable
+      - name: Build unsigned manual test artifacts
+        if: github.ref_type != 'tag'
         run: npm --prefix tauri-ui run build:all
+      - name: Build signed updater-compatible NSIS Setup
+        if: github.ref_type == 'tag'
+        env:
+          ONESYNC_OSS_UPDATE_PACKAGE: setup
+          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm --prefix tauri-ui run build:setup
+      - name: Build public Portable without signing credentials
+        if: github.ref_type == 'tag'
+        env:
+          ONESYNC_OSS_UPDATE_PACKAGE: portable
+          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
+        run: npm --prefix tauri-ui run build:portable
       - name: Verify Tauri release manifests
         shell: pwsh
         run: |
@@ -303,6 +319,17 @@ jobs:
           if (-not $hasSetup -or -not $hasPortable -or -not $hasPortableMarker) {
             throw "Expected verified Setup, Portable, and portable marker artifacts."
           }
+      - name: Verify the exact tagged Setup using the Tauri updater
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
+        run: |
+          $setup = @(Get-ChildItem -LiteralPath dist/releases -Filter '*-setup.exe' -File -Recurse)
+          if ($setup.Count -ne 1) { throw 'Expected exactly one signed Setup EXE.' }
+          $env:ONESYNC_VERIFY_SIGNED_SETUP_PATH = $setup[0].FullName
+          cargo test --locked --manifest-path tauri-ui/src-tauri/Cargo.toml --lib software_update::tests::verifies_the_release_setup_artifact -- --exact
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Keep this until a WebdriverIO run on the unchanged artifact proves equivalent coverage.
       - name: Run fallback Playwright smoke on the built Portable artifact
         shell: pwsh
@@ -372,7 +399,8 @@ jobs:
           cat > "$notes" <<EOF
           Windows x64. Source commit: $RELEASE_COMMIT.
 
-          The executables are unsigned. Verify each download against SHA256SUMS.txt.
+          Setup is signed for the OneSync updater, not with Windows Authenticode.
+          Verify manual downloads against SHA256SUMS.txt.
           Extract the entire Portable archive and keep OneSyncPortable.flag beside the executable.
           EOF
           gh release create "$GITHUB_REF_NAME" "$RELEASE_STAGING/output/"* "${flags[@]}" --notes-file "$notes"

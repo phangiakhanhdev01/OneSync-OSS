@@ -7,6 +7,21 @@ and both **CodeQL** checks. The Quality gate always checks documentation and rep
 It also requires Desktop and LAN jobs when the change detector selects the application. A
 documentation-only pull request does not have to run the Windows jobs.
 
+## Configure updater signing once
+
+In a trusted local terminal, use the [Tauri signer](https://v2.tauri.app/plugin/updater/)
+to generate a dedicated OneSync-OSS signing key pair outside the repository and back up
+the password-protected private key. Keep the same key across releases: already-installed
+versions trust that public key. Never commit the private key or send it in chat.
+
+Create the GitHub environment `oss-release-signing` and restrict deployment to protected
+release tags (`v*`). Add the public `.pub` file contents as environment variable
+`ONESYNC_OSS_UPDATER_PUBLIC_KEY`. Add environment secrets `TAURI_SIGNING_PRIVATE_KEY`
+(private key file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the password).
+Do not use repository-wide secrets for this. If signing configuration is missing, the
+tagged build fails rather than producing an unusable updater. Portable never gets the
+private key. Developer builds, manual packages and the private release remain opted out.
+
 ## Prepare a tagged release
 
 1. Update the version and release notes in a pull request. Merge it and wait for both Quality and
@@ -17,7 +32,10 @@ documentation-only pull request does not have to run the Windows jobs.
    runs Desktop, LAN and accessibility checks. It builds Setup and Portable once, verifies their
    manifests, and runs a smoke test using that Portable build. It creates a **draft** only after
    those checks pass. The draft contains the verified Setup, the complete Portable ZIP, the
-   Setup manifest and SHA-256 checksums. It does not publish automatically.
+   Setup manifest, its matching Tauri signature and SHA-256 checksums. The Windows job
+   verifies the exact Setup and signed version with Tauri before upload. A stable draft
+   also contains `latest.json`; prereleases never include the stable feed file.
+   It does not publish automatically.
 
 A manual Quality run with `build_tauri_artifacts=true` still builds test artifacts without creating
 a release. This is useful for a packaging rehearsal. If the hosted screen cannot fit an exact
@@ -31,6 +49,18 @@ public version exists. Check that Portable runs after moving the complete extrac
 preserves its test data. Do not rebuild or swap executables after approval. Review the release notes
 and record any untested scenarios before clicking **Publish release**.
 
-The packages are unsigned by default. Windows may show a publisher or SmartScreen warning; a
-matching checksum verifies the downloaded bytes, not publisher identity. See the
+For stable releases, keep `latest.json` paired with the exact Setup and publish as the
+latest release. In Desktop **About → Check for updates**, Setup asks before installing
+and blocks installation while any sync profile is active (including a watcher). Portable
+only offers the Releases page; replace its executable manually while OneSync is closed,
+keeping its marker and data. LAN does not offer update controls.
+
+Verify an actual update from an older updater-enabled Setup in VMware before relying on
+this channel, including Windows elevation, settings/history preservation and relaunch.
+Older packages that lack the updater must be upgraded manually the first time. The public
+Setup and prior internal Setup currently share the installation identity and data path;
+do not treat them as side-by-side installations.
+
+The updater signature is not Windows Authenticode. Windows may still show a publisher or
+SmartScreen warning; a matching checksum verifies the bytes, not publisher identity. See the
 [security guidance](SECURITY-CHECKS.md#windows-packages) and [build guide](BUILDING.md).
