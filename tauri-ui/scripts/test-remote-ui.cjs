@@ -1591,7 +1591,46 @@ async function verifyResizeOverlays(browser, base) {
     assert.deepEqual(sharedMobileCaption, { fontSize: '10px', lineHeight: '14px' })
     const mobileChromeAtTop = await page.locator('.remote-shell').getAttribute('data-scroll-hidden')
     assert.equal(mobileChromeAtTop, 'false')
-    const mobileOverviewScroll = await adjustRemotePageScroll(page, 36)
+    const readMobileScrollport = () =>
+      page.locator('.remote-content').evaluate((element) => {
+        const { y, height } = element.getBoundingClientRect()
+        return { y, height }
+      })
+    const compactTitle = page.locator('.remote-header h1')
+    const headingBefore = await compactTitle.textContent()
+    const naturalHeaderHeight = await page
+      .locator('.remote-header')
+      .evaluate((node) => node.offsetHeight)
+    await compactTitle.evaluate((node) => {
+      node.textContent = 'Đổi mật khẩu để tiếp tục và xác minh quyền truy cập tài khoản OneSync'
+    })
+    await page.waitForFunction((originalHeight) => {
+      const header = document.querySelector('.remote-header')
+      const title = header?.querySelector('h1')?.getBoundingClientRect()
+      const first = document
+        .querySelector('.remote-content > .remote-page')
+        ?.getBoundingClientRect()
+      return Boolean(
+        header &&
+        title &&
+        first &&
+        header.offsetHeight > originalHeight &&
+        title.bottom <= header.getBoundingClientRect().bottom &&
+        first.top >= header.getBoundingClientRect().bottom,
+      )
+    }, naturalHeaderHeight)
+    await compactTitle.evaluate((node, text) => {
+      node.textContent = text
+    }, headingBefore)
+    await page.waitForFunction((originalHeight) => {
+      const header = document.querySelector('.remote-header')
+      return header?.offsetHeight === originalHeight
+    }, naturalHeaderHeight)
+    const scrollportBeforeHide = await readMobileScrollport()
+    await adjustRemotePageScroll(page, 14)
+    assert.equal(await page.locator('.remote-shell').getAttribute('data-scroll-hidden'), 'false')
+    await adjustRemotePageScroll(page, -14)
+    const mobileOverviewScroll = await adjustRemotePageScroll(page, 160)
     assert.ok(mobileOverviewScroll.scrollTop > 0, JSON.stringify(mobileOverviewScroll))
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'true',
@@ -1599,26 +1638,35 @@ async function verifyResizeOverlays(browser, base) {
     await page.waitForFunction(() => {
       const header = document.querySelector('.remote-header')?.getBoundingClientRect()
       const navigation = document.querySelector('.remote-sidebar')?.getBoundingClientRect()
-      return Boolean(header && navigation && header.height < 1 && navigation.height < 1)
+      return Boolean(header && navigation && header.bottom < 1 && navigation.bottom < 1)
     })
     const mobileChromeHidden = await page.evaluate(() => ({
-      headerHeight:
-        document.querySelector('.remote-header')?.getBoundingClientRect().height ?? null,
-      navigationHeight:
-        document.querySelector('.remote-sidebar')?.getBoundingClientRect().height ?? null,
+      headerBottom:
+        document.querySelector('.remote-header')?.getBoundingClientRect().bottom ?? null,
+      navigationBottom:
+        document.querySelector('.remote-sidebar')?.getBoundingClientRect().bottom ?? null,
     }))
     assert.ok(
-      mobileChromeHidden.headerHeight !== null &&
-        mobileChromeHidden.headerHeight < 1 &&
-        mobileChromeHidden.navigationHeight !== null &&
-        mobileChromeHidden.navigationHeight < 1,
+      mobileChromeHidden.headerBottom !== null &&
+        mobileChromeHidden.headerBottom < 1 &&
+        mobileChromeHidden.navigationBottom !== null &&
+        mobileChromeHidden.navigationBottom < 1,
       JSON.stringify(mobileChromeHidden),
+    )
+    assert.deepEqual(
+      await readMobileScrollport(),
+      scrollportBeforeHide,
+      'Hiding the mobile chrome must not resize or move the LAN scrollport.',
     )
     await page.screenshot({
       path: path.join(output, 'remote-overview-scroll-hidden-mobile-light.png'),
       animations: 'disabled',
     })
-    await adjustRemotePageScroll(page, -20)
+    await adjustRemotePageScroll(page, -12)
+    assert.equal(await page.locator('.remote-shell').getAttribute('data-scroll-hidden'), 'true')
+    assert.equal(await page.locator('.remote-header').getAttribute('inert'), '')
+    assert.equal(await page.locator('.remote-sidebar').getAttribute('inert'), '')
+    await adjustRemotePageScroll(page, -30)
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'false',
     )
@@ -1631,7 +1679,7 @@ async function verifyResizeOverlays(browser, base) {
     await clickRoute(page, 'settings', 'Settings')
     await page.getByRole('combobox', { name: 'Browser language' }).waitFor()
     await adjustRemotePageScroll(page, -10000)
-    const tabletChromeScroll = await adjustRemotePageScroll(page, 36)
+    const tabletChromeScroll = await adjustRemotePageScroll(page, 90)
     assert.ok(tabletChromeScroll.scrollTop > 0, JSON.stringify(tabletChromeScroll))
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'true',
@@ -1639,26 +1687,32 @@ async function verifyResizeOverlays(browser, base) {
     await page.waitForFunction(() => {
       const header = document.querySelector('.remote-header')?.getBoundingClientRect()
       const navigation = document.querySelector('.remote-sidebar')?.getBoundingClientRect()
-      return Boolean(header && navigation && header.height < 1 && navigation.width < 1)
+      return Boolean(
+        header &&
+        navigation &&
+        header.bottom < 1 &&
+        navigation.right < 1 &&
+        document.querySelector('.remote-main')?.getBoundingClientRect().left === 0,
+      )
     })
     const tabletChromeHidden = await page.evaluate(() => ({
-      headerHeight:
-        document.querySelector('.remote-header')?.getBoundingClientRect().height ?? null,
-      navigationWidth:
-        document.querySelector('.remote-sidebar')?.getBoundingClientRect().width ?? null,
+      headerBottom:
+        document.querySelector('.remote-header')?.getBoundingClientRect().bottom ?? null,
+      navigationRight:
+        document.querySelector('.remote-sidebar')?.getBoundingClientRect().right ?? null,
     }))
     assert.ok(
-      tabletChromeHidden.headerHeight !== null &&
-        tabletChromeHidden.headerHeight < 1 &&
-        tabletChromeHidden.navigationWidth !== null &&
-        tabletChromeHidden.navigationWidth < 1,
+      tabletChromeHidden.headerBottom !== null &&
+        tabletChromeHidden.headerBottom < 1 &&
+        tabletChromeHidden.navigationRight !== null &&
+        tabletChromeHidden.navigationRight < 1,
       JSON.stringify(tabletChromeHidden),
     )
     await page.screenshot({
       path: path.join(output, 'remote-settings-scroll-hidden-tablet-light.png'),
       animations: 'disabled',
     })
-    await adjustRemotePageScroll(page, -20)
+    await adjustRemotePageScroll(page, -30)
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'false',
     )
@@ -3710,6 +3764,34 @@ async function verifyResizeOverlays(browser, base) {
     await clickRoute(page, 'history', 'History')
     await page.locator('.page-navigation--multi-page').waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
+    const paginatedToolbar = page.locator('.remote-history-toolbar')
+    const paginatedBody = page.locator('.remote-history-page .remote-page__body')
+    const paginatedBodyBefore = (await paginatedBody.boundingBox()).height
+    const paginatedToolbarBefore = (await paginatedToolbar.boundingBox()).y
+    await adjustRemotePageScroll(page, 180)
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.remote-shell')
+      return (
+        shell?.getAttribute('data-scroll-hidden') === 'true' &&
+        shell?.getAttribute('data-scroll-expanded') === 'true'
+      )
+    })
+    assert.ok(
+      (await paginatedBody.boundingBox()).height > paginatedBodyBefore + 50,
+      'Mobile History must reclaim the chrome height for its results.',
+    )
+    await adjustRemotePageScroll(page, -100000)
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.remote-shell')
+      return (
+        shell?.getAttribute('data-scroll-hidden') === 'false' &&
+        shell?.getAttribute('data-scroll-expanded') === 'false'
+      )
+    })
+    assert.ok(
+      Math.abs((await paginatedToolbar.boundingBox()).y - paginatedToolbarBefore) <= 1,
+      'Returning to the top must restore the History filters to their original position.',
+    )
     const historyMultiPagePagination = await page
       .locator('.remote-history-page')
       .evaluate((root) => {
@@ -4935,9 +5017,9 @@ async function verifyResizeOverlays(browser, base) {
       fullPage: true,
       animations: 'disabled',
     })
-    await page.setViewportSize({ width: 390, height: 560 })
+    await page.setViewportSize({ width: 390, height: 420 })
     await adjustRemotePageScroll(page, -10000)
-    const darkEmptyScroll = await adjustRemotePageScroll(page, 36)
+    const darkEmptyScroll = await adjustRemotePageScroll(page, 160)
     assert.ok(darkEmptyScroll.scrollTop > 0, JSON.stringify(darkEmptyScroll))
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'true',
@@ -4946,7 +5028,7 @@ async function verifyResizeOverlays(browser, base) {
       path: path.join(output, 'remote-overview-empty-scroll-hidden-mobile-dark.png'),
       animations: 'disabled',
     })
-    await adjustRemotePageScroll(page, -20)
+    await adjustRemotePageScroll(page, -30)
     await page.waitForFunction(
       () => document.querySelector('.remote-shell')?.getAttribute('data-scroll-hidden') === 'false',
     )

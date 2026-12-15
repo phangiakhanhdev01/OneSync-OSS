@@ -4,11 +4,19 @@ import { useScrollAwareChrome } from './useScrollAwareChrome'
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
 
-function ScrollChromeProbe({ resetKey = 'overview' }: { resetKey?: string }) {
-  const isHidden = useScrollAwareChrome('.test-scroll-shell', resetKey)
+function ScrollChromeProbe({
+  resetKey = 'overview',
+  enabled = true,
+  overlay = false,
+}: {
+  resetKey?: string
+  enabled?: boolean
+  overlay?: boolean
+}) {
+  const isHidden = useScrollAwareChrome('.test-scroll-shell', resetKey, { enabled, overlay })
   return (
     <div className="test-scroll-shell" data-scroll-hidden={isHidden}>
-      <div className="test-scroll-area" style={{ overflowY: 'auto' }}>
+      <div className="test-scroll-area remote-content" style={{ overflowY: 'auto' }}>
         <input aria-label="Search" />
       </div>
     </div>
@@ -75,6 +83,71 @@ describe('useScrollAwareChrome', () => {
 
     fireScroll(scroller, 10)
     fireScroll(scroller, 2)
+    expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
+      'false',
+    )
+  })
+
+  it('keeps the overlay stable on short reversals and restores it for keyboard navigation', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe overlay />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+
+    fireScroll(scroller, 14)
+    fireScroll(scroller, 4)
+    fireScroll(scroller, 18)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+
+    fireScroll(scroller, 33)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+    fireScroll(scroller, 21)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    act(() =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })),
+    )
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+  })
+
+  it('keeps the overlay visible until its top spacer has scrolled away', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe overlay />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    scroller.style.scrollPaddingBlockStart = '124px'
+    configureScroller(scroller)
+    fireScroll(scroller, 45)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+    fireScroll(scroller, 160)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+    fireScroll(scroller, 118)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+  })
+
+  it('uses fresh geometry when a coalesced layout change emitted no scroll event', async () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe overlay />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resize = configureScroller(scroller)
+    fireScroll(scroller, 0)
+
+    await act(async () => {
+      resize(440)
+      shell.setAttribute('data-scroll-expanded', 'false')
+    })
+    fireScroll(scroller, 250)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+  })
+
+  it('keeps the chrome pinned when the active page opts out', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe enabled={false} overlay />)
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    configureScroller(scroller)
+    fireScroll(scroller, 100)
     expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
       'false',
     )
