@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $Output) { throw 'Release output already exists.' }
 $prefix = "OneSync-$Version-win-x64"
 $setupName = "$prefix-setup.exe"
+$signatureName = "$setupName.sig"
 $portableName = "$prefix-portable.exe"
 $portableFiles = @($portableName, 'OneSyncPortable.flag', 'LICENSE', 'THIRD-PARTY-NOTICES.md')
 $verified = @{}
@@ -20,7 +21,7 @@ foreach ($file in $manifests) {
   }
   $kind = if ($manifest.artifacts.name -ccontains $setupName) { 'setup' } else { 'portable' }
   if ($verified.ContainsKey($kind)) { throw "Duplicate $kind manifest." }
-  $expected = if ($kind -eq 'setup') { @($setupName) } else { $portableFiles }
+  $expected = if ($kind -eq 'setup') { @($setupName, $signatureName) } else { $portableFiles }
   $entries = @($manifest.artifacts)
   if ($entries.Count -ne @($expected).Count) { throw "Wrong artifact count for $kind." }
   foreach ($name in $expected) {
@@ -38,14 +39,33 @@ foreach ($file in $manifests) {
   $verified[$kind] = $file
 }
 if (-not ($verified.setup -and $verified.portable)) { throw 'Missing Setup or Portable manifest.' }
+$signatureFile = Join-Path $verified.setup.DirectoryName $signatureName
+$signature = (Get-Content -Raw -LiteralPath $signatureFile).Trim()
+if ([string]::IsNullOrWhiteSpace($signature)) { throw 'The updater signature is empty.' }
+
 New-Item -ItemType Directory -Path $Output | Out-Null
 Copy-Item -LiteralPath (Join-Path $verified.setup.DirectoryName $setupName) -Destination $Output
+Copy-Item -LiteralPath $signatureFile -Destination $Output
 Copy-Item -LiteralPath $verified.setup.FullName -Destination (Join-Path $Output 'setup-manifest.json')
 $zipName = "$prefix-portable.zip"
 $zipFiles = @($portableFiles | ForEach-Object { Join-Path $verified.portable.DirectoryName $_ })
 $zipFiles += $verified.portable.FullName
 Compress-Archive -LiteralPath $zipFiles -DestinationPath (Join-Path $Output $zipName)
-@($setupName, $zipName, 'setup-manifest.json') | ForEach-Object {
+$checksums = @($setupName, $signatureName, $zipName, 'setup-manifest.json')
+if ($Version -notlike '*-*') {
+  $feed = [ordered]@{
+    version = $Version
+    platforms = @{
+      'windows-x86_64' = @{
+        signature = $signature
+        url = "https://github.com/phangiakhanhdev01/OneSync-OSS/releases/download/v$Version/$setupName"
+      }
+    }
+  }
+  $feed | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath (Join-Path $Output 'latest.json')
+  $checksums += 'latest.json'
+}
+$checksums | ForEach-Object {
   $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $Output $_)).Hash.ToLowerInvariant()
   "$hash  $_"
 } | Set-Content -Encoding ascii -LiteralPath (Join-Path $Output 'SHA256SUMS.txt')

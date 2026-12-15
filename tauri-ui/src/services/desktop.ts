@@ -29,6 +29,7 @@ export interface AppInfo {
   portable: boolean
   developer: string
   releaseNotes: ReleaseNoteInfo[]
+  updateMode?: 'setup' | 'portable' | null
 }
 
 export interface ReleaseNoteInfo {
@@ -258,6 +259,18 @@ export interface HistoryPage {
 
 export function isDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export function checkSoftwareUpdate(): Promise<{ version: string } | 'unavailable' | null> {
+  return invoke('check_software_update')
+}
+
+export function installSoftwareUpdate(version: string): Promise<void> {
+  return invoke('install_software_update', { version })
+}
+
+export function openSoftwareReleases(): Promise<void> {
+  return invoke('open_software_releases')
 }
 
 export function getAppInfo(): Promise<AppInfo> {

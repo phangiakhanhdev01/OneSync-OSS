@@ -113,6 +113,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `httpdate` | `1.0.4` | `MIT OR Apache-2.0` | Pyfisch | <https://github.com/pyfisch/httpdate> |
 | `hybrid-array` | `0.4.16` | `MIT OR Apache-2.0` | RustCrypto Developers | <https://github.com/RustCrypto/hybrid-array> |
 | `hyper` | `1.13.1` | `MIT` | Sean McArthur | <https://github.com/hyperium/hyper> |
+| `hyper-rustls` | `0.27.10` | `Apache-2.0 OR ISC OR MIT` |  | <https://github.com/rustls/hyper-rustls> |
 | `hyper-util` | `0.1.22` | `MIT` | Sean McArthur | <https://github.com/hyperium/hyper-util> |
 | `ico` | `0.6.0` | `MIT` | Matthew D. Steele | <https://github.com/mdsteele/rust-ico> |
 | `icu_collections` | `2.4.0` | `Unicode-3.0` | The ICU4X Project Developers | <https://github.com/unicode-org/icu4x> |
@@ -149,6 +150,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `mime` | `0.3.18` | `MIT OR Apache-2.0` | Sean McArthur | <https://github.com/hyperium/mime> |
 | `mime_guess` | `2.0.5` | `MIT` | Austin Bonander | <https://github.com/abonander/mime_guess> |
 | `minimal-lexical` | `0.2.1` | `MIT/Apache-2.0` | Alex Huszagh | <https://github.com/Alexhuszagh/minimal-lexical> |
+| `minisign-verify` | `0.3.2` | `MIT` | Frank Denis | <https://github.com/jedisct1/rust-minisign-verify> |
 | `miniz_oxide` | `0.8.9` | `MIT OR Zlib OR Apache-2.0` | Frommi; oyvindln; Rich Geldreich | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `miniz_oxide` | `0.9.1` | `MIT OR Zlib OR Apache-2.0` | Frommi; oyvindln; Rich Geldreich | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `mio` | `1.2.6` | `MIT` | Carl Lerche; Thomas de Zeeuw; Tokio Contributors | <https://github.com/tokio-rs/mio> |
@@ -194,6 +196,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `regex` | `1.13.2` | `MIT OR Apache-2.0` | The Rust Project Developers; Andrew Gallant | <https://github.com/rust-lang/regex> |
 | `regex-automata` | `0.4.19` | `MIT OR Apache-2.0` | The Rust Project Developers; Andrew Gallant | <https://github.com/rust-lang/regex> |
 | `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` | The Rust Project Developers; Andrew Gallant | <https://github.com/rust-lang/regex> |
+| `reqwest` | `0.13.5` | `MIT OR Apache-2.0` | Sean McArthur | <https://github.com/seanmonstar/reqwest> |
 | `rfd` | `0.18.0` | `MIT` | Poly | <https://github.com/PolyMeilex/rfd> |
 | `ring` | `0.17.14` | `Apache-2.0 AND ISC` |  | <https://github.com/briansmith/ring> |
 | `rusqlite` | `0.44.0` | `MIT` | The rusqlite developers | <https://github.com/rusqlite/rusqlite> |
@@ -204,6 +207,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `rusticata-macros` | `4.1.0` | `MIT/Apache-2.0` | Pierre Chifflier | <https://github.com/rusticata/rusticata-macros> |
 | `rustls` | `0.23.49` | `Apache-2.0 OR ISC OR MIT` |  | <https://github.com/rustls/rustls> |
 | `rustls-pki-types` | `1.16.0` | `MIT OR Apache-2.0` |  | <https://github.com/rustls/pki-types> |
+| `rustls-platform-verifier` | `0.7.1` | `MIT OR Apache-2.0` |  | <https://github.com/rustls/rustls-platform-verifier> |
 | `rustls-webpki` | `0.103.17` | `ISC` |  | <https://github.com/rustls/webpki> |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/rustversion> |
 | `ryu` | `1.0.23` | `Apache-2.0 OR BSL-1.0` | David Tolnay | <https://github.com/dtolnay/ryu> |
@@ -257,10 +261,12 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `tauri-plugin-opener` | `2.7.3` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/plugins-workspace> |
 | `tauri-plugin-single-instance` | `2.5.5` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/plugins-workspace> |
 | `tauri-plugin-snap-layout` | `1.0.9` | `MIT` | Hyph-M; Siddharth; clarifei | <https://github.com/Hyph-M/tauri-plugin-snap-layout> |
+| `tauri-plugin-updater` | `2.14.1` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/plugins-workspace> |
 | `tauri-runtime` | `2.13.1` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/tauri> |
 | `tauri-runtime-wry` | `2.14.0` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/tauri> |
 | `tauri-utils` | `2.11.1` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/tauri> |
 | `tauri-winrt-notification` | `0.8.1` | `MIT OR Apache-2.0` | allenbenz; Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/winrt-notification> |
+| `tempfile` | `3.27.0` | `MIT OR Apache-2.0` | Steven Allen; The Rust Project Developers; Ashley Mannix; Jason White | <https://github.com/Stebalien/tempfile> |
 | `tendril` | `0.5.1` | `MIT OR Apache-2.0` | Keegan McAllister; Simon Sapin; Chris Morgan | <https://github.com/servo/html5ever> |
 | `thiserror` | `2.0.21` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/thiserror> |
 | `thiserror-impl` | `2.0.21` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/thiserror> |
@@ -278,6 +284,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `toml_parser` | `1.1.7+spec-1.1.0` | `MIT OR Apache-2.0` |  | <https://github.com/toml-rs/toml> |
 | `toml_writer` | `1.2.0+spec-1.1.0` | `MIT OR Apache-2.0` |  | <https://github.com/toml-rs/toml> |
 | `tower` | `0.5.3` | `MIT` | Tower Maintainers | <https://github.com/tower-rs/tower> |
+| `tower-http` | `0.6.11` | `MIT` | Tower Maintainers | <https://github.com/tower-rs/tower-http> |
 | `tower-layer` | `0.3.3` | `MIT` | Tower Maintainers | <https://github.com/tower-rs/tower> |
 | `tower-service` | `0.3.3` | `MIT` | Tower Maintainers | <https://github.com/tower-rs/tower> |
 | `tracing` | `0.1.45` | `MIT` | Eliza Weisman; Tokio Contributors | <https://github.com/tokio-rs/tracing> |
@@ -977,7 +984,7 @@ END OF TERMS AND CONDITIONS
 
 ### Text 9: `LICENSE-APACHE`
 
-Used by: `Cargo arc-swap@1.9.5`, `Cargo asn1-rs-derive@0.6.0`, `Cargo asn1-rs-impl@0.2.0`, `Cargo asn1-rs@0.7.2`, `Cargo atomic-waker@1.1.2`, `Cargo base64@0.23.1`, `Cargo bitflags@2.13.2`, `Cargo camino@1.2.6`, `Cargo cfg-if@1.0.5`, `Cargo crossbeam-channel@0.5.17`, `Cargo crossbeam-utils@0.8.23`, `Cargo der-parser@10.0.0`, `Cargo displaydoc@0.2.7`, `Cargo either@1.19.0`, `Cargo equivalent@1.0.3`, `Cargo fastrand@2.5.0`, `Cargo flate2@1.1.11`, `Cargo fnv@1.0.7`, `Cargo form_urlencoded@1.2.3`, `Cargo fs-err@3.3.2`, `Cargo glob@0.3.4`, `Cargo hashbrown@0.12.3`, `Cargo hashbrown@0.17.2`, `Cargo heck@0.5.0`, `Cargo html5ever@0.40.1`, `Cargo httparse@1.10.1`, `Cargo idna@1.1.0`, `Cargo idna_adapter@1.2.2`, `Cargo indexmap@1.9.3`, `Cargo indexmap@2.15.0`, `Cargo keyboard-types@0.8.3`, `Cargo lazy_static@1.5.1`, `Cargo lock_api@0.4.14`, `Cargo log@0.4.35`, `Cargo markup5ever@0.40.0`, `Cargo mime@0.3.18`, `Cargo muda@0.22.2`, `Cargo num-bigint@0.4.8`, `Cargo num-integer@0.1.47`, `Cargo num-traits@0.2.19`, `Cargo oid-registry@0.8.1`, `Cargo once_cell@1.21.4`, `Cargo parking_lot@0.12.5`, `Cargo parking_lot_core@0.9.12`, `Cargo percent-encoding@2.3.2`, `Cargo png@0.18.1`, `Cargo regex-automata@0.4.19`, `Cargo regex-syntax@0.8.12`, `Cargo regex@1.13.2`, `Cargo rusticata-macros@4.1.0`, `Cargo rustls@0.23.49`, `Cargo scopeguard@1.2.0`, `Cargo serde_with@3.25.0`, `Cargo serde_with_macros@3.25.0`, `Cargo servo_arc@0.5.0`, `Cargo smallvec@1.16.6`, `Cargo socket2@0.6.7`, `Cargo stable_deref_trait@1.2.1`, `Cargo string_cache@0.11.0`, `Cargo tendril@0.5.1`, `Cargo tray-icon@0.27.0`, `Cargo unicase@2.10.0`, `Cargo unicode-normalization@0.1.26`, `Cargo unicode-segmentation@1.14.0`, `Cargo url@2.5.9`, `Cargo uuid@1.29.3`, `Cargo web_atoms@0.3.0`, `Cargo window-vibrancy@0.8.1`, `Cargo wry@0.58.2`, `Cargo x509-parser@0.18.1`, `Cargo yasna@0.6.0`
+Used by: `Cargo arc-swap@1.9.5`, `Cargo asn1-rs-derive@0.6.0`, `Cargo asn1-rs-impl@0.2.0`, `Cargo asn1-rs@0.7.2`, `Cargo atomic-waker@1.1.2`, `Cargo base64@0.23.1`, `Cargo bitflags@2.13.2`, `Cargo camino@1.2.6`, `Cargo cfg-if@1.0.5`, `Cargo crossbeam-channel@0.5.17`, `Cargo crossbeam-utils@0.8.23`, `Cargo der-parser@10.0.0`, `Cargo displaydoc@0.2.7`, `Cargo either@1.19.0`, `Cargo equivalent@1.0.3`, `Cargo fastrand@2.5.0`, `Cargo flate2@1.1.11`, `Cargo fnv@1.0.7`, `Cargo form_urlencoded@1.2.3`, `Cargo fs-err@3.3.2`, `Cargo glob@0.3.4`, `Cargo hashbrown@0.12.3`, `Cargo hashbrown@0.17.2`, `Cargo heck@0.5.0`, `Cargo html5ever@0.40.1`, `Cargo httparse@1.10.1`, `Cargo hyper-rustls@0.27.10`, `Cargo idna@1.1.0`, `Cargo idna_adapter@1.2.2`, `Cargo indexmap@1.9.3`, `Cargo indexmap@2.15.0`, `Cargo keyboard-types@0.8.3`, `Cargo lazy_static@1.5.1`, `Cargo lock_api@0.4.14`, `Cargo log@0.4.35`, `Cargo markup5ever@0.40.0`, `Cargo mime@0.3.18`, `Cargo muda@0.22.2`, `Cargo num-bigint@0.4.8`, `Cargo num-integer@0.1.47`, `Cargo num-traits@0.2.19`, `Cargo oid-registry@0.8.1`, `Cargo once_cell@1.21.4`, `Cargo parking_lot@0.12.5`, `Cargo parking_lot_core@0.9.12`, `Cargo percent-encoding@2.3.2`, `Cargo png@0.18.1`, `Cargo regex-automata@0.4.19`, `Cargo regex-syntax@0.8.12`, `Cargo regex@1.13.2`, `Cargo rusticata-macros@4.1.0`, `Cargo rustls@0.23.49`, `Cargo scopeguard@1.2.0`, `Cargo serde_with@3.25.0`, `Cargo serde_with_macros@3.25.0`, `Cargo servo_arc@0.5.0`, `Cargo smallvec@1.16.6`, `Cargo socket2@0.6.7`, `Cargo stable_deref_trait@1.2.1`, `Cargo string_cache@0.11.0`, `Cargo tempfile@3.27.0`, `Cargo tendril@0.5.1`, `Cargo tray-icon@0.27.0`, `Cargo unicase@2.10.0`, `Cargo unicode-normalization@0.1.26`, `Cargo unicode-segmentation@1.14.0`, `Cargo url@2.5.9`, `Cargo uuid@1.29.3`, `Cargo web_atoms@0.3.0`, `Cargo window-vibrancy@0.8.1`, `Cargo wry@0.58.2`, `Cargo x509-parser@0.18.1`, `Cargo yasna@0.6.0`
 
 ````text
                               Apache License
@@ -5257,7 +5264,7 @@ SOFTWARE.
 
 ### Text 63: `LICENSE-APACHE`
 
-Used by: `Cargo fdeflate@0.3.7`, `Cargo image@0.25.10`, `Cargo miniz_oxide@0.8.9`, `Cargo miniz_oxide@0.9.1`, `Cargo num-conv@0.2.2`, `Cargo pin-project-lite@0.2.19`, `Cargo raw-window-handle@0.6.2`, `Cargo sync_wrapper@1.0.3`, `Cargo tauri-codegen@2.8.1`, `Cargo tauri-macros@2.8.1`, `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-plugin-single-instance@2.5.5`, `Cargo tauri-runtime-wry@2.14.0`, `Cargo tauri-runtime@2.13.1`, `Cargo tauri-utils@2.11.1`, `Cargo tauri-winrt-notification@0.8.1`, `Cargo tauri@2.13.1`, `Cargo time-core@0.1.9`, `Cargo time-macros@0.2.32`, `Cargo time@0.3.55`, `npm @tauri-apps/api@2.13.0`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
+Used by: `Cargo fdeflate@0.3.7`, `Cargo image@0.25.10`, `Cargo miniz_oxide@0.8.9`, `Cargo miniz_oxide@0.9.1`, `Cargo num-conv@0.2.2`, `Cargo pin-project-lite@0.2.19`, `Cargo raw-window-handle@0.6.2`, `Cargo sync_wrapper@1.0.3`, `Cargo tauri-codegen@2.8.1`, `Cargo tauri-macros@2.8.1`, `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-plugin-single-instance@2.5.5`, `Cargo tauri-plugin-updater@2.14.1`, `Cargo tauri-runtime-wry@2.14.0`, `Cargo tauri-runtime@2.13.1`, `Cargo tauri-utils@2.11.1`, `Cargo tauri-winrt-notification@0.8.1`, `Cargo tauri@2.13.1`, `Cargo time-core@0.1.9`, `Cargo time-macros@0.2.32`, `Cargo time@0.3.55`, `npm @tauri-apps/api@2.13.0`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
 
 ````text
 
@@ -7083,7 +7090,61 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 89: `LICENSE`
+### Text 89: `LICENSE-ISC`
+
+Used by: `Cargo hyper-rustls@0.27.10`, `Cargo rustls@0.23.49`
+
+````text
+ISC License (ISC)
+Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for
+any purpose with or without fee is hereby granted, provided that the
+above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+````
+
+### Text 90: `LICENSE-MIT`
+
+Used by: `Cargo hyper-rustls@0.27.10`, `Cargo rustls@0.23.49`
+
+````text
+Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### Text 91: `LICENSE`
 
 Used by: `Cargo hyper-util@0.1.22`
 
@@ -7109,7 +7170,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 90: `LICENSE`
+### Text 92: `LICENSE`
 
 Used by: `Cargo ico@0.6.0`
 
@@ -7137,7 +7198,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 91: `LICENSE`
+### Text 93: `LICENSE`
 
 Used by: `Cargo icu_collections@2.4.0`, `Cargo icu_locale_core@2.4.0`, `Cargo icu_normalizer@2.4.0`, `Cargo icu_normalizer_data@2.4.0`, `Cargo icu_properties@2.4.0`, `Cargo icu_properties_data@2.4.0`, `Cargo icu_provider@2.4.0`, `Cargo litemap@0.8.3`, `Cargo potential_utf@0.1.6`, `Cargo tinystr@0.8.5`, `Cargo writeable@0.6.4`, `Cargo yoke-derive@0.8.4`, `Cargo yoke@0.8.4`, `Cargo zerofrom-derive@0.1.8`, `Cargo zerofrom@0.1.8`, `Cargo zerotrie@0.2.5`, `Cargo zerovec-derive@0.11.7`, `Cargo zerovec@0.11.9`
 
@@ -7190,7 +7251,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-### Text 92: `LICENSE`
+### Text 94: `LICENSE`
 
 Used by: `Cargo ident_case@1.0.1`
 
@@ -7216,7 +7277,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 93: `LICENSE-MIT`
+### Text 95: `LICENSE-MIT`
 
 Used by: `Cargo idna@1.1.0`, `Cargo percent-encoding@2.3.2`, `Cargo url@2.5.9`
 
@@ -7248,7 +7309,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 94: `LICENSE-MIT`
+### Text 96: `LICENSE-MIT`
 
 Used by: `Cargo idna_adapter@1.2.2`
 
@@ -7280,7 +7341,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 95: `LICENSE-BSD`
+### Text 97: `LICENSE-BSD`
 
 Used by: `Cargo if-addrs@0.15.0`, `Cargo if-addrs@0.16.0`
 
@@ -7299,7 +7360,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 96: `LICENSE-MIT`
+### Text 98: `LICENSE-MIT`
 
 Used by: `Cargo if-addrs@0.15.0`, `Cargo if-addrs@0.16.0`
 
@@ -7314,7 +7375,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 97: `LICENSE-MIT`
+### Text 99: `LICENSE-MIT`
 
 Used by: `Cargo indexmap@1.9.3`, `Cargo indexmap@2.15.0`
 
@@ -7346,7 +7407,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 98: `LICENSE`
+### Text 100: `LICENSE`
 
 Used by: `Cargo infer@0.22.0`
 
@@ -7374,7 +7435,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 99: `LICENSE-APACHE`
+### Text 101: `LICENSE-APACHE`
 
 Used by: `Cargo ipnet@2.12.3`
 
@@ -7582,7 +7643,7 @@ Used by: `Cargo ipnet@2.12.3`
    limitations under the License.
 ````
 
-### Text 100: `LICENSE-MIT`
+### Text 102: `LICENSE-MIT`
 
 Used by: `Cargo ipnet@2.12.3`
 
@@ -7596,7 +7657,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 101: `LICENSE-MIT`
+### Text 103: `LICENSE-MIT`
 
 Used by: `Cargo json-patch@5.0.0`
 
@@ -7624,7 +7685,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 102: `LICENSE-APACHE`
+### Text 104: `LICENSE-APACHE`
 
 Used by: `Cargo jsonptr@0.8.2`
 
@@ -7832,7 +7893,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 103: `LICENSE-MIT`
+### Text 105: `LICENSE-MIT`
 
 Used by: `Cargo jsonptr@0.8.2`
 
@@ -7860,7 +7921,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 104: `LICENSE-MIT`
+### Text 106: `LICENSE-MIT`
 
 Used by: `Cargo keyboard-types@0.8.3`
 
@@ -7886,7 +7947,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 105: `LICENSE-MIT`
+### Text 107: `LICENSE-MIT`
 
 Used by: `Cargo libc@0.2.191`
 
@@ -7918,7 +7979,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 106: `LICENSE`
+### Text 108: `LICENSE`
 
 Used by: `Cargo libsqlite3-sys@0.41.0`, `Cargo rusqlite@0.44.0`
 
@@ -7944,7 +8005,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 107: `LICENSE-MIT`
+### Text 109: `LICENSE-MIT`
 
 Used by: `Cargo lock_api@0.4.14`, `Cargo parking_lot@0.12.5`, `Cargo parking_lot_core@0.9.12`
 
@@ -7976,7 +8037,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 108: `LICENSE`
+### Text 110: `LICENSE`
 
 Used by: `Cargo matchit@0.8.4`
 
@@ -8004,7 +8065,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 109: `LICENSE.httprouter`
+### Text 111: `LICENSE.httprouter`
 
 Used by: `Cargo matchit@0.8.4`
 
@@ -8040,7 +8101,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 110: `LICENSE-APACHE`
+### Text 112: `LICENSE-APACHE`
 
 Used by: `Cargo mdns-sd@0.22.1`
 
@@ -8248,7 +8309,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 111: `LICENSE-MIT`
+### Text 113: `LICENSE-MIT`
 
 Used by: `Cargo mdns-sd@0.22.1`
 
@@ -8276,7 +8337,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 112: `LICENSE-MIT`
+### Text 114: `LICENSE-MIT`
 
 Used by: `Cargo mime@0.3.18`
 
@@ -8302,7 +8363,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 113: `LICENSE`
+### Text 115: `LICENSE`
 
 Used by: `Cargo mime_guess@2.0.5`
 
@@ -8330,7 +8391,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 114: `LICENSE.md`
+### Text 116: `LICENSE.md`
 
 Used by: `Cargo minimal-lexical@0.2.1`
 
@@ -8374,7 +8435,77 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 115: `LICENSE`
+### Text 117: `LICENSE`
+
+Used by: `Cargo minisign-verify@0.3.2`
+
+````text
+Copyright (c) 2019-2026 Frank Denis
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+--
+
+The sha512.rs, sha256.rs and slh_dsa.rs files in the src/crypto folder
+are covered by the license above.
+
+The other files in the src/crypto folder (blake2b.rs, cryptoutil.rs,
+curve25519.rs and ed25519.rs) are derived from the rust-crypto project:
+https://github.com/DaGenix/rust-crypto
+
+Original ISC license follows:
+
+Copyright (c) 2006-2009 Graydon Hoare
+Copyright (c) 2009-2013 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### Text 118: `LICENSE`
 
 Used by: `Cargo miniz_oxide@0.8.9`, `Cargo miniz_oxide@0.9.1`
 
@@ -8406,7 +8537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 116: `LICENSE-MIT.md`
+### Text 119: `LICENSE-MIT.md`
 
 Used by: `Cargo miniz_oxide@0.8.9`, `Cargo miniz_oxide@0.9.1`
 
@@ -8437,7 +8568,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 117: `LICENSE-ZLIB.md`
+### Text 120: `LICENSE-ZLIB.md`
 
 Used by: `Cargo miniz_oxide@0.8.9`, `Cargo miniz_oxide@0.9.1`
 
@@ -8458,7 +8589,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Text 118: `LICENSE`
+### Text 121: `LICENSE`
 
 Used by: `Cargo mio@1.2.6`
 
@@ -8484,7 +8615,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 119: `LICENSE-APACHE.md`
+### Text 122: `LICENSE-APACHE.md`
 
 Used by: `Cargo moxcms@0.8.2`, `Cargo pxfm@0.2.2`
 
@@ -8692,7 +8823,7 @@ Used by: `Cargo moxcms@0.8.2`, `Cargo pxfm@0.2.2`
    limitations under the License.
 ````
 
-### Text 120: `LICENSE.md`
+### Text 123: `LICENSE.md`
 
 Used by: `Cargo moxcms@0.8.2`, `Cargo pxfm@0.2.2`
 
@@ -8725,7 +8856,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 121: `LICENSE-MIT`
+### Text 124: `LICENSE-MIT`
 
 Used by: `Cargo muda@0.22.2`, `Cargo tray-icon@0.27.0`
 
@@ -8753,7 +8884,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 122: `LICENSE.spdx`
+### Text 125: `LICENSE.spdx`
 
 Used by: `Cargo muda@0.22.2`
 
@@ -8779,7 +8910,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 123: `LICENSE-MIT`
+### Text 126: `LICENSE-MIT`
 
 Used by: `Cargo new_debug_unreachable@1.0.6`
 
@@ -8811,7 +8942,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 124: `LICENSE`
+### Text 127: `LICENSE`
 
 Used by: `Cargo nom@7.1.3`
 
@@ -8838,7 +8969,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 125: `LICENSE-CC0`
+### Text 128: `LICENSE-CC0`
 
 Used by: `Cargo notify@9.0.0`
 
@@ -8886,7 +9017,7 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 ````
 
-### Text 126: `LICENSE-MIT`
+### Text 129: `LICENSE-MIT`
 
 Used by: `Cargo notify-rust@4.19.0`
 
@@ -8914,7 +9045,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 127: `LICENSE-APACHE`
+### Text 130: `LICENSE-APACHE`
 
 Used by: `Cargo notify-types@2.3.1`
 
@@ -9122,7 +9253,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 128: `LICENSE-MIT`
+### Text 131: `LICENSE-MIT`
 
 Used by: `Cargo notify-types@2.3.1`
 
@@ -9154,7 +9285,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 129: `LICENSE-MIT`
+### Text 132: `LICENSE-MIT`
 
 Used by: `Cargo num-conv@0.2.2`
 
@@ -9180,7 +9311,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 130: `LICENSE.md`
+### Text 133: `LICENSE.md`
 
 Used by: `Cargo open@5.4.5`
 
@@ -9212,7 +9343,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 131: `LICENSE.txt`
+### Text 134: `LICENSE.txt`
 
 Used by: `Cargo option-ext@0.2.0`
 
@@ -9592,7 +9723,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-### Text 132: `LICENSE-MIT`
+### Text 135: `LICENSE-MIT`
 
 Used by: `Cargo password-hash@0.6.1`
 
@@ -9624,7 +9755,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 133: `LICENSE.md`
+### Text 136: `LICENSE.md`
 
 Used by: `Cargo pem@4.0.1`
 
@@ -9652,7 +9783,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 134: `LICENSE`
+### Text 137: `LICENSE`
 
 Used by: `Cargo phf@0.14.0`, `Cargo phf_generator@0.14.0`, `Cargo phf_macros@0.14.0`, `Cargo phf_shared@0.14.0`
 
@@ -9679,7 +9810,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 135: `LICENCE`
+### Text 138: `LICENCE`
 
 Used by: `Cargo plist@1.10.5`
 
@@ -9705,7 +9836,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 136: `LICENSE-MIT`
+### Text 139: `LICENSE-MIT`
 
 Used by: `Cargo png@0.18.1`
 
@@ -9737,7 +9868,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 137: `LICENSE-Apache`
+### Text 140: `LICENSE-Apache`
 
 Used by: `Cargo powerfmt@0.2.1`
 
@@ -9946,7 +10077,7 @@ Used by: `Cargo powerfmt@0.2.1`
    limitations under the License.
 ````
 
-### Text 138: `LICENSE-MIT`
+### Text 141: `LICENSE-MIT`
 
 Used by: `Cargo powerfmt@0.2.1`
 
@@ -9972,7 +10103,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 139: `LICENSE`
+### Text 142: `LICENSE`
 
 Used by: `Cargo precomputed-hash@0.1.1`
 
@@ -10000,7 +10131,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 140: `LICENSE-MIT.md`
+### Text 143: `LICENSE-MIT.md`
 
 Used by: `Cargo quick-xml@0.42.0`
 
@@ -10030,7 +10161,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 141: `COPYRIGHT`
+### Text 144: `COPYRIGHT`
 
 Used by: `Cargo rand@0.10.5`
 
@@ -10049,7 +10180,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ````
 
-### Text 142: `LICENSE-APACHE`
+### Text 145: `LICENSE-APACHE`
 
 Used by: `Cargo rand@0.10.5`
 
@@ -10232,7 +10363,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ````
 
-### Text 143: `LICENSE-MIT`
+### Text 146: `LICENSE-MIT`
 
 Used by: `Cargo rand@0.10.5`
 
@@ -10265,7 +10396,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 144: `COPYRIGHT`
+### Text 147: `COPYRIGHT`
 
 Used by: `Cargo rand_core@0.10.1`
 
@@ -10281,7 +10412,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### Text 145: `LICENSE-APACHE`
+### Text 148: `LICENSE-APACHE`
 
 Used by: `Cargo rand_core@0.10.1`
 
@@ -10475,7 +10606,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ````
 
-### Text 146: `LICENSE-MIT`
+### Text 149: `LICENSE-MIT`
 
 Used by: `Cargo rand_core@0.10.1`
 
@@ -10507,7 +10638,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 147: `LICENSE-MIT.md`
+### Text 150: `LICENSE-MIT.md`
 
 Used by: `Cargo raw-window-handle@0.6.2`
 
@@ -10535,7 +10666,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 148: `LICENSE-ZLIB.md`
+### Text 151: `LICENSE-ZLIB.md`
 
 Used by: `Cargo raw-window-handle@0.6.2`
 
@@ -10553,7 +10684,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Text 149: `LICENSE`
+### Text 152: `LICENSE`
 
 Used by: `Cargo rcgen@0.14.12`
 
@@ -10774,7 +10905,241 @@ Apache License, version 2.0
    END OF TERMS AND CONDITIONS
 ````
 
-### Text 150: `LICENSE`
+### Text 153: `LICENSE-APACHE`
+
+Used by: `Cargo reqwest@0.13.5`
+
+````text
+                              Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright 2016 Sean McArthur
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+````
+
+### Text 154: `LICENSE-MIT`
+
+Used by: `Cargo reqwest@0.13.5`
+
+````text
+Copyright (c) 2016-2026 Sean McArthur
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
+### Text 155: `LICENSE`
 
 Used by: `Cargo rfd@0.18.0`
 
@@ -10802,7 +11167,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 151: `LICENSE`
+### Text 156: `LICENSE`
 
 Used by: `Cargo ring@0.17.14`
 
@@ -10818,7 +11183,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ````
 
-### Text 152: `LICENSE-BoringSSL`
+### Text 157: `LICENSE-BoringSSL`
 
 Used by: `Cargo ring@0.17.14`
 
@@ -11097,7 +11462,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 153: `LICENSE-other-bits`
+### Text 158: `LICENSE-other-bits`
 
 Used by: `Cargo ring@0.17.14`
 
@@ -11117,7 +11482,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 154: `LICENSE`
+### Text 159: `LICENSE`
 
 Used by: `Cargo rust-embed-impl@8.14.0`, `Cargo rust-embed-utils@8.14.0`, `Cargo rust-embed@8.14.0`
 
@@ -11145,61 +11510,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 155: `LICENSE-ISC`
-
-Used by: `Cargo rustls@0.23.49`
-
-````text
-ISC License (ISC)
-Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
-
-Permission to use, copy, modify, and/or distribute this software for
-any purpose with or without fee is hereby granted, provided that the
-above copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
-WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
-AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
-PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
-ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-````
-
-### Text 156: `LICENSE-MIT`
-
-Used by: `Cargo rustls@0.23.49`
-
-````text
-Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-````
-
-### Text 157: `LICENSE-APACHE`
+### Text 160: `LICENSE-APACHE`
 
 Used by: `Cargo rustls-pki-types@1.16.0`
 
@@ -11407,7 +11718,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 158: `LICENSE-MIT`
+### Text 161: `LICENSE-MIT`
 
 Used by: `Cargo rustls-pki-types@1.16.0`
 
@@ -11439,7 +11750,243 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 159: `LICENSE`
+### Text 162: `LICENSE-APACHE`
+
+Used by: `Cargo rustls-platform-verifier@0.7.1`, `Cargo serialize-to-javascript-impl@0.1.2`, `Cargo serialize-to-javascript@0.1.2`
+
+````text
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+````
+
+### Text 163: `LICENSE-MIT`
+
+Used by: `Cargo rustls-platform-verifier@0.7.1`
+
+````text
+MIT License
+
+Copyright (c) 2022 1Password
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+### Text 164: `LICENSE`
 
 Used by: `Cargo rustls-webpki@0.103.17`
 
@@ -11465,7 +12012,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ````
 
-### Text 160: `LICENSE-BOOST`
+### Text 165: `LICENSE-BOOST`
 
 Used by: `Cargo ryu@1.0.23`, `Cargo xxhash-rust@0.8.21`
 
@@ -11495,7 +12042,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 161: `LICENSE-MIT`
+### Text 166: `LICENSE-MIT`
 
 Used by: `Cargo same-file@1.0.6`, `Cargo winapi-util@0.1.11`
 
@@ -11523,7 +12070,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 162: `LICENSE`
+### Text 167: `LICENSE`
 
 Used by: `Cargo schemars@0.8.22`, `Cargo schemars_derive@0.8.22`
 
@@ -11551,7 +12098,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 163: `LICENSE-MIT`
+### Text 168: `LICENSE-MIT`
 
 Used by: `Cargo scopeguard@1.2.0`
 
@@ -11583,7 +12130,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 164: `cargo-selectors-MPL-2.0.txt`
+### Text 169: `cargo-selectors-MPL-2.0.txt`
 
 Used by: `Cargo selectors@0.41.0`
 
@@ -11930,7 +12477,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-### Text 165: `LICENSE-APACHE`
+### Text 170: `LICENSE-APACHE`
 
 Used by: `Cargo serde_spanned@1.1.3`, `Cargo toml@1.2.3+spec-1.1.0`, `Cargo toml_datetime@1.1.3+spec-1.1.0`, `Cargo toml_parser@1.1.7+spec-1.1.0`, `Cargo toml_writer@1.2.0+spec-1.1.0`
 
@@ -12138,7 +12685,7 @@ Used by: `Cargo serde_spanned@1.1.3`, `Cargo toml@1.2.3+spec-1.1.0`, `Cargo toml
    limitations under the License.
 ````
 
-### Text 166: `LICENSE-MIT`
+### Text 171: `LICENSE-MIT`
 
 Used by: `Cargo serde_spanned@1.1.3`, `Cargo toml@1.2.3+spec-1.1.0`, `Cargo toml_datetime@1.1.3+spec-1.1.0`, `Cargo toml_parser@1.1.7+spec-1.1.0`, `Cargo toml_writer@1.2.0+spec-1.1.0`
 
@@ -12164,7 +12711,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 167: `LICENSE-MIT`
+### Text 172: `LICENSE-MIT`
 
 Used by: `Cargo serde_urlencoded@0.7.1`
 
@@ -12196,215 +12743,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 168: `LICENSE-APACHE`
-
-Used by: `Cargo serialize-to-javascript-impl@0.1.2`, `Cargo serialize-to-javascript@0.1.2`
-
-````text
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-````
-
-### Text 169: `LICENSE-MIT`
+### Text 173: `LICENSE-MIT`
 
 Used by: `Cargo serialize-to-javascript-impl@0.1.2`, `Cargo serialize-to-javascript@0.1.2`
 
@@ -12432,7 +12771,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 170: `LICENSE-MIT`
+### Text 174: `LICENSE-MIT`
 
 Used by: `Cargo sha2@0.11.3`
 
@@ -12467,7 +12806,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 171: `LICENSE.md`
+### Text 175: `LICENSE.md`
 
 Used by: `Cargo simd-adler32@0.3.10`
 
@@ -12495,7 +12834,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 172: `COPYING`
+### Text 176: `COPYING`
 
 Used by: `Cargo siphasher@1.0.5`
 
@@ -12509,7 +12848,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ````
 
-### Text 173: `LICENSE-MIT`
+### Text 177: `LICENSE-MIT`
 
 Used by: `Cargo siphasher@1.0.5`
 
@@ -12533,7 +12872,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 174: `LICENSE`
+### Text 178: `LICENSE`
 
 Used by: `Cargo slab@0.4.12`
 
@@ -12565,7 +12904,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 175: `LICENSE-MIT`
+### Text 179: `LICENSE-MIT`
 
 Used by: `Cargo smallvec@1.16.6`
 
@@ -12597,7 +12936,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 176: `LICENSE`
+### Text 180: `LICENSE`
 
 Used by: `Cargo socket-pktinfo@0.4.3`
 
@@ -12625,7 +12964,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 177: `LICENSE`
+### Text 181: `LICENSE`
 
 Used by: `Cargo spin@0.9.9`
 
@@ -12653,7 +12992,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 178: `LICENSE-MIT`
+### Text 182: `LICENSE-MIT`
 
 Used by: `Cargo stable_deref_trait@1.2.1`
 
@@ -12685,7 +13024,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 179: `LICENSE-MIT`
+### Text 183: `LICENSE-MIT`
 
 Used by: `Cargo string_cache@0.11.0`
 
@@ -12717,7 +13056,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 180: `LICENSE`
+### Text 184: `LICENSE`
 
 Used by: `Cargo strsim@0.11.1`
 
@@ -12747,7 +13086,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 181: `LICENSE`
+### Text 185: `LICENSE`
 
 Used by: `Cargo subtle@2.6.1`
 
@@ -12783,7 +13122,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Text 182: `LICENSE`
+### Text 186: `LICENSE`
 
 Used by: `Cargo synstructure@0.13.2`, `Cargo synstructure@0.14.0`
 
@@ -12797,7 +13136,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 183: `LICENSE.spdx`
+### Text 187: `LICENSE.spdx`
 
 Used by: `Cargo tao@0.38.0`
 
@@ -12822,9 +13161,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 184: `LICENSE-MIT`
+### Text 188: `LICENSE-MIT`
 
-Used by: `Cargo tauri-codegen@2.8.1`, `Cargo tauri-macros@2.8.1`, `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-runtime-wry@2.14.0`, `Cargo tauri-runtime@2.13.1`, `Cargo tauri-utils@2.11.1`, `Cargo tauri-winrt-notification@0.8.1`, `Cargo tauri@2.13.1`, `npm @tauri-apps/api@2.13.0`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
+Used by: `Cargo tauri-codegen@2.8.1`, `Cargo tauri-macros@2.8.1`, `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-plugin-updater@2.14.1`, `Cargo tauri-runtime-wry@2.14.0`, `Cargo tauri-runtime@2.13.1`, `Cargo tauri-utils@2.11.1`, `Cargo tauri-winrt-notification@0.8.1`, `Cargo tauri@2.13.1`, `npm @tauri-apps/api@2.13.0`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
 
 ````text
 MIT License
@@ -12850,9 +13189,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 185: `LICENSE.spdx`
+### Text 189: `LICENSE.spdx`
 
-Used by: `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-plugin-single-instance@2.5.5`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
+Used by: `Cargo tauri-plugin-autostart@2.7.0`, `Cargo tauri-plugin-dialog@2.9.0`, `Cargo tauri-plugin-fs@2.8.0`, `Cargo tauri-plugin-log@2.10.2`, `Cargo tauri-plugin-notification@2.8.1`, `Cargo tauri-plugin-opener@2.7.3`, `Cargo tauri-plugin-single-instance@2.5.5`, `Cargo tauri-plugin-updater@2.14.1`, `npm @tauri-apps/plugin-dialog@2.9.0`, `npm @tauri-apps/plugin-notification@2.8.1`
 
 ````text
 SPDXVersion: SPDX-2.1
@@ -12877,7 +13216,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 186: `LICENSE_MIT`
+### Text 190: `LICENSE_MIT`
 
 Used by: `Cargo tauri-plugin-single-instance@2.5.5`
 
@@ -12905,7 +13244,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 187: `LICENSE`
+### Text 191: `LICENSE`
 
 Used by: `Cargo tauri-plugin-snap-layout@1.0.9`
 
@@ -12935,7 +13274,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 188: `LICENSE.spdx`
+### Text 192: `LICENSE.spdx`
 
 Used by: `Cargo tauri-winrt-notification@0.8.1`
 
@@ -12961,7 +13300,39 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/winrt-notification.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 189: `LICENSE-MIT`
+### Text 193: `LICENSE-MIT`
+
+Used by: `Cargo tempfile@3.27.0`
+
+````text
+Copyright (c) 2015 Steven Allen
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### Text 194: `LICENSE-MIT`
 
 Used by: `Cargo tendril@0.5.1`
 
@@ -12993,7 +13364,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 190: `LICENSE-MIT`
+### Text 195: `LICENSE-MIT`
 
 Used by: `Cargo time-core@0.1.9`, `Cargo time-macros@0.2.32`, `Cargo time@0.3.55`
 
@@ -13019,7 +13390,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 191: `LICENSE`
+### Text 196: `LICENSE`
 
 Used by: `Cargo tokio-util@0.7.20`, `Cargo tokio@1.54.2`
 
@@ -13047,7 +13418,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 192: `LICENSE`
+### Text 197: `LICENSE`
 
 Used by: `Cargo tokio-macros@2.7.2`
 
@@ -13076,7 +13447,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 193: `LICENSE-APACHE`
+### Text 198: `LICENSE-APACHE`
 
 Used by: `Cargo tokio-rustls@0.26.6`
 
@@ -13284,7 +13655,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 194: `LICENSE-MIT`
+### Text 199: `LICENSE-MIT`
 
 Used by: `Cargo tokio-rustls@0.26.6`
 
@@ -13316,7 +13687,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 195: `LICENSE`
+### Text 200: `LICENSE`
 
 Used by: `Cargo tower-layer@0.3.3`, `Cargo tower-service@0.3.3`, `Cargo tower@0.5.3`
 
@@ -13348,7 +13719,39 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 196: `LICENSE`
+### Text 201: `LICENSE`
+
+Used by: `Cargo tower-http@0.6.11`
+
+````text
+Copyright (c) 2019-2021 Tower Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### Text 202: `LICENSE`
 
 Used by: `Cargo tracing-attributes@0.1.32`, `Cargo tracing-core@0.1.37`, `Cargo tracing@0.1.45`
 
@@ -13380,7 +13783,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 197: `LICENSE.spdx`
+### Text 203: `LICENSE.spdx`
 
 Used by: `Cargo tray-icon@0.27.0`
 
@@ -13406,7 +13809,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 198: `LICENSE`
+### Text 204: `LICENSE`
 
 Used by: `Cargo try-lock@0.2.5`
 
@@ -13433,7 +13836,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 199: `LICENSE`
+### Text 205: `LICENSE`
 
 Used by: `Cargo typenum@1.20.1`
 
@@ -13441,7 +13844,7 @@ Used by: `Cargo typenum@1.20.1`
 MIT OR Apache-2.0
 ````
 
-### Text 200: `LICENSE-APACHE`
+### Text 206: `LICENSE-APACHE`
 
 Used by: `Cargo typenum@1.20.1`
 
@@ -13649,7 +14052,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Text 201: `LICENSE-MIT`
+### Text 207: `LICENSE-MIT`
 
 Used by: `Cargo typenum@1.20.1`
 
@@ -13677,7 +14080,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 202: `LICENSE-UNICODE`
+### Text 208: `LICENSE-UNICODE`
 
 Used by: `Cargo unicode-ident@1.0.27`, `Cargo unicode-normalization@0.1.26`
 
@@ -13723,7 +14126,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-### Text 203: `COPYRIGHT`
+### Text 209: `COPYRIGHT`
 
 Used by: `Cargo unicode-normalization@0.1.26`, `Cargo unicode-segmentation@1.14.0`
 
@@ -13737,7 +14140,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### Text 204: `LICENSE.txt`
+### Text 210: `LICENSE.txt`
 
 Used by: `Cargo untrusted@0.9.0`
 
@@ -13757,7 +14160,7 @@ Used by: `Cargo untrusted@0.9.0`
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 205: `LICENSE`
+### Text 211: `LICENSE`
 
 Used by: `Cargo urlpattern@0.6.0`
 
@@ -13785,7 +14188,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 206: `COPYRIGHT`
+### Text 212: `COPYRIGHT`
 
 Used by: `Cargo utf_types@1.0.0`
 
@@ -13812,7 +14215,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ````
 
-### Text 207: `LICENSE-MIT`
+### Text 213: `LICENSE-MIT`
 
 Used by: `Cargo utf8_iter@1.1.0`, `Cargo utf_types@1.0.0`
 
@@ -13844,7 +14247,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 208: `COPYRIGHT`
+### Text 214: `COPYRIGHT`
 
 Used by: `Cargo utf8_iter@1.1.0`
 
@@ -13893,7 +14296,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### Text 209: `LICENSE-MIT`
+### Text 215: `LICENSE-MIT`
 
 Used by: `Cargo uuid@1.29.3`
 
@@ -13926,7 +14329,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 210: `LICENSE`
+### Text 216: `LICENSE`
 
 Used by: `Cargo want@0.3.2`
 
@@ -13952,7 +14355,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Text 211: `LICENSE-APACHE`
+### Text 217: `LICENSE-APACHE`
 
 Used by: `Cargo web-time@1.1.0`
 
@@ -14160,7 +14563,7 @@ Used by: `Cargo web-time@1.1.0`
    limitations under the License.
 ````
 
-### Text 212: `LICENSE-MIT`
+### Text 218: `LICENSE-MIT`
 
 Used by: `Cargo web-time@1.1.0`
 
@@ -14188,7 +14591,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 213: `cargo-webview2-MIT.txt`
+### Text 219: `cargo-webview2-MIT.txt`
 
 Used by: `Cargo webview2-com-macros@0.8.1`, `Cargo webview2-com-sys@0.39.1`, `Cargo webview2-com@0.39.1`
 
@@ -14216,7 +14619,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 214: `LICENSE-MIT`
+### Text 220: `LICENSE-MIT`
 
 Used by: `Cargo window-vibrancy@0.8.1`
 
@@ -14244,7 +14647,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 215: `LICENSE.spdx`
+### Text 221: `LICENSE.spdx`
 
 Used by: `Cargo window-vibrancy@0.8.1`
 
@@ -14270,7 +14673,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 216: `license-apache-2.0`
+### Text 222: `license-apache-2.0`
 
 Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`
 
@@ -14478,7 +14881,7 @@ Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo 
    limitations under the License.
 ````
 
-### Text 217: `license-mit`
+### Text 223: `license-mit`
 
 Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `npm @types/react-dom@19.3.0`, `npm @types/react@19.3.4`
 
@@ -14506,7 +14909,7 @@ Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo 
     SOFTWARE
 ````
 
-### Text 218: `LICENSE-MIT`
+### Text 224: `LICENSE-MIT`
 
 Used by: `Cargo winnow@1.0.5`
 
@@ -14531,7 +14934,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 219: `LICENSE-MIT`
+### Text 225: `LICENSE-MIT`
 
 Used by: `Cargo wry@0.58.2`
 
@@ -14559,7 +14962,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 220: `LICENSE.spdx`
+### Text 226: `LICENSE.spdx`
 
 Used by: `Cargo wry@0.58.2`
 
@@ -14586,7 +14989,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Text 221: `LICENSE-MIT`
+### Text 227: `LICENSE-MIT`
 
 Used by: `Cargo yasna@0.6.0`
 
@@ -14600,7 +15003,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 222: `LICENSE-MIT`
+### Text 228: `LICENSE-MIT`
 
 Used by: `Cargo zeroize@1.9.2`
 
@@ -14632,7 +15035,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 223: `LICENSE`
+### Text 229: `LICENSE`
 
 Used by: `Cargo zlib-rs@0.6.9`
 
@@ -14658,7 +15061,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Text 224: `LICENSE.md`
+### Text 230: `LICENSE.md`
 
 Used by: `npm @date-fns/tz@1.5.0`
 
@@ -14674,7 +15077,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 225: `LICENSE`
+### Text 231: `LICENSE`
 
 Used by: `npm @floating-ui/core@1.8.0`, `npm @floating-ui/dom@1.8.0`, `npm @floating-ui/react-dom@2.1.9`, `npm @floating-ui/utils@0.2.12`
 
@@ -14701,7 +15104,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 226: `LICENSE`
+### Text 232: `LICENSE`
 
 Used by: `npm @fontsource-variable/inter@5.3.2`
 
@@ -14801,7 +15204,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-### Text 227: `npm-maskito-APACHE-2.0.txt`
+### Text 233: `npm-maskito-APACHE-2.0.txt`
 
 Used by: `npm @maskito/core@5.7.0`, `npm @maskito/kit@5.7.0`, `npm @maskito/react@5.7.0`
 
@@ -14998,7 +15401,7 @@ Used by: `npm @maskito/core@5.7.0`, `npm @maskito/kit@5.7.0`, `npm @maskito/reac
    limitations under the License.
 ````
 
-### Text 228: `LICENSE`
+### Text 234: `LICENSE`
 
 Used by: `npm @radix-ui/react-accessible-icon@1.2.3`, `npm @radix-ui/react-accordion@1.3.4`, `npm @radix-ui/react-alert-dialog@1.2.4`, `npm @radix-ui/react-arrow@1.1.20`, `npm @radix-ui/react-aspect-ratio@1.2.3`, `npm @radix-ui/react-avatar@1.3.4`, `npm @radix-ui/react-checkbox@1.4.4`, `npm @radix-ui/react-collapsible@1.2.4`, `npm @radix-ui/react-collection@1.2.3`, `npm @radix-ui/react-compose-refs@1.1.7`, `npm @radix-ui/react-context-menu@2.4.4`, `npm @radix-ui/react-context@1.3.2`, `npm @radix-ui/react-dialog@1.3.4`, `npm @radix-ui/react-direction@1.2.2`, `npm @radix-ui/react-dismissable-layer@1.2.4`, `npm @radix-ui/react-dropdown-menu@2.2.4`, `npm @radix-ui/react-focus-guards@1.2.2`, `npm @radix-ui/react-focus-scope@1.3.4`, `npm @radix-ui/react-form@0.3.3`, `npm @radix-ui/react-hover-card@1.2.4`, `npm @radix-ui/react-id@1.1.6`, `npm @radix-ui/react-label@2.1.20`, `npm @radix-ui/react-menu@2.2.4`, `npm @radix-ui/react-menubar@1.2.4`, `npm @radix-ui/react-navigation-menu@1.4.4`, `npm @radix-ui/react-one-time-password-field@0.2.4`, `npm @radix-ui/react-password-toggle-field@0.2.4`, `npm @radix-ui/react-popover@1.3.4`, `npm @radix-ui/react-popper@1.4.3`, `npm @radix-ui/react-portal@1.2.3`, `npm @radix-ui/react-presence@1.1.13`, `npm @radix-ui/react-primitive@2.2.3`, `npm @radix-ui/react-progress@1.2.4`, `npm @radix-ui/react-radio-group@1.5.4`, `npm @radix-ui/react-roving-focus@1.2.4`, `npm @radix-ui/react-scroll-area@1.4.3`, `npm @radix-ui/react-select@2.4.4`, `npm @radix-ui/react-separator@1.2.3`, `npm @radix-ui/react-slider@1.6.4`, `npm @radix-ui/react-slot@1.5.3`, `npm @radix-ui/react-switch@1.4.4`, `npm @radix-ui/react-tabs@1.2.4`, `npm @radix-ui/react-toast@1.3.4`, `npm @radix-ui/react-toggle-group@1.2.4`, `npm @radix-ui/react-toggle@1.2.4`, `npm @radix-ui/react-toolbar@1.2.4`, `npm @radix-ui/react-tooltip@1.4.4`, `npm @radix-ui/react-use-callback-ref@1.1.7`, `npm @radix-ui/react-use-controllable-state@1.3.3`, `npm @radix-ui/react-use-effect-event@0.0.7`, `npm @radix-ui/react-use-escape-keydown@1.1.8`, `npm @radix-ui/react-use-is-hydrated@0.1.5`, `npm @radix-ui/react-use-layout-effect@1.1.6`, `npm @radix-ui/react-use-previous@1.1.6`, `npm @radix-ui/react-use-size@1.1.7`, `npm @radix-ui/react-visually-hidden@1.2.16`, `npm @radix-ui/utils@0.0.5`, `npm radix-ui@1.8.4`
 
@@ -15026,7 +15429,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 229: `LICENSE`
+### Text 235: `LICENSE`
 
 Used by: `npm @tanstack/react-store@0.11.4`, `npm @tanstack/store@0.11.3`
 
@@ -15054,7 +15457,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 230: `LICENSE`
+### Text 236: `LICENSE`
 
 Used by: `npm @tanstack/react-table@9.3.1`, `npm @tanstack/table-core@9.3.1`
 
@@ -15082,7 +15485,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 231: `LICENSE`
+### Text 237: `LICENSE`
 
 Used by: `npm class-variance-authority@0.7.1`
 
@@ -15279,7 +15682,7 @@ Used by: `npm class-variance-authority@0.7.1`
    limitations under the License.
 ````
 
-### Text 232: `license`
+### Text 238: `license`
 
 Used by: `npm clsx@2.1.1`
 
@@ -15295,7 +15698,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Text 233: `LICENSE`
+### Text 239: `LICENSE`
 
 Used by: `npm cn@0.5.2`
 
@@ -15323,7 +15726,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 234: `LICENSE`
+### Text 240: `LICENSE`
 
 Used by: `npm csstype@3.2.4`
 
@@ -15349,7 +15752,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 235: `LICENSE.md`
+### Text 241: `LICENSE.md`
 
 Used by: `npm date-fns@4.4.0`
 
@@ -15377,7 +15780,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 236: `LICENSE`
+### Text 242: `LICENSE`
 
 Used by: `npm detect-node-es@1.1.0`
 
@@ -15405,7 +15808,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 237: `LICENSE`
+### Text 243: `LICENSE`
 
 Used by: `npm get-nonce@1.0.1`
 
@@ -15433,7 +15836,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 238: `LICENSE`
+### Text 244: `LICENSE`
 
 Used by: `npm input-otp@1.5.0`
 
@@ -15461,7 +15864,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 239: `LICENSE`
+### Text 245: `LICENSE`
 
 Used by: `npm lucide-react@1.91.0`
 
@@ -15511,7 +15914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 240: `LICENSE`
+### Text 246: `LICENSE`
 
 Used by: `npm react-dom@19.3.1`, `npm react@19.3.1`, `npm scheduler@0.28.0`, `npm use-sync-external-store@1.7.0`
 
@@ -15539,7 +15942,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 241: `LICENSE`
+### Text 247: `LICENSE`
 
 Used by: `npm react-day-picker@10.0.3`
 
@@ -15567,7 +15970,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 242: `LICENSE`
+### Text 248: `LICENSE`
 
 Used by: `npm react-remove-scroll@2.7.2`, `npm react-style-singleton@2.2.3`, `npm use-callback-ref@1.3.3`, `npm use-sidecar@1.1.3`
 
@@ -15595,7 +15998,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 243: `LICENSE`
+### Text 249: `LICENSE`
 
 Used by: `npm react-remove-scroll-bar@2.3.9`
 
@@ -15623,7 +16026,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 244: `LICENSE.md`
+### Text 250: `LICENSE.md`
 
 Used by: `npm sonner@2.0.8`
 
@@ -15651,7 +16054,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 245: `LICENSE.txt`
+### Text 251: `LICENSE.txt`
 
 Used by: `npm tslib@2.9.1`
 
@@ -15670,7 +16073,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Text 246: `LICENSE`
+### Text 252: `LICENSE`
 
 Used by: `npm tw-animate-css@1.4.0`
 
@@ -15698,7 +16101,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Text 247: `LICENSE`
+### Text 253: `LICENSE`
 
 Used by: `npm zod@4.6.7`
 

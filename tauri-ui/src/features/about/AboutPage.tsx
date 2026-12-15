@@ -13,6 +13,7 @@ import {
 } from '@/components/primitives'
 import { t } from '@/i18n'
 import type { AppInfo } from '@/services/desktop'
+import { SoftwareUpdates } from './SoftwareUpdates'
 
 export function AboutPage({
   appInfo,
@@ -103,6 +104,10 @@ export function AboutPage({
           </DialogBody>
         </DialogSurface>
       </Dialog>
+
+      {appInfo?.updateMode && (
+        <SoftwareUpdates locale={locale} portable={appInfo.updateMode === 'portable'} />
+      )}
 
       <section className="about-release-notes" aria-labelledby="about-release-notes-title">
         <h3 id="about-release-notes-title">{t(locale, 'about.release_notes')}</h3>
