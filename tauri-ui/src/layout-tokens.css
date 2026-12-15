@@ -166,17 +166,6 @@
   }
 }
 
-/* DayPicker's native month/year dropdowns are transparent over their labels. */
-.onesync-date-calendar .rdp-dropdown_root:focus-within {
-  @apply [outline:2px_solid_var(--ring)] [outline-offset:2px];
-}
-
-@media (forced-colors: active) {
-  .onesync-date-calendar .rdp-dropdown_root:focus-within {
-    @apply [outline-color:Highlight];
-  }
-}
-
 /* Short windows use a centered calendar to fit both dropdowns and the grid. */
 .onesync-calendar-dialog .onesync-date-calendar {
   @apply [--cell-size:--spacing(7)] p-2;

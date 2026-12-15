@@ -695,7 +695,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply shrink-0;
 }
 
-.remote-history-filter-fields,
 .remote-history-sort-fields,
 .remote-account-filter-fields {
   @apply grid grid-cols-2 min-w-0 gap-y-3 gap-x-4;
@@ -705,7 +704,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply [grid-template-columns:minmax(0,_1fr)];
 }
 
-.remote-history-filter-field--wide,
 .remote-account-filter-field--wide {
   @apply col-span-full;
 }
@@ -740,28 +738,17 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply min-w-0;
 }
 
-.remote-history-page[data-history-compact='true'] .remote-history-filter-fields,
 .remote-history-page[data-history-compact='true'] .remote-history-sort-fields {
   @apply [grid-template-columns:minmax(0,_1fr)];
 }
 
 .onesync-table-action-panel__surface--compact .remote-account-filter-fields,
-.onesync-table-action-panel__surface--compact .remote-history-filter-fields,
 .onesync-table-action-panel__surface--compact .remote-history-sort-fields {
   @apply [grid-template-columns:minmax(0,_1fr)];
 }
 
-.onesync-table-action-panel__surface--compact .remote-history-filter-field--wide,
 .onesync-table-action-panel__surface--compact .remote-account-filter-field--wide {
   @apply [grid-column:auto];
-}
-
-/* The trailing calendar addon's negative margin lets its padding extend
- * beyond the input group and become scrollable in these portalled dialogs. */
-.onesync-table-action-panel__dialog
-  .remote-history-filter-fields
-  [data-slot='input-group-addon'][data-align='inline-end']:has(> .onesync-calendar-trigger) {
-  @apply mr-0;
 }
 
 .remote-history-summary {
@@ -862,8 +849,13 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 }
 
 .remote-history-row--touch {
-  @apply cursor-pointer touch-pan-y;
+  @apply cursor-pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* touch-action does not apply to table rows. Keep vertical scrolling and zoom native. */
+.remote-history-row--touch > td {
+  touch-action: pan-y pinch-zoom;
 }
 
 .remote-history-row--touch[data-swipe-tracking='true'],
@@ -1550,12 +1542,10 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   }
 
   .remote-account-filter-fields,
-  .remote-history-filter-fields,
   .remote-history-sort-fields {
     @apply [grid-template-columns:minmax(0,_1fr)];
   }
 
-  .remote-history-filter-field--wide,
   .remote-account-filter-field--wide {
     @apply [grid-column:auto];
   }

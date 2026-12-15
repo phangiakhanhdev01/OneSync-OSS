@@ -1338,31 +1338,16 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
   }
 }
 
-.history-filter-fields,
 .history-sort-fields {
   @apply grid grid-cols-2 [gap:--spacing(3)_--spacing(4)] min-w-0;
 }
 
-.history-filter-field--wide {
-  @apply col-span-full;
-}
-
-.history-page[data-history-compact='true'] .history-filter-fields,
 .history-page[data-history-compact='true'] .history-sort-fields {
   @apply [grid-template-columns:minmax(0,_1fr)];
 }
 
-.history-page[data-history-compact='true'] .history-filter-field--wide {
-  @apply [grid-column:auto];
-}
-
-.onesync-table-action-panel__surface--compact .history-filter-fields,
 .onesync-table-action-panel__surface--compact .history-sort-fields {
   @apply [grid-template-columns:minmax(0,_1fr)];
-}
-
-.onesync-table-action-panel__surface--compact .history-filter-field--wide {
-  @apply [grid-column:auto];
 }
 
 /* Count the switch's 2px border on each side when expanding its padded hit area. */

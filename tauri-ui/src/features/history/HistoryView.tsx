@@ -4,6 +4,7 @@ import {
   type DataTableColumn,
 } from '@/components/data-table/data-table'
 import { MaskedDateInput } from '@/components/MaskedDateInput'
+import { HistoryFilterLayout } from '@/components/HistoryFilterLayout'
 import { MaskedNumberInput } from '@/components/MaskedNumberInput'
 import {
   calendarDate,
@@ -883,154 +884,197 @@ function HistoryView({
     setHasError(false)
   }
   const filterFields = (
-    <FieldGroup className="history-filter-fields grid">
-      <Field label={t(locale, 'history.file')}>
-        <SearchBox
-          aria-label={t(locale, 'history.file_filter_aria')}
-          clearLabel={t(locale, 'history.clear_search')}
-          onClear={() => updateFilterDraft({ fileQuery: '' })}
-          placeholder={t(locale, 'history.file_filter_placeholder')}
-          maxLength={1024}
-          value={filterDraft.fileQuery}
-          onChange={(_, data) => updateFilterDraft({ fileQuery: data.value })}
-        />
-      </Field>
-      <Field label={t(locale, 'history.activity')}>
-        <SearchBox
-          aria-label={t(locale, 'history.activity_filter_aria')}
-          clearLabel={t(locale, 'history.clear_search')}
-          onClear={() => updateFilterDraft({ activityQuery: '' })}
-          placeholder={t(locale, 'history.activity_filter_placeholder')}
-          maxLength={1024}
-          value={filterDraft.activityQuery}
-          onChange={(_, data) => updateFilterDraft({ activityQuery: data.value })}
-        />
-      </Field>
-      <Field label={t(locale, 'history.profile')}>
-        <Dropdown
-          aria-label={t(locale, 'history.profile_filter_aria')}
-          value={
-            profiles.find((profile) => profile.id === filterDraft.syncId)?.name ??
-            t(locale, 'history.filters_all_profiles')
-          }
-          selectedOptions={filterDraft.syncId ? [filterDraft.syncId] : ['all']}
-          onOptionSelect={(_, data) =>
-            updateFilterDraft({
-              syncId: data.optionValue && data.optionValue !== 'all' ? data.optionValue : null,
-              includeUnassigned: data.optionValue === 'all' ? false : filterDraft.includeUnassigned,
-            })
-          }
-        >
-          <Option value="all">{t(locale, 'history.filters_all_profiles')}</Option>
-          {profiles.map((profile) => (
-            <Option key={profile.id} value={profile.id}>
-              {profile.name}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-      <div className="history-profile-filter__unassigned">
-        <div className="history-profile-filter__unassigned-label">
-          <span>{t(locale, 'history.include_unassigned')}</span>
-          <HelpPopover
-            label={t(locale, 'dialog.help_for', { label: t(locale, 'history.include_unassigned') })}
-            description={t(locale, 'history.include_unassigned_help')}
-          />
-        </div>
-        <Switch
-          aria-label={t(locale, 'history.include_unassigned')}
-          checked={filterDraft.includeUnassigned}
-          disabled={!filterDraft.syncId}
-          onChange={(_, data) => updateFilterDraft({ includeUnassigned: data.checked })}
-        />
-      </div>
-      <Field label={t(locale, 'history.status')}>
-        <Dropdown
-          aria-label={t(locale, 'history.status_filter_aria')}
-          value={
-            filterDraft.level
-              ? t(locale, `history.filters_${filterDraft.level}`)
-              : t(locale, 'history.filters_all_statuses')
-          }
-          selectedOptions={[filterDraft.level ?? 'all']}
-          onOptionSelect={(_, data) =>
-            updateFilterDraft({
-              level: data.optionValue && data.optionValue !== 'all' ? data.optionValue : null,
-            })
-          }
-        >
-          <Option value="all">{t(locale, 'history.filters_all_statuses')}</Option>
-          <Option value="success">{t(locale, 'history.filters_success')}</Option>
-          <Option value="warning">{t(locale, 'history.filters_warning')}</Option>
-          <Option value="error">{t(locale, 'history.filters_error')}</Option>
-          <Option value="info">{t(locale, 'history.filters_info')}</Option>
-        </Dropdown>
-      </Field>
-      <Field
-        label={t(locale, 'history.from')}
-        validationMessage={invalidDraftFrom ? t(locale, 'history.filter_invalid_date') : undefined}
-      >
-        <MaskedDateInput
-          locale={entryLocale}
-          calendarLabel={t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.from')}
-          value={filterDraft.from ?? ''}
-          onValueChange={(value) => updateFilterDraft({ from: value || null })}
-        />
-      </Field>
-      <Field
-        label={t(locale, 'history.to')}
-        validationMessage={invalidDraftTo ? t(locale, 'history.filter_invalid_date') : undefined}
-      >
-        <MaskedDateInput
-          locale={entryLocale}
-          calendarLabel={t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.to')}
-          value={filterDraft.to ?? ''}
-          onValueChange={(value) => updateFilterDraft({ to: value || null })}
-        />
-      </Field>
-      {invalidDraftDateRange && !invalidDraftFrom && !invalidDraftTo && (
-        <FieldError className="history-filter-validation history-filter-field--wide">
-          {t(locale, 'history.filter_invalid_date_range')}
-        </FieldError>
-      )}
-      <Field
-        label={t(locale, 'history.filter_min_size')}
-        validationMessage={
-          !draftMinSizeFilter.valid ? t(locale, 'history.filter_invalid_size') : undefined
-        }
-        validationState={!draftMinSizeFilter.valid ? 'error' : undefined}
-      >
-        <MaskedNumberInput
-          min={0}
-          locale={entryLocale}
-          placeholder={t(locale, 'history.filter_size_placeholder')}
-          value={filterDraft.minSizeMb}
-          onValueChange={(value) => updateFilterDraft({ minSizeMb: value })}
-        />
-      </Field>
-      <Field
-        label={t(locale, 'history.filter_max_size')}
-        validationMessage={
-          !draftMaxSizeFilter.valid || invalidDraftSizeRange
-            ? t(
-                locale,
-                !draftMaxSizeFilter.valid
-                  ? 'history.filter_invalid_size'
-                  : 'history.filter_invalid_size_range',
-              )
-            : undefined
-        }
-        validationState={!draftMaxSizeFilter.valid || invalidDraftSizeRange ? 'error' : undefined}
-      >
-        <MaskedNumberInput
-          min={0}
-          locale={entryLocale}
-          placeholder={t(locale, 'history.filter_size_placeholder')}
-          value={filterDraft.maxSizeMb}
-          onValueChange={(value) => updateFilterDraft({ maxSizeMb: value })}
-        />
-      </Field>
-    </FieldGroup>
+    <HistoryFilterLayout
+      className="history-filter-fields"
+      dateLabel={t(locale, 'history.filter_date_range')}
+      dates={
+        <>
+          <Field
+            label={t(locale, 'history.from')}
+            validationMessage={
+              invalidDraftFrom ? t(locale, 'history.filter_invalid_date') : undefined
+            }
+          >
+            <MaskedDateInput
+              locale={entryLocale}
+              calendarLabel={t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.from')}
+              value={filterDraft.from ?? ''}
+              onValueChange={(value) => updateFilterDraft({ from: value || null })}
+            />
+          </Field>
+          <Field
+            label={t(locale, 'history.to')}
+            validationMessage={
+              invalidDraftTo ? t(locale, 'history.filter_invalid_date') : undefined
+            }
+          >
+            <MaskedDateInput
+              locale={entryLocale}
+              calendarLabel={t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.to')}
+              value={filterDraft.to ?? ''}
+              onValueChange={(value) => updateFilterDraft({ to: value || null })}
+            />
+          </Field>
+          {invalidDraftDateRange && !invalidDraftFrom && !invalidDraftTo && (
+            <FieldError className="history-filter-validation col-span-full">
+              {t(locale, 'history.filter_invalid_date_range')}
+            </FieldError>
+          )}
+        </>
+      }
+      scope={
+        <>
+          <Field label={t(locale, 'history.profile')}>
+            <Dropdown
+              aria-label={t(locale, 'history.profile_filter_aria')}
+              value={
+                profiles.find((profile) => profile.id === filterDraft.syncId)?.name ??
+                t(locale, 'history.filters_all_profiles')
+              }
+              selectedOptions={filterDraft.syncId ? [filterDraft.syncId] : ['all']}
+              onOptionSelect={(_, data) =>
+                updateFilterDraft({
+                  syncId: data.optionValue && data.optionValue !== 'all' ? data.optionValue : null,
+                  includeUnassigned:
+                    data.optionValue === 'all' ? false : filterDraft.includeUnassigned,
+                })
+              }
+            >
+              <Option value="all">{t(locale, 'history.filters_all_profiles')}</Option>
+              {profiles.map((profile) => (
+                <Option key={profile.id} value={profile.id}>
+                  {profile.name}
+                </Option>
+              ))}
+            </Dropdown>
+          </Field>
+          <Field label={t(locale, 'history.status')}>
+            <Dropdown
+              aria-label={t(locale, 'history.status_filter_aria')}
+              value={
+                filterDraft.level
+                  ? t(locale, `history.filters_${filterDraft.level}`)
+                  : t(locale, 'history.filters_all_statuses')
+              }
+              selectedOptions={[filterDraft.level ?? 'all']}
+              onOptionSelect={(_, data) =>
+                updateFilterDraft({
+                  level: data.optionValue && data.optionValue !== 'all' ? data.optionValue : null,
+                })
+              }
+            >
+              <Option value="all">{t(locale, 'history.filters_all_statuses')}</Option>
+              <Option value="success">{t(locale, 'history.filters_success')}</Option>
+              <Option value="warning">{t(locale, 'history.filters_warning')}</Option>
+              <Option value="error">{t(locale, 'history.filters_error')}</Option>
+              <Option value="info">{t(locale, 'history.filters_info')}</Option>
+            </Dropdown>
+          </Field>
+          {filterDraft.syncId && (
+            <div className="history-profile-filter__unassigned col-span-full">
+              <div className="history-profile-filter__unassigned-label">
+                <span>{t(locale, 'history.include_unassigned')}</span>
+                <HelpPopover
+                  label={t(locale, 'dialog.help_for', {
+                    label: t(locale, 'history.include_unassigned'),
+                  })}
+                  description={t(locale, 'history.include_unassigned_help')}
+                />
+              </div>
+              <Switch
+                aria-label={t(locale, 'history.include_unassigned')}
+                checked={filterDraft.includeUnassigned}
+                onChange={(_, data) => updateFilterDraft({ includeUnassigned: data.checked })}
+              />
+            </div>
+          )}
+        </>
+      }
+      advancedLabel={t(locale, 'history.advanced_filters')}
+      advancedCount={
+        [
+          filterDraft.fileQuery,
+          filterDraft.activityQuery,
+          filterDraft.minSizeMb,
+          filterDraft.maxSizeMb,
+        ].filter(Boolean).length
+      }
+      advancedError={
+        invalidDraftSizeRange
+          ? t(
+              locale,
+              !draftMinSizeFilter.valid || !draftMaxSizeFilter.valid
+                ? 'history.filter_invalid_size'
+                : 'history.filter_invalid_size_range',
+            )
+          : undefined
+      }
+      advanced={
+        <>
+          <Field label={t(locale, 'history.file')}>
+            <SearchBox
+              aria-label={t(locale, 'history.file_filter_aria')}
+              clearLabel={t(locale, 'history.clear_search')}
+              onClear={() => updateFilterDraft({ fileQuery: '' })}
+              placeholder={t(locale, 'history.file_filter_placeholder')}
+              maxLength={1024}
+              value={filterDraft.fileQuery}
+              onChange={(_, data) => updateFilterDraft({ fileQuery: data.value })}
+            />
+          </Field>
+          <Field label={t(locale, 'history.activity')}>
+            <SearchBox
+              aria-label={t(locale, 'history.activity_filter_aria')}
+              clearLabel={t(locale, 'history.clear_search')}
+              onClear={() => updateFilterDraft({ activityQuery: '' })}
+              placeholder={t(locale, 'history.activity_filter_placeholder')}
+              maxLength={1024}
+              value={filterDraft.activityQuery}
+              onChange={(_, data) => updateFilterDraft({ activityQuery: data.value })}
+            />
+          </Field>
+          <Field
+            label={t(locale, 'history.filter_min_size')}
+            validationMessage={
+              !draftMinSizeFilter.valid ? t(locale, 'history.filter_invalid_size') : undefined
+            }
+            validationState={!draftMinSizeFilter.valid ? 'error' : undefined}
+          >
+            <MaskedNumberInput
+              min={0}
+              locale={entryLocale}
+              placeholder={t(locale, 'history.filter_size_placeholder')}
+              value={filterDraft.minSizeMb}
+              onValueChange={(value) => updateFilterDraft({ minSizeMb: value })}
+            />
+          </Field>
+          <Field
+            label={t(locale, 'history.filter_max_size')}
+            validationMessage={
+              !draftMaxSizeFilter.valid || invalidDraftSizeRange
+                ? t(
+                    locale,
+                    !draftMaxSizeFilter.valid
+                      ? 'history.filter_invalid_size'
+                      : 'history.filter_invalid_size_range',
+                  )
+                : undefined
+            }
+            validationState={
+              !draftMaxSizeFilter.valid || invalidDraftSizeRange ? 'error' : undefined
+            }
+          >
+            <MaskedNumberInput
+              min={0}
+              locale={entryLocale}
+              placeholder={t(locale, 'history.filter_size_placeholder')}
+              value={filterDraft.maxSizeMb}
+              onValueChange={(value) => updateFilterDraft({ maxSizeMb: value })}
+            />
+          </Field>
+        </>
+      }
+    />
   )
 
   return (

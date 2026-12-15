@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict')
 const {
+  selectLeapDayFromHistoryCalendar,
+  expandAdvancedHistoryFilters,
+} = require('./calendar-pointer-regression.cjs')
+const {
   assertWheelRoundTrips,
   assertMaskedDateThroughKeys,
 } = require('./browser-input-regression.cjs')
@@ -1843,6 +1847,7 @@ async function run() {
         await page.getByRole('button', { name: 'Filter', exact: true }).click()
       await form.waitFor()
       const filter = page.getByRole('dialog', { name: 'Filter' })
+      await expandAdvancedHistoryFilters(filter)
       const search = filter.getByRole('searchbox', { name: 'Filter file path' })
       await search.fill('long filename')
       assert.equal(await search.evaluate((node) => document.activeElement === node), true)
@@ -2066,6 +2071,7 @@ async function run() {
       await resize(short)
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyFilter = page.getByRole('dialog', { name: 'Filter' })
+      await expandAdvancedHistoryFilters(historyFilter)
       await historyFilter
         .getByRole('searchbox', { name: 'Filter file path' })
         .fill('layout-fixture')
@@ -2260,7 +2266,7 @@ async function run() {
       desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
         scrollport: '.page-content',
         shell: '.app-frame',
-        requireChrome: process.argv.includes('--native-wheel-chrome-audit'),
+        cycles: process.argv.includes('--native-wheel-chrome-audit') ? 10 : 3,
       })
       await setSimulatedWebViewViewport(page, desktopSize)
       await navigate('History')
@@ -2279,6 +2285,11 @@ async function run() {
         digits: expectedDate.replace(/[^0-9]/g, ''),
         printed: expectedDate,
       })
+      await page.keyboard.press('Control+a')
+      await page.keyboard.press('Backspace')
+      const selectedDate = await selectLeapDayFromHistoryCalendar(page, historyDate)
+      assert.match(selectedDate, /2024/)
+      assert.match(selectedDate, /29/)
       const printedDate = await historyDate.inputValue()
       assert.notEqual(printedDate, '2024-02-29')
       assert.match(printedDate, /2024/)
@@ -4081,6 +4092,7 @@ async function run() {
       await page.locator('.history-page').waitFor()
       await setSimulatedWebViewViewport(page, { width: 1440, height: 900 })
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
+      await expandAdvancedHistoryFilters(page.getByRole('dialog', { name: 'Filter' }))
       const activityFilter = page.getByRole('searchbox', { name: 'Filter activity' })
       await activityFilter.fill('Native migration')
       await page.getByRole('button', { name: 'Apply filters' }).click()
@@ -4194,6 +4206,7 @@ async function run() {
       await page.getByRole('button', { name: 'Filter', exact: true }).click()
       const historyFilterDialog = page.getByRole('dialog', { name: 'Filter' })
       await historyFilterDialog.waitFor()
+      await expandAdvancedHistoryFilters(historyFilterDialog)
       await page.getByRole('searchbox', { name: 'Filter activity' }).waitFor()
       const historyFilterDialogLayout = await historyFilterDialog.evaluate((surface) => {
         const bounds = surface.getBoundingClientRect()

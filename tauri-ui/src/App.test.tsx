@@ -2741,6 +2741,9 @@ describe('OneSync application shell', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    expect(screen.queryByRole('switch', { name: 'Include activity without a profile' })).toBeNull()
+    fireEvent.click(screen.getByRole('combobox', { name: 'History profile filter' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Archive' }))
     fireEvent.click(
       screen.getByRole('button', { name: 'Help for Include activity without a profile' }),
     )
@@ -2752,10 +2755,7 @@ describe('OneSync application shell', () => {
     const includeUnassignedSwitch = screen.getByRole('switch', {
       name: 'Include activity without a profile',
     }) as HTMLInputElement
-    expect(includeUnassignedSwitch.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('combobox', { name: 'History profile filter' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Archive' }))
-    await waitFor(() => expect(includeUnassignedSwitch.disabled).toBe(false))
+    expect(includeUnassignedSwitch.disabled).toBe(false)
     fireEvent.click(includeUnassignedSwitch)
     fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
     await waitFor(() =>
@@ -4294,6 +4294,7 @@ describe('OneSync application shell', () => {
     callCount = desktopApi.queryHistory.mock.calls.length
 
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced filters' }))
     fireEvent.input(screen.getByLabelText('Minimum size (MB)'), { target: { value: '5' } })
     fireEvent.input(screen.getByLabelText('Maximum size (MB)'), { target: { value: '2' } })
     expect(screen.getByText('Minimum size must not exceed maximum size.')).toBeTruthy()

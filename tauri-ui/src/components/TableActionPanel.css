@@ -68,3 +68,23 @@
     @apply [width:min(620px,_calc(100vw_-_24px))];
   }
 }
+
+/* Keep the calendar button's trailing addon inside the filter's scrollport. */
+.onesync-history-filter-fields
+  [data-slot='input-group-addon'][data-align='inline-end']:has(> .onesync-calendar-trigger) {
+  @apply mr-0;
+}
+
+.onesync-history-filter-fields {
+  container: history-filters / inline-size;
+}
+
+.onesync-history-filter-grid {
+  @apply grid min-w-0 grid-cols-[minmax(0,_1fr)] gap-3;
+}
+
+@container history-filters (min-width: 19.75rem) {
+  .onesync-history-filter-grid {
+    @apply grid-cols-2;
+  }
+}

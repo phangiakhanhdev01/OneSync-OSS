@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict')
 const {
+  selectLeapDayFromHistoryCalendar,
+  expandAdvancedHistoryFilters,
+} = require('./calendar-pointer-regression.cjs')
+const {
   assertWheelRoundTrips,
   assertMaskedDateThroughKeys,
   verifyHostedPaste,
@@ -532,6 +536,10 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
     isMobile: true,
   })
   try {
+    if (requireSwipe) {
+      const fixture = await context.request.get(new URL('/__fixture/many-history', base).href)
+      assert.ok(fixture.ok(), 'Seed scrollable History fixture')
+    }
     const page = await context.newPage()
     await page.goto(base, { waitUntil: 'networkidle' })
     await page.locator('.remote-nav-item[data-route="history"]').tap()
@@ -547,31 +555,64 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
           })
         }
       })
-      const rowBox = await row.boundingBox()
-      assert.ok(rowBox)
-      await dragWithTouch(
-        cdp,
-        {
-          x: Math.round(rowBox.x + rowBox.width * 0.65),
-          y: Math.round(rowBox.y + rowBox.height / 2),
-        },
-        { dx: -88, dy: 1 },
-      )
-      try {
-        await page
-          .locator('.remote-history-mobile-details__swipe-actions')
-          .getByRole('button', { name: 'View event details' })
-          .tap({ timeout: 5000 })
-      } catch (cause) {
-        const cancelled = await row.getAttribute('data-input-audit-cancel')
-        throw new Error(
-          'Touch swipe did not reveal History actions: ' +
-            (cancelled?.trim() || 'no cancellation reported'),
-          {
-            cause,
-          },
+      const dragRow = async (delta, fraction = 0.65) => {
+        const box = await row.boundingBox()
+        assert.ok(box)
+        await dragWithTouch(
+          cdp,
+          { x: Math.round(box.x + box.width * fraction), y: Math.round(box.y + 12) },
+          delta,
         )
       }
+      const actions = row.locator('.remote-history-mobile-details__swipe-actions')
+      const detailsAction = actions.getByRole('button', { name: 'View event details' })
+      const openWithSwipe = async () => {
+        await dragRow({ dx: -88, dy: 1 })
+        try {
+          await detailsAction.waitFor({ timeout: 5000 })
+          assert.equal(await row.getAttribute('data-swipe-open'), 'true')
+        } catch (cause) {
+          const cancelled = await row.getAttribute('data-input-audit-cancel')
+          throw new Error(
+            'Touch swipe did not reveal History actions: ' +
+              (cancelled?.trim() || 'no cancellation reported'),
+            { cause },
+          )
+        }
+      }
+      await openWithSwipe()
+      await dragRow({ dx: 88, dy: 1 }, 0.35)
+      await actions.waitFor({ state: 'hidden' })
+
+      // The same touch surface must still allow the table's native vertical scroll.
+      const scrollers =
+        '.remote-history-page .remote-page__body, .remote-history-page .remote-table-scroll'
+      const scrollRegions = page.locator(scrollers)
+      const geometry = await scrollRegions.evaluateAll((regions) =>
+        regions.map((el) => ({ top: el.scrollTop, range: el.scrollHeight - el.clientHeight })),
+      )
+      assert.ok(
+        geometry.some(({ range }) => range >= 126),
+        'History fixture must support vertical panning',
+      )
+      await dragRow({ dx: 0, dy: -126 })
+      await page.waitForFunction(
+        ({ scrollers, before }) =>
+          [...document.querySelectorAll(scrollers)].some(
+            (el, index) => el.scrollTop > before[index] + 12,
+          ),
+        { scrollers, before: geometry.map(({ top }) => top) },
+        { timeout: 5000 },
+      )
+      assert.equal(await row.getAttribute('data-swipe-open'), null)
+
+      await page.setViewportSize({ width: 320, height: 700 })
+      await row.scrollIntoViewIfNeeded()
+      await openWithSwipe()
+      // Chromium emulation can suppress a tap issued immediately after a drag.
+      // Verify the action with a separate touch, after the gesture has ended.
+      await page.waitForTimeout(400)
+      await detailsAction.tap()
     } else {
       const rowBox = await row.boundingBox()
       assert.ok(rowBox)
@@ -602,6 +643,7 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
     assert.ok(after > before + 20, `Touch drag should widen the column (${before} -> ${after})`)
     return { detailsOpened: true, input: requireSwipe ? 'swipe' : 'tap', before, after }
   } finally {
+    if (requireSwipe) await context.request.get(new URL('/__fixture/populated', base).href)
     await context.close()
   }
 }
@@ -1020,6 +1062,7 @@ async function verifyFocusOwnership(browser, base) {
       )
       if (width === 320) {
         const dialog = probe.getByRole('dialog', { name: 'Filter', exact: true })
+        await expandAdvancedHistoryFilters(dialog)
         const maxSize = dialog.getByRole('textbox', { name: 'Maximum size (bytes)', exact: true })
         await check('filter-last-field-' + suffix, maxSize, 'inset')
         const gap = await maxSize.evaluate((node) => {
@@ -1417,7 +1460,7 @@ async function verifyResizeOverlays(browser, base) {
         keepScrollportHeight: true,
       })
       await page.setViewportSize({ width: 1440, height: 1000 })
-      const touchGestures = await verifyHistoryTouchGestures(browser, base)
+      const touchGestures = await verifyHistoryTouchGestures(browser, base, { requireSwipe: true })
       const headerSurfaces = [
         await require('./page-header-contract.cjs').verifyPageHeader(
           page.locator('.remote-header'),
@@ -1473,6 +1516,36 @@ async function verifyResizeOverlays(browser, base) {
         printed: '29/02/2024',
       })
       const paste = await verifyHostedPaste(page, startDate, '2024-02-29', '29/02/2024')
+      await startDate.press('Control+a')
+      await page.keyboard.press('Backspace')
+      assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
+      await page.setViewportSize({ width: 320, height: 470 })
+      const shortDate = await selectLeapDayFromHistoryCalendar(
+        page,
+        startDate,
+        async (menu, year) => {
+          const response = await page.waitForResponse(
+            (candidate) => new URL(candidate.url()).pathname === '/api/v1/history',
+            { timeout: 12_000 },
+          )
+          assert.equal(response.status(), 200)
+          await response.finished()
+          await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+          )
+          assert.equal(
+            await year.getAttribute('aria-expanded'),
+            'true',
+            'History refresh must leave the year menu open',
+          )
+          assert.ok(
+            await menu.isVisible(),
+            'History refresh must preserve the visible year options',
+          )
+        },
+      )
+      assert.equal(shortDate, '29/02/2024')
+      await page.setViewportSize({ width: 320, height: 800 })
       assert.equal(await startDate.inputValue(), '29/02/2024')
       if (process.argv.includes('--axe')) {
         axeScans.push(await scanAccessibility(page, 'history-filters-vi-320'))
@@ -3771,6 +3844,7 @@ async function verifyResizeOverlays(browser, base) {
           await page.getByRole('button', { name: 'Filter', exact: true }).click()
           const filterDialog = page.getByRole('dialog', { name: 'Filter' })
           await filterDialog.waitFor()
+          await expandAdvancedHistoryFilters(filterDialog)
           await filterDialog.getByRole('searchbox', { name: 'Filter activity' }).waitFor()
           const filterDialogBounds = await filterDialog.evaluate((surface) => {
             const bounds = surface.getBoundingClientRect()

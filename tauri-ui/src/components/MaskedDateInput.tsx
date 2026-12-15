@@ -160,24 +160,30 @@ export function MaskedDateInput({
         <DialogContent
           showCloseButton={false}
           aria-describedby={undefined}
-          className="onesync-calendar-dialog max-h-[calc(100dvh-16px)] w-auto max-w-[calc(100vw-16px)] overflow-y-auto overflow-x-hidden p-0"
+          data-onesync-calendar-surface=""
+          className="onesync-calendar-dialog w-auto max-w-[calc(100vw-16px)] overflow-visible p-0"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
           <DialogTitle className="sr-only">{calendarLabel}</DialogTitle>
-          {calendar}
+          <div className="max-h-[calc(100dvh-16px)] overflow-x-hidden overflow-y-auto">
+            {calendar}
+          </div>
         </DialogContent>
       </Dialog>
     ) : (
-      <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+      <Popover modal open={calendarOpen} onOpenChange={setCalendarOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent
           aria-label={calendarLabel}
           align="end"
           collisionPadding={8}
-          className="onesync-calendar-popover max-h-(--radix-popover-content-available-height) w-auto max-w-[calc(100vw-16px)] overflow-y-auto overflow-x-hidden p-0"
+          data-onesync-calendar-surface=""
+          className="onesync-calendar-popover w-auto max-w-[calc(100vw-16px)] overflow-visible p-0"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
-          {calendar}
+          <div className="max-h-(--radix-popover-content-available-height) overflow-x-hidden overflow-y-auto">
+            {calendar}
+          </div>
         </PopoverContent>
       </Popover>
     )

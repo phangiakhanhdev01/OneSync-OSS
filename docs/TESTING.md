@@ -52,24 +52,19 @@ them as mouse, keyboard, clipboard or touch interaction coverage.
 
 | Surface | Actual browser input in the suite | Scope |
 | --- | --- | --- |
-| LAN PR smoke | Wheel to the bottom and back three times, verify chrome visibility and stable scrollport; tap a History row and drag a column using Chromium touch input. | Edge/Chromium with a mocked LAN API, not a physical phone. |
+| LAN PR smoke | Wheel to the bottom and back three times, verify chrome visibility and stable scrollport; swipe a compact History row left/right, check vertical pan and tap an exposed action, then drag a wide-table column using Chromium touch input. | Edge/Chromium with a mocked LAN API, not a physical phone. |
 | LAN PR smoke and Desktop `--shadcn-smoke` | Reach History date filters with Tab/Shift+Tab, type a leap date one character at a time, and remove/retype a character. | Does not cover every locale or every keyboard path through the app. |
 | LAN PR smoke on a disposable GitHub-hosted runner | Write a fixture value to that runner's clipboard and paste with Ctrl+V into the masked date field. | Explicitly skipped on local and self-hosted runners to preserve the user's clipboard. |
 
-Two diagnostic checks intentionally require the visible behavior and are kept
-outside required CI while the app behavior is investigated:
+Targeted commands for the interaction regressions:
 
 - `node tauri-ui/scripts/test-remote-ui.cjs --touch-swipe-audit` (run
-  `npm run build:remote --prefix tauri-ui` first) attempts a horizontal swipe
-  on a compact History row through Chromium. A `pointercancel` can stop the
-  row from revealing its quick actions even when the synthetic pointer test passes.
+  `npm run build:remote --prefix tauri-ui` first) runs the LAN touch checks alone.
+  The same assertions also run in LAN PR smoke.
 - `npm run test:tauri:native-ui -- --shadcn-smoke --prebuilt-remote --native-wheel-chrome-audit`
-  asserts that the Desktop bars hide at the bottom and reappear at the top on
-  every wheel cycle. The regular smoke verifies the actual scroll boundaries and
-  records chrome state; the strict check catches cycles where the bars do not hide.
-
-A failed diagnostic is a failure, not passing interaction coverage. Keep its
-output separate from the required smoke result.
+  runs ten consecutive bottom/top cycles on a compact Desktop viewport, with real
+  wheel events and visible-state assertions at both boundaries. Standard Desktop
+  `--shadcn-smoke` runs three strict cycles.
 
 ## Desktop E2E geometry
 

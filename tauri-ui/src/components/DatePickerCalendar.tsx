@@ -61,6 +61,11 @@ export default function DatePickerCalendar({
       captionLayout="dropdown"
       navLayout="after"
       locale={calendarLocale(locale)}
+      labels={
+        calendarLocale(locale).code === 'vi'
+          ? { labelMonthDropdown: () => 'Chọn tháng', labelYearDropdown: () => 'Chọn năm' }
+          : undefined
+      }
       selected={selected}
       defaultMonth={initial}
       startMonth={startMonth}

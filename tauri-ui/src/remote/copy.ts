@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 export function getRemoteCopy(isVietnamese: boolean) {
   const copy: Record<string, string> = isVietnamese
     ? {
@@ -717,6 +719,8 @@ export function getRemoteCopy(isVietnamese: boolean) {
   copy.paginationAria = isVietnamese ? 'Điều hướng trang' : 'Page navigation'
   copy.filtersApplied = isVietnamese ? 'Đang áp dụng bộ lọc' : 'Filters applied'
   copy.rowsSuffix = isVietnamese ? 'hàng' : 'rows'
+
+  copy.dateRangeFilter = t(isVietnamese ? 'vi' : 'en', 'history.filter_date_range')
 
   return copy
 }
