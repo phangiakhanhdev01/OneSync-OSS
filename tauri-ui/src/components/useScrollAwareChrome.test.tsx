@@ -189,6 +189,33 @@ describe('useScrollAwareChrome', () => {
     expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
   })
 
+  it('honors wheel scrolling while the desktop chrome is still resizing the scrollport', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+    fireScroll(scroller, 0)
+    fireScroll(scroller, 16)
+    fireScroll(scroller, 0)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+
+    act(() => scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: 280, bubbles: true })))
+    resizeScroller(440)
+    fireScroll(scroller, 760)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    // The bottom clamp of the wider scrollport is not wheel input.
+    resizeScroller(500)
+    fireScroll(scroller, 700)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    act(() => scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -80, bubbles: true })))
+    resizeScroller(520)
+    fireScroll(scroller, 620)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+  })
+
   it('does not hide navigation when new content moves the scroll anchor down', () => {
     enableCompactViewport()
     const { container } = render(<ScrollChromeProbe />)

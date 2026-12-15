@@ -536,6 +536,10 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
     isMobile: true,
   })
   try {
+    if (requireSwipe) {
+      const fixture = await context.request.get(new URL('/__fixture/many-history', base).href)
+      assert.ok(fixture.ok(), 'Seed scrollable History fixture')
+    }
     const page = await context.newPage()
     await page.goto(base, { waitUntil: 'networkidle' })
     await page.locator('.remote-nav-item[data-route="history"]').tap()
@@ -551,31 +555,64 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
           })
         }
       })
-      const rowBox = await row.boundingBox()
-      assert.ok(rowBox)
-      await dragWithTouch(
-        cdp,
-        {
-          x: Math.round(rowBox.x + rowBox.width * 0.65),
-          y: Math.round(rowBox.y + rowBox.height / 2),
-        },
-        { dx: -88, dy: 1 },
-      )
-      try {
-        await page
-          .locator('.remote-history-mobile-details__swipe-actions')
-          .getByRole('button', { name: 'View event details' })
-          .tap({ timeout: 5000 })
-      } catch (cause) {
-        const cancelled = await row.getAttribute('data-input-audit-cancel')
-        throw new Error(
-          'Touch swipe did not reveal History actions: ' +
-            (cancelled?.trim() || 'no cancellation reported'),
-          {
-            cause,
-          },
+      const dragRow = async (delta, fraction = 0.65) => {
+        const box = await row.boundingBox()
+        assert.ok(box)
+        await dragWithTouch(
+          cdp,
+          { x: Math.round(box.x + box.width * fraction), y: Math.round(box.y + 12) },
+          delta,
         )
       }
+      const actions = row.locator('.remote-history-mobile-details__swipe-actions')
+      const detailsAction = actions.getByRole('button', { name: 'View event details' })
+      const openWithSwipe = async () => {
+        await dragRow({ dx: -88, dy: 1 })
+        try {
+          await detailsAction.waitFor({ timeout: 5000 })
+          assert.equal(await row.getAttribute('data-swipe-open'), 'true')
+        } catch (cause) {
+          const cancelled = await row.getAttribute('data-input-audit-cancel')
+          throw new Error(
+            'Touch swipe did not reveal History actions: ' +
+              (cancelled?.trim() || 'no cancellation reported'),
+            { cause },
+          )
+        }
+      }
+      await openWithSwipe()
+      await dragRow({ dx: 88, dy: 1 }, 0.35)
+      await actions.waitFor({ state: 'hidden' })
+
+      // The same touch surface must still allow the table's native vertical scroll.
+      const scrollers =
+        '.remote-history-page .remote-page__body, .remote-history-page .remote-table-scroll'
+      const scrollRegions = page.locator(scrollers)
+      const geometry = await scrollRegions.evaluateAll((regions) =>
+        regions.map((el) => ({ top: el.scrollTop, range: el.scrollHeight - el.clientHeight })),
+      )
+      assert.ok(
+        geometry.some(({ range }) => range >= 126),
+        'History fixture must support vertical panning',
+      )
+      await dragRow({ dx: 0, dy: -126 })
+      await page.waitForFunction(
+        ({ scrollers, before }) =>
+          [...document.querySelectorAll(scrollers)].some(
+            (el, index) => el.scrollTop > before[index] + 12,
+          ),
+        { scrollers, before: geometry.map(({ top }) => top) },
+        { timeout: 5000 },
+      )
+      assert.equal(await row.getAttribute('data-swipe-open'), null)
+
+      await page.setViewportSize({ width: 320, height: 700 })
+      await row.scrollIntoViewIfNeeded()
+      await openWithSwipe()
+      // Chromium emulation can suppress a tap issued immediately after a drag.
+      // Verify the action with a separate touch, after the gesture has ended.
+      await page.waitForTimeout(400)
+      await detailsAction.tap()
     } else {
       const rowBox = await row.boundingBox()
       assert.ok(rowBox)
@@ -606,6 +643,7 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
     assert.ok(after > before + 20, `Touch drag should widen the column (${before} -> ${after})`)
     return { detailsOpened: true, input: requireSwipe ? 'swipe' : 'tap', before, after }
   } finally {
+    if (requireSwipe) await context.request.get(new URL('/__fixture/populated', base).href)
     await context.close()
   }
 }
@@ -1422,7 +1460,7 @@ async function verifyResizeOverlays(browser, base) {
         keepScrollportHeight: true,
       })
       await page.setViewportSize({ width: 1440, height: 1000 })
-      const touchGestures = await verifyHistoryTouchGestures(browser, base)
+      const touchGestures = await verifyHistoryTouchGestures(browser, base, { requireSwipe: true })
       const headerSurfaces = [
         await require('./page-header-contract.cjs').verifyPageHeader(
           page.locator('.remote-header'),

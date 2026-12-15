@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 const SCROLL_BREAKPOINT = '(max-width: 1024px)'
 const SCROLL_THRESHOLD = 10
+const WHEEL_SCROLL_WINDOW_MS = 120
 const SCROLL_REGION_SELECTOR = [
   '.page-content',
   '.remote-content',
@@ -56,6 +57,7 @@ export function useScrollAwareChrome(
     let activeScroller: HTMLElement | null = null
     let accumulatedDirection = 0
     let accumulatedDistance = 0
+    let wheelInput: { scroller: HTMLElement; direction: number; at: number } | null = null
     const scrollGeometry = new WeakMap<HTMLElement, ReturnType<typeof readScrollGeometry>>()
 
     const resetDirection = () => {
@@ -72,6 +74,15 @@ export function useScrollAwareChrome(
       })
     }
 
+    const handleWheel = (event: WheelEvent) => {
+      if (!isEnabled || isInputFocused || event.ctrlKey || event.shiftKey) return
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || !(event.target instanceof Element))
+        return
+      const scroller = event.target.closest<HTMLElement>(SCROLL_REGION_SELECTOR)
+      if (!scroller?.closest(scopeSelector) || !isVerticalScroller(scroller)) return
+      wheelInput = { scroller, direction: Math.sign(event.deltaY), at: performance.now() }
+    }
+
     const handleScroll = (event: Event) => {
       if (!isEnabled || !(event.target instanceof HTMLElement)) return
       const scroller = event.target
@@ -84,6 +95,13 @@ export function useScrollAwareChrome(
       const current = readScrollGeometry(scroller)
       const previous = scrollGeometry.get(scroller)
       scrollGeometry.set(scroller, current)
+      const delta = current.top - (previous?.top ?? 0)
+      const wheel = wheelInput?.scroller === scroller ? wheelInput : null
+      if (wheel) wheelInput = null
+      const followsWheel =
+        wheel !== null &&
+        Math.sign(delta) === wheel.direction &&
+        performance.now() - wheel.at <= WHEEL_SCROLL_WINDOW_MS
       // At the start of an overlay page the scrolling content still includes a
       // spacer for the visible bar. Keep it covered until that spacer scrolls away.
       const overlayInset = overlay ? Number.parseFloat(style.scrollPaddingBlockStart) || 0 : 0
@@ -106,9 +124,11 @@ export function useScrollAwareChrome(
 
       // Collapsing or revealing compact chrome changes the scrollport. Scroll anchoring
       // can then move scrollTop even in the middle of the page. Do not let that motion
-      // reverse the chrome again; restart direction tracking from this new geometry.
+      // reverse the chrome again. Allow a matching wheel event to carry direction
+      // through a Desktop transition; consume it so later anchoring stays ignored.
       if (
         previous &&
+        !followsWheel &&
         (current.viewportHeight !== previous.viewportHeight ||
           current.viewportWidth !== previous.viewportWidth ||
           current.contentHeight !== previous.contentHeight)
@@ -116,7 +136,6 @@ export function useScrollAwareChrome(
         resetDirection()
         return
       }
-      const delta = current.top - (previous?.top ?? 0)
       if (Math.abs(delta) < 2) return
       if (activeScroller !== scroller) {
         activeScroller = scroller
@@ -174,6 +193,7 @@ export function useScrollAwareChrome(
     }
 
     const handleBreakpointChange = (event: MediaQueryListEvent) => {
+      wheelInput = null
       isEnabled = event.matches
       resetDirection()
       setHidden(false)
@@ -206,6 +226,7 @@ export function useScrollAwareChrome(
     document.addEventListener('focusin', handleFocusIn, true)
     document.addEventListener('focusout', handleFocusOut, true)
     if (overlay) document.addEventListener('keydown', revealForKeyboard, true)
+    else document.addEventListener('wheel', handleWheel, { capture: true, passive: true })
     media?.addEventListener?.('change', handleBreakpointChange)
 
     return () => {
@@ -214,6 +235,7 @@ export function useScrollAwareChrome(
       document.removeEventListener('focusin', handleFocusIn, true)
       document.removeEventListener('focusout', handleFocusOut, true)
       if (overlay) document.removeEventListener('keydown', revealForKeyboard, true)
+      else document.removeEventListener('wheel', handleWheel, true)
       media?.removeEventListener?.('change', handleBreakpointChange)
     }
   }, [enabled, overlay, resetKey, scopeSelector])

@@ -849,8 +849,13 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 }
 
 .remote-history-row--touch {
-  @apply cursor-pointer touch-pan-y;
+  @apply cursor-pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* touch-action does not apply to table rows. Keep vertical scrolling and zoom native. */
+.remote-history-row--touch > td {
+  touch-action: pan-y pinch-zoom;
 }
 
 .remote-history-row--touch[data-swipe-tracking='true'],

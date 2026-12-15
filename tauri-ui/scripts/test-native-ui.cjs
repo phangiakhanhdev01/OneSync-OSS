@@ -2266,7 +2266,7 @@ async function run() {
       desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
         scrollport: '.page-content',
         shell: '.app-frame',
-        requireChrome: process.argv.includes('--native-wheel-chrome-audit'),
+        cycles: process.argv.includes('--native-wheel-chrome-audit') ? 10 : 3,
       })
       await setSimulatedWebViewViewport(page, desktopSize)
       await navigate('History')
