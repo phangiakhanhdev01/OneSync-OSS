@@ -2,9 +2,22 @@
 
 import * as React from 'react'
 import { cn } from 'cn'
-import { DayPicker, getDefaultClassNames, type DayButton } from 'react-day-picker'
+import {
+  DayPicker,
+  getDefaultClassNames,
+  type DayButton,
+  type DropdownProps,
+} from 'react-day-picker'
 
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import type { Locale } from 'date-fns'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 
@@ -67,7 +80,6 @@ function Calendar({
           'cn-calendar-dropdown-root relative rounded-(--cell-radius)',
           defaultClassNames.dropdown_root,
         ),
-        dropdown: cn('absolute inset-0 bg-popover opacity-0', defaultClassNames.dropdown),
         caption_label: cn(
           'font-medium select-none',
           captionLayout === 'label'
@@ -116,6 +128,7 @@ function Calendar({
         ...classNames,
       }}
       components={{
+        Dropdown: CalendarDropdown,
         PreviousMonthButton: (props) => <Button variant={buttonVariant} {...props} />,
         NextMonthButton: (props) => <Button variant={buttonVariant} {...props} />,
         Root: ({ className, rootRef, ...props }) => {
@@ -144,6 +157,53 @@ function Calendar({
       }}
       {...props}
     />
+  )
+}
+
+function CalendarDropdown({
+  options,
+  value,
+  onChange,
+  disabled,
+  'aria-label': label,
+}: DropdownProps) {
+  const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null)
+  const registerTrigger = React.useCallback((trigger: HTMLButtonElement | null) => {
+    setPortalContainer(trigger?.closest<HTMLElement>('[data-onesync-calendar-surface]') ?? null)
+  }, [])
+
+  return (
+    <Select
+      value={value === undefined ? '' : String(value)}
+      disabled={disabled}
+      onValueChange={(next) => {
+        // DayPicker's navigation callbacks read target.value, including when it clamps bounds.
+        onChange?.({ target: { value: next } } as React.ChangeEvent<HTMLSelectElement>)
+      }}
+    >
+      <SelectTrigger
+        ref={registerTrigger}
+        size="sm"
+        className="min-w-0 gap-1 px-2"
+        aria-label={label}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent
+        portalContainer={portalContainer}
+        position="popper"
+        collisionPadding={8}
+        className="max-h-[min(16rem,var(--radix-select-content-available-height))] [&_[data-radix-select-viewport]]:h-auto"
+      >
+        <SelectGroup>
+          {options?.map((option) => (
+            <SelectItem key={option.value} value={String(option.value)} disabled={option.disabled}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
   )
 }
 

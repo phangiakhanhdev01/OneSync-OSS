@@ -47,18 +47,13 @@ describe('localized input masking', () => {
     trigger.focus()
     fireEvent.click(trigger)
     const popup = await screen.findByRole('dialog', { name: 'Open calendar' })
-    const select = await within(popup).findAllByRole<HTMLSelectElement>(
-      'combobox',
-      {},
-      { timeout: 5_000 },
-    )
-    expect(select).toHaveLength(2)
-    const year = select.find((item) => [...item.options].some((option) => option.value === '2024'))
-    const month = select.find((item) => item !== year)
-    expect(year).toBeTruthy()
-    expect(month).toBeTruthy()
-    fireEvent.change(year!, { target: { value: '2024' } })
-    fireEvent.change(month!, { target: { value: '1' } })
+    const year = await within(popup).findByRole('combobox', { name: 'Chọn năm' }, { timeout: 5000 })
+    const month = within(popup).getByRole('combobox', { name: 'Chọn tháng' })
+    fireEvent.keyDown(year, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('option', { name: /^2024$/ }))
+    fireEvent.keyDown(month, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('option', { name: /tháng 2$/i }))
+    expect(change).not.toHaveBeenCalled()
     fireEvent.click(within(popup).getByRole('button', { name: /29 tháng 02 năm 2024/ }))
     expect(change).toHaveBeenLastCalledWith('2024-02-29', 'valid')
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Date' }).value).toBe('29/02/2024')

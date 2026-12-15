@@ -1368,6 +1368,9 @@ async function verifyResizeOverlays(browser, base) {
       await page.locator('.onesync-table-action-panel__trigger').first().click()
       const startDate = page.getByLabel('Từ ngày', { exact: true })
       assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
+      await page.setViewportSize({ width: 320, height: 470 })
+      assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
+      await page.setViewportSize({ width: 320, height: 800 })
       await startDate.fill('2024-02-29')
       assert.equal(await startDate.inputValue(), '29/02/2024')
       if (process.argv.includes('--axe')) {
