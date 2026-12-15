@@ -41,7 +41,7 @@ jobs:
         run: |
           audit_bin="$RUNNER_TEMP/onesync-cargo-audit/bin"
           test -x "$audit_bin/cargo-audit"
-          installed_version="$(PATH="$audit_bin:$PATH" cargo audit --version)"
+          installed_version="$("$audit_bin/cargo-audit" --version)"
           test "${installed_version##* }" = "$CARGO_AUDIT_VERSION"
           printf '%s\n' "$audit_bin" >> "$GITHUB_PATH"
       - name: Save pinned cargo-audit from main
