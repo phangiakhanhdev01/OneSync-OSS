@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { readSettingsGeometry, assertSettingsGeometry } = require('../settings-geometry.cjs')
+const { overviewPopoverPlacementError } = require('../overview-popover-geometry.cjs')
 const path = require('node:path')
 
 const { readViewport, readWindowsWorkAreas, setCenteredNativeViewport } = require('../viewport.cjs')
@@ -726,123 +727,68 @@ describe('OneSync desktop flows', () => {
           { cause: error },
         )
       }
-      try {
-        await browser.waitUntil(
-          async () =>
-            await browser.execute(
+      let popoverLayout
+      await browser
+        .waitUntil(
+          async () => {
+            popoverLayout = await browser.execute(
               (trigger, id) => {
                 const popover = document.getElementById(id)
-                if (!popover || !trigger) return false
-                const popoverRect = popover.getBoundingClientRect()
+                if (
+                  !popover ||
+                  !trigger ||
+                  popover.getAnimations().some((a) => a.playState === 'running')
+                ) {
+                  return null
+                }
+                const rect = popover.getBoundingClientRect()
                 const triggerRect = trigger.getBoundingClientRect()
                 const path = popover.querySelector('.recent-activity-full-path')
-                const requiredHeight =
-                  popoverRect.height +
-                  Math.max(
-                    0,
-                    (path?.scrollHeight ?? popover.scrollHeight) -
-                      (path?.clientHeight ?? popover.clientHeight),
-                  )
-                const viewportTop = window.visualViewport?.offsetTop ?? 0
-                const viewportBottom =
-                  viewportTop + (window.visualViewport?.height ?? window.innerHeight)
-                const spaceAbove = triggerRect.top - viewportTop - 8
-                const spaceBelow = viewportBottom - triggerRect.bottom - 8
-                const inBounds =
-                  popoverRect.top >= viewportTop - 1 && popoverRect.bottom <= viewportBottom + 1
-                if (!inBounds) return false
-                if (spaceBelow >= requiredHeight) return popoverRect.top >= triggerRect.bottom - 8
-                if (spaceAbove >= requiredHeight || spaceAbove > spaceBelow)
-                  return popoverRect.bottom <= triggerRect.top + 8
-                return true
+                const arrow = popover.querySelector('[data-onesync-arrow]')
+                const visualTop = window.visualViewport?.offsetTop ?? 0
+                return {
+                  left: rect.left,
+                  right: rect.right,
+                  width: rect.width,
+                  height: rect.height,
+                  top: rect.top,
+                  bottom: rect.bottom,
+                  side: popover.getAttribute('data-side'),
+                  viewportWidth: window.innerWidth,
+                  visualTop,
+                  visualBottom: visualTop + (window.visualViewport?.height ?? window.innerHeight),
+                  triggerTop: triggerRect.top,
+                  triggerBottom: triggerRect.bottom,
+                  requiredHeight:
+                    rect.height +
+                    Math.max(
+                      0,
+                      popover.scrollHeight - popover.clientHeight,
+                      (path?.scrollHeight ?? 0) - (path?.clientHeight ?? 0),
+                    ),
+                  arrowHeight: Number(arrow?.getAttribute('height') ?? 0),
+                  rowHeight: trigger.closest('li')?.getBoundingClientRect().height ?? 0,
+                  path: path?.textContent ?? '',
+                  expanded: trigger.getAttribute('aria-expanded'),
+                  hasArrow: Boolean(arrow),
+                }
               },
               pathToggle,
               popoverId,
-            ),
-          {
-            timeout: 1500,
-            interval: 25,
-            timeoutMsg:
-              'Full-path Popover did not settle on the side with enough viewport space at ' +
-              width +
-              'px.',
+            )
+            return Boolean(popoverLayout && !overviewPopoverPlacementError(popoverLayout))
           },
+          { timeout: 1500, interval: 25 },
         )
-      } catch (error) {
-        const diagnostics = await browser.execute(
-          (trigger, id) => {
-            const popover = document.getElementById(id)
-            const popoverRect = popover?.getBoundingClientRect()
-            const triggerRect = trigger?.getBoundingClientRect()
-            const path = popover?.querySelector('.recent-activity-full-path')
-            const viewportTop = window.visualViewport?.offsetTop ?? 0
-            const viewportBottom =
-              viewportTop + (window.visualViewport?.height ?? window.innerHeight)
-            const requiredHeight =
-              popover && popoverRect
-                ? popoverRect.height +
-                  Math.max(
-                    0,
-                    (path?.scrollHeight ?? popover.scrollHeight) -
-                      (path?.clientHeight ?? popover.clientHeight),
-                  )
-                : null
-            return {
-              viewport: {
-                width: window.innerWidth,
-                height: window.innerHeight,
-                visualTop: viewportTop,
-                visualBottom: viewportBottom,
-              },
-              placement: trigger?.getAttribute('data-path-placement') ?? 'missing',
-              trigger: triggerRect ? { top: triggerRect.top, bottom: triggerRect.bottom } : null,
-              popover: popoverRect
-                ? {
-                    top: popoverRect.top,
-                    bottom: popoverRect.bottom,
-                    height: popoverRect.height,
-                    requiredHeight,
-                    position: getComputedStyle(popover).position,
-                    maxHeight: getComputedStyle(popover).maxHeight,
-                    overflow: getComputedStyle(popover).overflow,
-                  }
-                : null,
-            }
-          },
-          pathToggle,
-          popoverId,
-        )
-        throw new Error(
-          `Full-path Popover did not settle at ${width}px: ${JSON.stringify(diagnostics)}; ${error.message}`,
-          { cause: error },
-        )
-      }
-      const popoverLayout = await browser.execute(
-        (trigger, id) => {
-          const popover = document.getElementById(id)
-          const triggerRect = trigger?.getBoundingClientRect()
-          const row = trigger?.closest('li')
-          const popoverRect = popover?.getBoundingClientRect()
-          return {
-            left: popoverRect?.left ?? Infinity,
-            right: popoverRect?.right ?? -Infinity,
-            width: popoverRect?.width ?? Infinity,
-            height: popoverRect?.height ?? Infinity,
-            top: popoverRect?.top ?? Infinity,
-            bottom: popoverRect?.bottom ?? -Infinity,
-            viewportWidth: window.innerWidth,
-            viewportHeight: window.innerHeight,
-            triggerTop: triggerRect?.top ?? Infinity,
-            triggerBottom: triggerRect?.bottom ?? -Infinity,
-            rowHeight: row?.getBoundingClientRect().height ?? 0,
-            path: popover?.querySelector('.recent-activity-full-path')?.textContent ?? '',
-            expanded: trigger?.getAttribute('aria-expanded') ?? 'missing',
-            hasArrow: Boolean(popover?.querySelector('[data-onesync-arrow]')),
-          }
-        },
-        pathToggle,
-        popoverId,
-      )
+        .catch((error) => {
+          const reason = popoverLayout
+            ? overviewPopoverPlacementError(popoverLayout)
+            : error.message
+          throw new Error(
+            `Full-path Popover did not settle at ${width}px: ${reason}; ${JSON.stringify(popoverLayout)}`,
+            { cause: error },
+          )
+        })
       assert.ok(
         popoverLayout.left >= -1 && popoverLayout.right <= popoverLayout.viewportWidth + 1,
         'Full-path Popover is clipped horizontally at ' +
@@ -854,25 +800,6 @@ describe('OneSync desktop flows', () => {
         popoverLayout.width <= Math.min(520, popoverLayout.viewportWidth - 32) + 2,
         'Full-path Popover is too wide at ' + width + 'px: ' + JSON.stringify(popoverLayout),
       )
-      assert.ok(
-        popoverLayout.top >= -1 && popoverLayout.bottom <= popoverLayout.viewportHeight + 1,
-        'Full-path Popover is clipped vertically at ' +
-          width +
-          'px: ' +
-          JSON.stringify(popoverLayout),
-      )
-      if (
-        (width >= 1280 && height >= 1200) ||
-        popoverLayout.viewportHeight - popoverLayout.triggerBottom >= popoverLayout.height + 8
-      ) {
-        assert.ok(
-          popoverLayout.top >= popoverLayout.triggerBottom - 8,
-          'Full-path Popover should stay below its trigger when there is room at ' +
-            width +
-            'px: ' +
-            JSON.stringify(popoverLayout),
-        )
-      }
       assert.equal(
         popoverLayout.path,
         expectedPath,
