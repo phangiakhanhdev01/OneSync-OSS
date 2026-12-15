@@ -2592,6 +2592,7 @@ async function run() {
       0,
       'First-run Overview should offer an add-profile action without rendering the status banner.',
     )
+    await firstRunOverviewCard.hover()
     const navigationStyle = await page
       .locator('.primary-nav .onesync-nav-item[aria-current="page"]')
       .evaluate((item) => {
@@ -2611,15 +2612,14 @@ async function run() {
           surface:
             normalize(sidebar.backgroundColor) === normalize(sidebar.getPropertyValue('--sidebar')),
           selection:
-            normalize(style.backgroundColor) ===
-            normalize(style.getPropertyValue('--sidebar-accent')),
+            normalize(style.backgroundColor) === normalize(style.getPropertyValue('--primary')),
           toggle: getComputedStyle(document.querySelector('.sidebar-collapse-toggle')).borderRadius,
         }
       })
     const { wide, surface, selection, ...navigationAppearance } = navigationStyle
     if (wide) {
       assert.equal(surface, true, 'Wide Sidebar uses the Rhea surface token')
-      assert.equal(selection, true, 'Wide Sidebar uses the Rhea selection token')
+      assert.equal(selection, true, 'Wide Sidebar uses the primary selection token')
     }
     assert.deepEqual(
       navigationAppearance,

@@ -1520,7 +1520,6 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
             }}
           >
             <SidebarHeader className="nav-caption">
-              <span className="nav-caption__label">{t(locale, 'nav.workspace')}</span>
               <Tooltip
                 withArrow
                 content={t(

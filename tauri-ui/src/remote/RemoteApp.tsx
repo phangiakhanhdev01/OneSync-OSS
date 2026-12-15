@@ -1430,7 +1430,6 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
                   onClick={() => setNavCollapsed((current) => !current)}
                 />
               </SidebarHeader>
-              {!navIsCollapsed && <p className="remote-workspace-label">{copy.workspace}</p>}
               <div
                 className="remote-primary-nav-viewport"
                 data-scroll-before={navCanScrollStart}

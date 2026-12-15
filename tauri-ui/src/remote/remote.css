@@ -226,11 +226,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply min-w-8 min-h-8 flex-none;
 }
 
-.remote-workspace-label {
-  @apply mt-3 mb-0 mx-2 text-muted-foreground text-caption;
-  @apply font-semibold [letter-spacing:0.04em] uppercase;
-}
-
 .remote-primary-nav {
   @apply flex min-w-0 flex-auto;
   @apply flex-col gap-1 overflow-auto overscroll-contain p-1;
@@ -280,11 +275,11 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
   .remote-primary-nav .remote-nav-item[aria-current='page'],
   .remote-primary-nav .remote-nav-item[aria-current='page']:hover {
-    @apply bg-sidebar-accent font-medium text-sidebar-accent-foreground;
+    @apply bg-primary font-medium text-primary-foreground;
   }
 
   .remote-primary-nav .remote-nav-item[aria-current='page']::after {
-    @apply bg-sidebar-primary;
+    @apply bg-primary-foreground;
   }
 
   .remote-primary-nav .remote-nav-item .onesync-nav-icon svg {
@@ -296,8 +291,9 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   }
 
   @media (hover: hover) {
-    .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
-      @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']),
+    .remote-primary-nav .remote-nav-item[aria-current='page']:hover {
+      @apply bg-primary-hover text-primary-foreground;
     }
   }
 }
@@ -1328,7 +1324,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
     @apply hidden;
   }
 
-  .remote-workspace-label,
   .remote-sidebar__footer {
     @apply hidden;
   }

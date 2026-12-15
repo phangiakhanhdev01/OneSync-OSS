@@ -185,7 +185,8 @@ describe('OneSync application shell', () => {
   it('renders the primary navigation and overview by default', () => {
     render(<App />)
 
-    expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeTruthy()
+    const navigation = screen.getByRole('navigation', { name: 'Primary navigation' })
+    expect(within(navigation).queryByText(/^workspace$/i)).toBeNull()
     expect(screen.getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe(
       'page',
     )

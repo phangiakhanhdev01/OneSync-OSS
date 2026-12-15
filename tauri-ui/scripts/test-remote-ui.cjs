@@ -997,6 +997,9 @@ async function verifyFocusOwnership(browser, base) {
           const style = getComputedStyle(item)
           const surface = getComputedStyle(sidebar)
           const hoverStyle = getComputedStyle(hovered)
+          const primary = style.getPropertyValue('--primary').trim()
+          const foreground = style.getPropertyValue('--foreground').trim()
+          const expectedHover = `color-mix(in oklch, ${primary}, ${foreground} 10%)`
           // The Vite bundle may minify OKLCH lightness to a percentage.
           const color = document.createElement('canvas').getContext('2d')
           const normalize = (value) => {
@@ -1006,20 +1009,22 @@ async function verifyFocusOwnership(browser, base) {
           return {
             radius: style.borderRadius,
             hoverRadius: hoverStyle.borderRadius,
-            hover:
-              normalize(hoverStyle.backgroundColor) ===
-              normalize(hoverStyle.getPropertyValue('--sidebar-accent')),
+            hover: normalize(hoverStyle.backgroundColor) === normalize(expectedHover),
             labelSize: style.fontSize,
             iconWidth: item.querySelector('svg').getBoundingClientRect().width,
             surface:
               normalize(surface.backgroundColor) ===
               normalize(surface.getPropertyValue('--sidebar')),
             selection:
-              normalize(style.backgroundColor) ===
-              normalize(style.getPropertyValue('--sidebar-accent')),
+              normalize(style.backgroundColor) === normalize(style.getPropertyValue('--primary')),
             marker:
               normalize(getComputedStyle(item, '::after').backgroundColor) ===
-              normalize(style.getPropertyValue('--sidebar-primary')),
+              normalize(style.getPropertyValue('--primary-foreground')),
+            selectionText:
+              normalize(style.color) === normalize(style.getPropertyValue('--primary-foreground')),
+            hoverText:
+              normalize(hoverStyle.color) ===
+              normalize(hoverStyle.getPropertyValue('--primary-foreground')),
           }
         })
         assert.deepEqual(appearance, {
@@ -1031,6 +1036,8 @@ async function verifyFocusOwnership(browser, base) {
           surface: true,
           selection: true,
           marker: true,
+          selectionText: true,
+          hoverText: true,
         })
       }
       const themeSelect = probe.getByRole('combobox', { name: 'Theme' })

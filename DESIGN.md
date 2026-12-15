@@ -51,9 +51,11 @@ Use the official Radix Rhea [Sidebar slots](tauri-ui/src/components/ui/sidebar.t
 for Desktop and LAN navigation. The same menu becomes a horizontal row at the
 existing narrow breakpoint, without a modal drawer. Preserve the persisted
 collapse state, active marker, native title bar, page order, and accessible names.
-Above 1024px, use the Rhea sidebar surface, border, hover and selection tokens,
-14px labels and 16px icons. Keep the lightly rounded rectangular hover and
-selection fills (`rounded-md`) and the OneSync active marker in `sidebar-primary`.
+Keep the navigation landmark named without a visible Workspace heading.
+Above 1024px, use the Rhea sidebar surface and border, 14px labels, and 16px icons.
+Keep the lightly rounded rectangular fills (`rounded-md`). Match the primary
+Button: use `primary` for the current page, `primary-hover` for pointer hover,
+and `primary-foreground` for text, icons and the OneSync active marker.
 Retain button hit areas, sidebar widths, and compact styling. Use the shared
 32px desktop and 40px narrow form control heights with 44px touch targets where
 needed. Preserve keyboard focus, visible loading,
