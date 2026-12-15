@@ -625,7 +625,12 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [authUsername, setAuthUsername] = useState('')
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false)
   const [page, setPage] = useState<RemotePage>('overview')
-  const isScrollChromeHidden = useScrollAwareChrome('.remote-shell', page)
+  // The paginated views keep their filters and results viewport in fixed positions.
+  const isPaginatedPage = page === 'history' || page === 'profiles' || page === 'accounts'
+  const isScrollChromeHidden = useScrollAwareChrome('.remote-shell', page, {
+    enabled: !isPaginatedPage,
+    overlay: true,
+  })
   const [isLoading, setIsLoading] = useState(false)
   const [pageError, setPageError] = useState('')
   const [pageReadTimedOut, setPageReadTimedOut] = useState(false)
@@ -1239,7 +1244,6 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
         : page === 'profiles'
           ? visibleProfiles.count
           : 1
-  const isPaginatedPage = page === 'history' || page === 'profiles' || page === 'accounts'
   return (
     <>
       <style nonce={cspNonce}>{historyColumnStyles}</style>
@@ -1288,7 +1292,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           <SidebarProvider
             open={!navIsCollapsed}
             keyboardShortcut={false}
-            className={`remote-shell${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}`}
+            className={`remote-shell${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}${isPaginatedPage ? '' : ' remote-shell--overlay-chrome'}`}
             data-theme={isDark ? 'dark' : 'light'}
             data-scroll-hidden={isScrollChromeHidden}
           >
@@ -1298,6 +1302,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
             <Sidebar
               collapsible="none"
               className="remote-sidebar w-full"
+              inert={isScrollChromeHidden && isHorizontalNavigation}
               role="complementary"
               aria-label={copy.workspace}
               data-state={navIsCollapsed ? 'collapsed' : 'expanded'}
@@ -1370,7 +1375,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
               </SidebarFooter>
             </Sidebar>
             <main className="remote-main">
-              <header className="remote-header">
+              <header className="remote-header" inert={isScrollChromeHidden}>
                 <div className="remote-header__title">
                   <h1 tabIndex={-1}>{currentPageTitle}</h1>
                 </div>
