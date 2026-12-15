@@ -26,6 +26,43 @@ const expectedProductVersion = JSON.parse(
 const evidenceDirectory = path.join(repositoryDirectory, 'dist', 'test-results', 'tauri-native-ui')
 const evidenceId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`
 const evidencePath = path.join(evidenceDirectory, `${evidenceId}.json`)
+async function assertProfileTabsGeometry(editor) {
+  const geometry = await editor.getByRole('tablist').evaluate((list) => {
+    const rect = list.getBoundingClientRect()
+    const style = getComputedStyle(list)
+    return {
+      viewport: innerWidth,
+      variant: list.dataset.variant,
+      height: rect.height,
+      padding: style.padding,
+      borderBottom: style.borderBottomWidth,
+      tabs: Array.from(list.querySelectorAll('[role="tab"]'), (tab) => {
+        const box = tab.getBoundingClientRect()
+        return {
+          name: tab.textContent.trim(),
+          height: box.height,
+          insetTop: box.top - rect.top,
+          insetBottom: rect.bottom - box.bottom,
+        }
+      }),
+    }
+  })
+  const matchesRhea =
+    geometry.variant === 'default' &&
+    geometry.height === 32 &&
+    geometry.padding === '3px' &&
+    geometry.borderBottom === '0px' &&
+    geometry.tabs.length === 2 &&
+    geometry.tabs.every(
+      (tab) =>
+        Math.abs(tab.height - 25) <= 1 &&
+        Math.min(tab.insetTop, tab.insetBottom) >= 2.5 &&
+        Math.abs(tab.insetTop - tab.insetBottom) <= 1,
+    )
+  assert.ok(matchesRhea, 'Profile tabs must fit the Rhea track: ' + JSON.stringify(geometry))
+  return geometry
+}
+
 const formControlHeightChecks = {}
 let desktopLayoutEvidence = null
 async function assertFormControlHeight(scope, expectedHeight, surfaceName) {
@@ -2287,6 +2324,7 @@ async function run() {
         await advancedTab.getAttribute('aria-controls'),
         await selectedAdvanced.getAttribute('id'),
       )
+      desktopReview.profileTabsWide = await assertProfileTabsGeometry(editor)
       await capture('shadcn-profile-editor-advanced-wide')
       await basicTab.click()
       await setSimulatedWebViewViewport(page, narrowSize)
@@ -2312,6 +2350,7 @@ async function run() {
         desktopReview.narrowEditorOverflow <= 1,
         `Profile editor overflows horizontally: ${desktopReview.narrowEditorOverflow}px`,
       )
+      desktopReview.profileTabsNarrow = await assertProfileTabsGeometry(editor)
       await capture('shadcn-profile-editor-narrow')
       await setSimulatedWebViewViewport(page, desktopSize)
       await editor
