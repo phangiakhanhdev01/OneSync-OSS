@@ -17,6 +17,15 @@ function isVerticalScroller(element: HTMLElement) {
   return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay'
 }
 
+function readScrollGeometry(scroller: HTMLElement) {
+  return {
+    top: Math.max(0, scroller.scrollTop),
+    contentHeight: scroller.scrollHeight,
+    viewportHeight: scroller.clientHeight,
+    viewportWidth: scroller.clientWidth,
+  }
+}
+
 function isEditableTarget(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
@@ -41,8 +50,7 @@ export function useScrollAwareChrome(scopeSelector: string, resetKey: string | n
     let activeScroller: HTMLElement | null = null
     let accumulatedDirection = 0
     let accumulatedDistance = 0
-    const scrollPositions = new WeakMap<HTMLElement, number>()
-    const scrollRanges = new WeakMap<HTMLElement, number>()
+    const scrollGeometry = new WeakMap<HTMLElement, ReturnType<typeof readScrollGeometry>>()
 
     const resetDirection = () => {
       activeScroller = null
@@ -53,10 +61,7 @@ export function useScrollAwareChrome(scopeSelector: string, resetKey: string | n
     const seedScrollPositions = () => {
       document.querySelectorAll<HTMLElement>(scopeSelector).forEach((scope) => {
         scope.querySelectorAll<HTMLElement>(SCROLL_REGION_SELECTOR).forEach((element) => {
-          if (isVerticalScroller(element)) {
-            scrollPositions.set(element, Math.max(0, element.scrollTop))
-            scrollRanges.set(element, Math.max(0, element.scrollHeight - element.clientHeight))
-          }
+          if (isVerticalScroller(element)) scrollGeometry.set(element, readScrollGeometry(element))
         })
       })
     }
@@ -68,27 +73,29 @@ export function useScrollAwareChrome(scopeSelector: string, resetKey: string | n
       const overflowY = window.getComputedStyle(scroller).overflowY
       if (overflowY !== 'auto' && overflowY !== 'scroll' && overflowY !== 'overlay') return
 
-      const currentTop = Math.max(0, scroller.scrollTop)
-      const currentRange = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-      const previousTop = scrollPositions.get(scroller) ?? 0
-      const previousRange = scrollRanges.get(scroller) ?? currentRange
-      scrollPositions.set(scroller, currentTop)
-      scrollRanges.set(scroller, currentRange)
-      if (currentTop === 0) {
+      const current = readScrollGeometry(scroller)
+      const previous = scrollGeometry.get(scroller)
+      scrollGeometry.set(scroller, current)
+      if (current.top === 0) {
         resetDirection()
         setHidden(false)
         return
       }
-      if (isInputFocused || !isVerticalScroller(scroller)) return
+      if (isInputFocused || current.contentHeight <= current.viewportHeight + 1) return
 
-      const delta = currentTop - previousTop
-      const rangeDelta = currentRange - previousRange
-      const wasAtBottom = previousTop >= previousRange - 2
-      const isAtBottom = currentTop >= currentRange - 2
-      if (wasAtBottom && isAtBottom && Math.abs(delta - rangeDelta) <= 2) {
+      // Collapsing or revealing compact chrome changes the scrollport. Scroll anchoring
+      // can then move scrollTop even in the middle of the page. Do not let that motion
+      // reverse the chrome again; restart direction tracking from this new geometry.
+      if (
+        previous &&
+        (current.viewportHeight !== previous.viewportHeight ||
+          current.viewportWidth !== previous.viewportWidth ||
+          current.contentHeight !== previous.contentHeight)
+      ) {
         resetDirection()
         return
       }
+      const delta = current.top - (previous?.top ?? 0)
       if (Math.abs(delta) < 2) return
       if (activeScroller !== scroller) {
         activeScroller = scroller
@@ -119,13 +126,7 @@ export function useScrollAwareChrome(scopeSelector: string, resetKey: string | n
     const handleFocusOut = (event: FocusEvent) => {
       if (!isEditableTarget(event.target)) return
       isInputFocused = false
-      if (activeScroller) {
-        scrollPositions.set(activeScroller, Math.max(0, activeScroller.scrollTop))
-        scrollRanges.set(
-          activeScroller,
-          Math.max(0, activeScroller.scrollHeight - activeScroller.clientHeight),
-        )
-      }
+      if (activeScroller) scrollGeometry.set(activeScroller, readScrollGeometry(activeScroller))
       resetDirection()
       setHidden(false)
     }

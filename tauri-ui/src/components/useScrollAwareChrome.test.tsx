@@ -35,8 +35,9 @@ function enableCompactViewport() {
 function configureScroller(element: HTMLElement) {
   let scrollTop = 0
   let clientHeight = 400
+  let scrollHeight = 1200
   Object.defineProperties(element, {
-    scrollHeight: { configurable: true, get: () => 1200 },
+    scrollHeight: { configurable: true, get: () => scrollHeight },
     clientHeight: { configurable: true, get: () => clientHeight },
     scrollTop: {
       configurable: true,
@@ -46,8 +47,9 @@ function configureScroller(element: HTMLElement) {
       },
     },
   })
-  return (height: number) => {
+  return (height: number, contentHeight = scrollHeight) => {
     clientHeight = height
+    scrollHeight = contentHeight
   }
 }
 
@@ -88,6 +90,46 @@ describe('useScrollAwareChrome', () => {
     expect(container.querySelector('.test-scroll-shell')?.getAttribute('data-scroll-hidden')).toBe(
       'true',
     )
+  })
+
+  it('does not reverse direction when the compact layout moves the scroll anchor mid-page', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const shell = container.querySelector<HTMLElement>('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+
+    fireScroll(scroller, 139)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    // CI oscillated between these two scroll positions although no further input occurred.
+    resizeScroller(463)
+    fireScroll(scroller, 76)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    // Once geometry is stable, a genuine reverse scroll still shows navigation.
+    fireScroll(scroller, 59)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+
+    resizeScroller(400)
+    fireScroll(scroller, 122)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+  })
+
+  it('does not hide navigation when new content moves the scroll anchor down', () => {
+    enableCompactViewport()
+    const { container } = render(<ScrollChromeProbe />)
+    const shell = container.querySelector<HTMLElement>('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+
+    fireScroll(scroller, 4)
+    resizeScroller(400, 1280)
+    fireScroll(scroller, 84)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+
+    fireScroll(scroller, 101)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
   })
 
   it('keeps the chrome visible while an editable control has focus', () => {
