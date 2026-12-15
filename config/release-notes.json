@@ -2,6 +2,27 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.6",
+      "date": "2026-12-15",
+      "draft": false,
+      "title": {
+        "en": "Windows stable release",
+        "vi": "Bản ổn định cho Windows"
+      },
+      "items": {
+        "en": [
+          "Setup can download and verify newer stable updates from GitHub Releases. OneSync asks before installing.",
+          "Portable checks for a newer release and opens the GitHub download page for manual replacement.",
+          "LAN navigation hides on compact screens without repeatedly shifting the scroll area."
+        ],
+        "vi": [
+          "Bản Setup có thể tải và xác minh bản ổn định mới hơn từ GitHub Releases. OneSync hỏi trước khi cài.",
+          "Bản Portable kiểm tra phiên bản mới và mở trang tải GitHub để thay thế thủ công.",
+          "Thanh điều hướng LAN tự ẩn trên màn hình nhỏ mà không làm vùng cuộn dịch chuyển liên tục."
+        ]
+      }
+    },
+    {
       "version": "1.0.6-beta.3",
       "date": "2026-12-15",
       "draft": false,

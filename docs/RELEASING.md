@@ -37,7 +37,8 @@ private key. Developer builds, manual packages and the private release remain op
    Setup manifest, its matching Tauri signature and SHA-256 checksums. The Windows job
    verifies the exact Setup and signed version with Tauri before upload. A stable draft
    also contains `latest.json`; prereleases never include the stable feed file.
-   It does not publish automatically.
+   It does not publish automatically. The draft job explicitly requires a successful tag check
+   and Windows artifact build. Change detection is expected to be skipped on tag runs.
 
 A manual Quality run with `build_tauri_artifacts=true` still builds test artifacts without creating
 a release. This is useful for a packaging rehearsal. If the hosted screen cannot fit an exact

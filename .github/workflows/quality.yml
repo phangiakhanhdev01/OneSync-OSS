@@ -362,7 +362,10 @@ jobs:
           compression-level: 0
   release-draft:
     name: Prepare GitHub release draft
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Tag runs intentionally skip change detection upstream; check the actual prerequisites explicitly.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+          needs.release-tag.result == 'success' && needs.windows-artifacts.result == 'success' }}
     needs: [release-tag, windows-artifacts]
     runs-on: ubuntu-latest
     timeout-minutes: 15
