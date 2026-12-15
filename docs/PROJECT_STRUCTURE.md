@@ -18,7 +18,7 @@ The active product is Tauri. Dated migration reports are historical snapshots; t
 | Shared OneSync version and tooling metadata | [package.json](../package.json), [package-lock.json](../package-lock.json) | Root version is synchronized into Tauri metadata before packaging. Shared dependencies are limited to docs and brand-asset tooling. |
 | Shared brand artwork | [assets/brand/](../assets/brand/) | Canonical SVGs. Generated application icons are outputs, not source. |
 | Shared bilingual release notes | [config/release-notes.json](../config/release-notes.json) | Embedded by the Tauri application. |
-| Maintained documentation | [docs/](./) | Guides live at the docs root; current migration gates live in `migration/`; dated evidence and screenshots live in `reports/`. |
+| Maintained documentation | [docs/](./) | Maintained guides live at the docs root; design specs and implementation plans live in [`superpowers/`](superpowers/). Keep local reports and screenshots under the ignored `dist/test-results/` directory. |
 | Local output/evidence | [dist/](../dist/) | Tauri staging, release artifacts and verification evidence; preserve existing artifacts. |
 
 ## Version and build boundaries
@@ -27,7 +27,7 @@ Root package.json is the active OneSync version source. Root npm commands target
 
 Tauri icon generation imports the shared root brand tool and consumes assets/brand/. Generated icon formats remain in their Tauri app output locations.
 
-Vite output, Vitest output, and WDIO logs remain in the Tauri package's ignored build/runtime folders. Release packages and retained test evidence belong in root `dist/`. The embedded remote bundle in `tauri-ui/src-tauri/remote-assets/` is generated from `tauri-ui/src/remote/` and must be rebuilt rather than edited by hand.
+Vite output, Vitest output, and WDIO logs remain in the Tauri package's ignored build/runtime folders. Release packages and retained test evidence belong in root `dist/`. The embedded remote bundle in `tauri-ui/src-tauri/remote-assets/` is generated from `tauri-ui/src/remote/` and must be rebuilt rather than edited by hand. Run `npm run build:remote --prefix tauri-ui` and commit the updated bundle when it changes. The Windows quality workflow rebuilds it and rejects a stale or incomplete checked-in bundle.
 
 ## Migration status
 
