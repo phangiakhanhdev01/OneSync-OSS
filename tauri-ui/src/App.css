@@ -154,7 +154,7 @@ html [data-slot='button']:not(.window-control) {
 
 .app-sidebar {
   @apply [grid-column:1];
-  @apply [grid-row:2] h-auto w-auto min-h-0 overflow-y-auto flex flex-col pt-6 pb-4 px-4 bg-sidebar text-sidebar-foreground;
+  @apply [grid-row:2] h-auto w-auto min-h-0 overflow-y-auto flex flex-col pt-6 pb-4 px-4;
   @apply border-e border-sidebar-border;
 }
 
@@ -186,24 +186,13 @@ html [data-slot='button']:not(.window-control) {
 
 .app-frame .primary-nav .onesync-nav-item {
   @apply relative box-border w-full;
-  @apply min-w-0 min-h-13 items-center justify-start gap-3 [padding-inline:calc(--spacing(3)_+_--spacing(2))_--spacing(3)] rounded-none;
-  @apply text-sidebar-foreground bg-transparent text-lg/6 font-medium transition-colors;
-}
-
-.app-frame .primary-nav .onesync-nav-item[aria-current='page'] {
-  @apply bg-primary text-primary-foreground rounded-md;
-}
-
-/* Share the same palette in every layout without a sticky hover on touch-only devices. */
-@media (hover: hover) {
-  .app-frame .primary-nav .onesync-nav-item:hover {
-    @apply rounded-md bg-primary-hover text-primary-foreground;
-  }
+  @apply min-w-0 min-h-13 items-center justify-start gap-3 [padding-inline:calc(--spacing(3)_+_--spacing(2))_--spacing(3)] rounded-md;
+  @apply text-lg/6 font-medium transition-colors;
 }
 
 .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
   @apply absolute start-1;
-  @apply [inset-block-start:calc(50%_-_10px)] [width:3px] h-5 rounded-full bg-primary-foreground ms-0 content-[''];
+  @apply [inset-block-start:calc(50%_-_10px)] [width:3px] h-5 rounded-full ms-0 content-[''];
 }
 
 .primary-nav .onesync-nav-icon {
@@ -2178,17 +2167,6 @@ html
   .app-frame .primary-nav .onesync-nav-item {
     @apply box-border min-h-14;
     @apply flex-col justify-center gap-1.5 pt-1 pb-2 px-0.5 text-center;
-  }
-
-  /* The horizontal nav scrollport clips outside shadows at both row edges. */
-  .app-frame .primary-nav .onesync-nav-item:focus-visible {
-    @apply [box-shadow:none] [outline:2px_solid_currentColor] [outline-offset:-3px];
-  }
-
-  @media (forced-colors: active) {
-    .app-frame .primary-nav .onesync-nav-item:focus-visible {
-      @apply [outline-color:Highlight];
-    }
   }
 
   .primary-nav .onesync-nav-icon {

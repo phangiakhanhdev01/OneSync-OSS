@@ -14,6 +14,7 @@ const http = require('node:http')
 const path = require('node:path')
 const { chromium } = require('playwright')
 const { assertTextContrast, primaryHoverContrast, textContrast } = require('./theme-contrast.cjs')
+const { verifyNavigationPalette } = require('./navigation-palette.cjs')
 
 const repositoryRoot = path.resolve(__dirname, '../..')
 const assetsRoot = path.resolve(
@@ -526,6 +527,53 @@ async function scanAccessibility(page, surface, selector = null) {
   }, selector)
   assert.ok(checks.passed > 0, 'axe did not scan the page')
   return { surface, ...checks }
+}
+
+async function verifyLanNavigationPalettes(browser, base) {
+  for (const theme of ['light', 'dark']) {
+    for (const { width, collapsed, touch } of [
+      { width: 1440 },
+      { width: 1440, collapsed: true },
+      { width: 900 },
+      { width: 900, collapsed: true },
+      { width: 390 },
+      { width: 390, touch: true },
+    ]) {
+      const context = await browser.newContext({
+        locale: 'en-US',
+        viewport: { width, height: 840 },
+        hasTouch: Boolean(touch),
+        isMobile: Boolean(touch),
+        reducedMotion: 'reduce',
+      })
+      try {
+        await context.addInitScript((palette) => {
+          localStorage.setItem('onesync.remote.theme', palette)
+        }, theme)
+        const page = await context.newPage()
+        await page.goto(base, { waitUntil: 'networkidle' })
+        if (collapsed) {
+          await page.getByRole('button', { name: 'Collapse navigation' }).click()
+          await page.locator('.remote-shell--nav-collapsed').waitFor()
+          await page.mouse.move(0, 0)
+        }
+        await verifyNavigationPalette(page, {
+          surface: '.remote-sidebar',
+          nav: '.remote-primary-nav',
+          label: [
+            'LAN',
+            theme,
+            width,
+            collapsed ? 'collapsed' : 'default',
+            touch ? 'touch' : 'mouse',
+          ].join(' '),
+          touch,
+        })
+      } finally {
+        await context.close()
+      }
+    }
+  }
 }
 
 async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false } = {}) {
@@ -1399,6 +1447,12 @@ async function verifyResizeOverlays(browser, base) {
       browser = await chromium.launch({ headless: true, channel: 'msedge' })
     } catch {
       browser = await chromium.launch({ headless: true })
+    }
+
+    await verifyLanNavigationPalettes(browser, base)
+    if (process.argv.includes('--navigation-palette-only')) {
+      console.log('LAN navigation palette: 12 cases passed')
+      return
     }
 
     const context = await browser.newContext({

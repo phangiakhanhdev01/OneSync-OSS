@@ -21,6 +21,7 @@ const {
   assertSimulatedViewportWithoutNativeResize,
 } = require('./native-ui-viewport-simulation.cjs')
 const { assertTextContrast, primaryHoverContrast } = require('./theme-contrast.cjs')
+const { verifyNavigationPalette } = require('./navigation-palette.cjs')
 
 const repositoryDirectory = path.resolve(__dirname, '../..')
 const appDirectory = path.join(repositoryDirectory, 'tauri-ui')
@@ -2689,6 +2690,11 @@ async function run() {
             roundToggle: true,
           },
     )
+    await verifyNavigationPalette(page, {
+      surface: '.app-sidebar',
+      nav: '.primary-nav',
+      label: 'Desktop native navigation',
+    })
     console.log('[native-ui] Overview rendered')
     const windowControlsLayout = await page
       .locator('.window-control--close')

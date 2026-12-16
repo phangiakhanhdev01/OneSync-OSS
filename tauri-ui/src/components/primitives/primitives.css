@@ -23,8 +23,42 @@
   @apply inline-flex items-center gap-2;
 }
 
-.onesync-nav-item[aria-current='page'] {
-  @apply text-action bg-selection;
+/* Shared by the Desktop and LAN navigation. Layout rules only control geometry. */
+.onesync-nav-surface {
+  @apply bg-sidebar text-sidebar-foreground;
+}
+
+.onesync-nav-surface .onesync-nav-item {
+  @apply bg-transparent text-sidebar-foreground;
+}
+
+.onesync-nav-surface .onesync-nav-item[aria-current='page'] {
+  @apply rounded-md bg-primary text-primary-foreground;
+}
+
+.onesync-nav-surface .onesync-nav-item[aria-current='page']::after {
+  @apply bg-primary-foreground;
+}
+
+.onesync-nav-surface .onesync-nav-item:active:not([aria-current='page']) {
+  @apply rounded-md bg-primary-hover text-primary-foreground;
+}
+
+@media (hover: hover) {
+  .onesync-nav-surface .onesync-nav-item:hover:not([aria-current='page']) {
+    @apply rounded-md bg-primary-hover text-primary-foreground;
+  }
+}
+
+/* Horizontal scrollports clip outward rings. Use an inset indicator everywhere. */
+.onesync-nav-surface .onesync-nav-item:focus-visible {
+  @apply [box-shadow:none] [outline:2px_solid_currentColor] [outline-offset:-3px];
+}
+
+@media (forced-colors: active) {
+  .onesync-nav-surface .onesync-nav-item:focus-visible {
+    @apply [outline-color:Highlight];
+  }
 }
 
 [data-slot='input-group'] > [data-slot='input-group-addon'] {
