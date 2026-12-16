@@ -53,15 +53,17 @@ existing narrow breakpoint, without a modal drawer. Preserve the persisted
 collapse state, active marker, native title bar, page order, and accessible names.
 Keep the navigation landmark named without a visible Workspace heading.
 Use a 32px circular background for the collapse/expand button in both renderers.
-Above 1024px, use the Rhea sidebar surface and border, 14px labels, and 16px icons.
-Keep the lightly rounded rectangular fills (`rounded-md`). Match the primary
-Button: use `primary` for the current page, `primary-hover` for pointer hover,
-and `primary-foreground` for text, icons and the OneSync active marker.
-On wide Desktop, use a 200px sidebar (64px collapsed) with 44px rows and
-4px gaps. Put the round toggle next to the OneSync wordmark in the title bar;
-keep it out of the drag region and the native window button group. Hide it at
-1024px and below, and leave LAN and compact Desktop navigation unchanged. Use the shared 32px desktop and 40px narrow form control
-heights with 44px touch targets where needed. Preserve keyboard focus, visible loading,
+Desktop shares the Rhea sidebar surface and border across expanded, collapsed,
+temporary rail, and horizontal layouts. The lightly rounded fills match the
+primary Button: use `primary` for the current page, `primary-hover` for pointer
+hover, and `primary-foreground` for text, icons and the active marker. Keep
+keyboard focus distinct and do not show a lingering hover on touch-only devices.
+On wide Desktop, use a 200px sidebar (64px collapsed), 44px rows, 4px gaps,
+14px labels and 16px icons. Put the round toggle next to the OneSync wordmark
+in the title bar, outside the drag region and the native window button group.
+Hide it at 1024px and below. Keep the existing LAN colors and responsive
+behavior. Use the shared 32px desktop and 40px narrow form control heights with
+44px touch targets where needed. Preserve keyboard focus, visible loading,
 empty, error and success states, and English/Vietnamese strings. Keep History
 tables scrollable, use compact rows on touch widths, and keep pagination
 visible beneath the data. Maintain the existing LAN CSP: use static CSS and

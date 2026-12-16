@@ -252,6 +252,7 @@ describe('OneSync desktop flows', () => {
 
         for (const width of [1440, 1024, 800, 761, 760, 390, 320]) {
           if (!(await resizeViewport(width, 768, 'navigation'))) continue
+          await $('.app-titlebar').moveTo()
           await browser.waitUntil(
             () =>
               browser.execute(() => {
@@ -280,6 +281,15 @@ describe('OneSync desktop flows', () => {
             if (!navigation || !menu || !selectedItem || !icon || !label || !toggle) return null
 
             const marker = getComputedStyle(selectedItem, '::after')
+            const selectedStyle = getComputedStyle(selectedItem)
+            const sidebarStyle = getComputedStyle(sidebar)
+            const canvas = document.createElement('canvas').getContext('2d')
+            const normalizeColor = (color) => {
+              canvas.fillStyle = color.trim()
+              return canvas.fillStyle
+            }
+            const matchesColor = (actual, token) =>
+              normalizeColor(actual) === normalizeColor(selectedStyle.getPropertyValue(token))
             const itemRect = selectedItem.getBoundingClientRect()
             const iconRect = icon.getBoundingClientRect()
             const labelRect = label.getBoundingClientRect()
@@ -296,6 +306,10 @@ describe('OneSync desktop flows', () => {
             return {
               theme: document.querySelector('.app-frame')?.getAttribute('data-theme'),
               active: selectedItem.getAttribute('data-active'),
+              rheaSurface: matchesColor(sidebarStyle.backgroundColor, '--sidebar'),
+              primaryFill: matchesColor(selectedStyle.backgroundColor, '--primary'),
+              primaryText: matchesColor(selectedStyle.color, '--primary-foreground'),
+              primaryMarker: matchesColor(marker.backgroundColor, '--primary-foreground'),
               storedCollapse: localStorage.getItem('onesync.ui.sidebarCollapsed') === 'true',
               forcedRail: document.querySelector('.app-frame')?.dataset.sidebarRail === 'true',
               effectiveCollapse: sidebar.classList.contains('app-sidebar--collapsed'),
@@ -341,6 +355,13 @@ describe('OneSync desktop flows', () => {
         assert.equal(measurement.storedCollapse, measurement.collapsed, 'Saved Sidebar preference')
         assert.equal(measurement.forcedRail, forcedRail, 'Responsive Sidebar rail')
         assert.equal(measurement.effectiveCollapse, measurement.collapsed || forcedRail)
+        assert.ok(
+          measurement.rheaSurface &&
+            measurement.primaryFill &&
+            measurement.primaryText &&
+            measurement.primaryMarker,
+          `Sidebar should keep the same palette at ${measurement.viewportWidth}px: ${JSON.stringify(measurement)}`,
+        )
       }
 
       const desktopViolations = measurements.filter(
