@@ -72,7 +72,6 @@ Use the exact candidate version for draft and public runs. Both test with the
 hosted runner account, not Windows standard-user UAC. A dedicated VM remains
 useful if that prompt or an interactive setup wizard needs manual verification.
 
-
 ## Review and publish
 
 Download the exact draft assets and verify them against `SHA256SUMS.txt`. In an isolated Windows VM,
