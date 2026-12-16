@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const {
+  assertCalendarKeyboardAndFit,
+  assertNoHorizontalOverflow,
   selectLeapDayFromHistoryCalendar,
   expandAdvancedHistoryFilters,
 } = require('./calendar-pointer-regression.cjs')
@@ -791,6 +793,7 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
     await probe.request.get(new URL('/__fixture/logged-out', base).href)
     await probe.goto(base)
     await probe.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    await assertNoHorizontalOverflow(probe.locator('input[name="password"]').locator('..'))
     const typeOf = (control) =>
       control.evaluate((node) => {
         const style = getComputedStyle(node)
@@ -844,6 +847,8 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
     await probe.locator('input[name="username"]').fill('audit-reader')
     await probe.locator('input[name="password"]').fill('AuditPassword123!')
     const confirm = probe.locator('input[name="confirmPassword"]')
+    await assertNoHorizontalOverflow(probe.locator('input[name="password"]').locator('..'))
+    await assertNoHorizontalOverflow(confirm.locator('..'))
     await confirm.fill('AnotherPassword123!')
     await probe.getByRole('button', { name: 'Create account', exact: true }).click()
     const mismatch = probe.getByText('The passwords do not match.', { exact: true })
@@ -1657,6 +1662,13 @@ async function verifyResizeOverlays(browser, base) {
       await page.keyboard.press('Backspace')
       assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
       await page.setViewportSize({ width: 320, height: 470 })
+      await assertCalendarKeyboardAndFit(page, startDate)
+      await assertCalendarKeyboardAndFit(
+        page,
+        page
+          .locator('.onesync-table-action-panel__surface:visible input[inputmode=numeric]')
+          .nth(1),
+      )
       const shortDate = await selectLeapDayFromHistoryCalendar(
         page,
         startDate,

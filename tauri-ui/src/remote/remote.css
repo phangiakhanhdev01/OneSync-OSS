@@ -33,14 +33,18 @@ body {
 @media (max-width: 760px) {
   .onesync-table-action-panel__trigger:focus-visible,
   .onesync-table-action-panel__dialog
-    [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
+    [data-slot='input-group']:not(.onesync-date-input):has(
+      > [data-slot='input-group-control']:focus-visible
+    ) {
     @apply [outline:2px_solid_var(--foreground)] [outline-offset:-3px] [box-shadow:none];
   }
 
   @media (forced-colors: active) {
     .onesync-table-action-panel__trigger:focus-visible,
     .onesync-table-action-panel__dialog
-      [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
+      [data-slot='input-group']:not(.onesync-date-input):has(
+        > [data-slot='input-group-control']:focus-visible
+      ) {
       @apply [outline-color:Highlight];
     }
   }

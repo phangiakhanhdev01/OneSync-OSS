@@ -65,6 +65,13 @@
   @apply min-w-0;
 }
 
+/* Interactive trailing addons need their full width inside scrollable forms. */
+[data-slot='input-group-addon'][data-align='inline-end']:has(
+    > :is(.onesync-calendar-trigger, .onesync-password-visibility)
+  ) {
+  @apply mr-0;
+}
+
 .onesync-search-box input::-webkit-search-cancel-button {
   @apply hidden;
 }

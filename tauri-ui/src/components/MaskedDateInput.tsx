@@ -3,6 +3,7 @@ import { maskitoDate, maskitoWithDateDefaults } from '@maskito/kit'
 import { useMaskito } from '@maskito/react'
 import { CalendarDays } from 'lucide-react'
 import { z } from 'zod'
+import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { InputGroupButton } from '@/components/ui/input-group'
@@ -68,6 +69,18 @@ function subscribeShortCalendar(change: () => void) {
   return () => media?.removeEventListener('change', change)
 }
 
+function focusCalendarDay(event: Event) {
+  event.preventDefault()
+  // When the calendar chunk is warm, DayPicker may focus before the nested
+  // Radix scope has taken over from the parent dialog. Refocus after takeover.
+  if (event.currentTarget instanceof HTMLElement) {
+    event.currentTarget
+      .querySelector<HTMLButtonElement>('[data-slot="calendar"] td[data-day] button[tabindex="0"]')
+      ?.focus()
+  }
+  // On the first lazy load, DayPicker handles focus when it mounts.
+}
+
 const DatePickerCalendar = lazy(() => import('./DatePickerCalendar'))
 
 export function MaskedDateInput({
@@ -75,6 +88,7 @@ export function MaskedDateInput({
   value,
   onValueChange,
   calendarLabel,
+  className,
   min,
   max,
   placeholder,
@@ -161,8 +175,8 @@ export function MaskedDateInput({
           showCloseButton={false}
           aria-describedby={undefined}
           data-onesync-calendar-surface=""
-          className="onesync-calendar-dialog w-auto max-w-[calc(100vw-16px)] overflow-visible p-0"
-          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="onesync-calendar-dialog w-max max-w-[calc(100vw-16px)] overflow-visible p-0"
+          onOpenAutoFocus={focusCalendarDay}
         >
           <DialogTitle className="sr-only">{calendarLabel}</DialogTitle>
           <div className="max-h-[calc(100dvh-16px)] overflow-x-hidden overflow-y-auto">
@@ -179,7 +193,7 @@ export function MaskedDateInput({
           collisionPadding={8}
           data-onesync-calendar-surface=""
           className="onesync-calendar-popover w-auto max-w-[calc(100vw-16px)] overflow-visible p-0"
-          onOpenAutoFocus={(event) => event.preventDefault()}
+          onOpenAutoFocus={focusCalendarDay}
         >
           <div className="max-h-(--radix-popover-content-available-height) overflow-x-hidden overflow-y-auto">
             {calendar}
@@ -192,6 +206,7 @@ export function MaskedDateInput({
     <Input
       {...props}
       ref={mask}
+      className={cn(picker && 'onesync-date-input', className)}
       type="text"
       inputMode="numeric"
       disabled={disabled}

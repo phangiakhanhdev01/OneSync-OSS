@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const {
+  assertCalendarKeyboardAndFit,
+  assertNoHorizontalOverflow,
   selectLeapDayFromHistoryCalendar,
   expandAdvancedHistoryFilters,
 } = require('./calendar-pointer-regression.cjs')
@@ -2531,6 +2533,31 @@ async function run() {
       )
       await navigate('History')
       await page.getByText('shadcn-smoke.txt', { exact: true }).first().waitFor()
+
+      await openHistoryDeletion(page)
+      const deleteHistory = page.getByRole('dialog', { name: 'Delete history', exact: true })
+      const deleteBody = deleteHistory.locator('.onesync-dialog-body-slot')
+      for (const [period, labels] of [
+        ['Custom range', ['Start date', 'End date']],
+        ['Before a date', ['Delete before']],
+      ]) {
+        await deleteHistory.getByRole('combobox', { name: 'History deletion period' }).click()
+        await page.getByRole('option', { name: period, exact: true }).click()
+        await assertNoHorizontalOverflow(deleteBody)
+        for (const label of labels) {
+          await assertCalendarKeyboardAndFit(page, deleteHistory.getByLabel(label, { exact: true }))
+          await assertNoHorizontalOverflow(deleteBody)
+        }
+      }
+      await setSimulatedWebViewViewport(page, { width: 390, height: 470 })
+      await assertCalendarKeyboardAndFit(
+        page,
+        deleteHistory.getByLabel('Delete before', { exact: true }),
+      )
+      await setSimulatedWebViewViewport(page, desktopSize)
+      await page.keyboard.press('Escape')
+      await deleteHistory.waitFor({ state: 'hidden' })
+
       await capture('shadcn-history-populated')
       await navigate('Overview')
       await page.getByText('shadcn smoke profile', { exact: true }).first().waitFor()

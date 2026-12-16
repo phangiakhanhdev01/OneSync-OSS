@@ -86,4 +86,58 @@ async function expandAdvancedHistoryFilters(dialog) {
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
 }
 
-module.exports = { selectLeapDayFromHistoryCalendar, expandAdvancedHistoryFilters }
+async function assertNoHorizontalOverflow(container) {
+  const geometry = await container.evaluate((node) => ({
+    width: node.clientWidth,
+    scrollWidth: node.scrollWidth,
+    scrollLeft: node.scrollLeft,
+  }))
+  assert.ok(
+    geometry.scrollWidth <= geometry.width + 1 && geometry.scrollLeft === 0,
+    'Content must fit horizontally: ' + JSON.stringify(geometry),
+  )
+}
+
+async function assertCalendarKeyboardAndFit(page, field) {
+  const trigger = field.locator('..').getByRole('button').first()
+  const assertRheaRing = async (target) =>
+    target.evaluate(async (node) => {
+      await Promise.allSettled(node.getAnimations().map((animation) => animation.finished))
+      const style = node.ownerDocument.defaultView.getComputedStyle(node)
+      return style.outlineStyle !== 'solid' && style.boxShadow.includes('0px 0px 0px 3px')
+    })
+  await field.click()
+  assert.ok(await assertRheaRing(field.locator('..')), 'Date input group should use the Rhea ring')
+  await page.keyboard.press('Tab')
+  assert.ok(await trigger.evaluate((node) => node === document.activeElement))
+  assert.ok(await assertRheaRing(trigger), 'Calendar trigger should use the Rhea ring')
+  await page.keyboard.press('Enter')
+  const calendar = page.locator('[data-slot="calendar"]')
+  await calendar.waitFor()
+  await assertNoHorizontalOverflow(calendar.locator('..'))
+  const gridDayFocused = () =>
+    page.waitForFunction(
+      () => document.activeElement?.matches('[data-slot="calendar"] td[data-day] button'),
+      undefined,
+      { timeout: 2500 },
+    )
+  await gridDayFocused()
+  const day = () => page.locator('[data-slot="calendar"] td[data-day] button:focus')
+  const before = await day().getAttribute('data-day')
+  await page.keyboard.press('ArrowRight')
+  await gridDayFocused()
+  assert.notEqual(await day().getAttribute('data-day'), before)
+  await page.keyboard.press('Escape')
+  await calendar.waitFor({ state: 'hidden' })
+  await page.waitForFunction(
+    (label) => document.activeElement?.getAttribute('aria-label') === label,
+    await trigger.getAttribute('aria-label'),
+  )
+}
+
+module.exports = {
+  selectLeapDayFromHistoryCalendar,
+  expandAdvancedHistoryFilters,
+  assertNoHorizontalOverflow,
+  assertCalendarKeyboardAndFit,
+}

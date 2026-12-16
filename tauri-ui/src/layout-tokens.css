@@ -84,7 +84,6 @@
   .onesync-dialog-close-button,
   .onesync-help-button,
   .remote-help-trigger,
-  .onesync-calendar-trigger,
   .onesync-password-visibility
 ):focus-visible,
 .onesync-table-action-panel__dialog
@@ -98,7 +97,6 @@
     .onesync-dialog-close-button,
     .onesync-help-button,
     .remote-help-trigger,
-    .onesync-calendar-trigger,
     .onesync-password-visibility
   ):focus-visible,
   .onesync-table-action-panel__dialog
