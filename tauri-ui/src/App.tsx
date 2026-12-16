@@ -1530,7 +1530,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         <Sidebar
           collapsible="none"
           role="complementary"
-          className={`app-sidebar${sidebarIconOnly ? ' app-sidebar--collapsed' : ''}`}
+          className={`onesync-nav-surface app-sidebar${sidebarIconOnly ? ' app-sidebar--collapsed' : ''}`}
         >
           <nav
             ref={primaryNavRef}

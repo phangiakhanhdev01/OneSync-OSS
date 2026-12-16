@@ -25,27 +25,20 @@ body {
   @apply bg-background text-foreground text-sm;
 }
 
-button,
-input,
-select,
-textarea {
-  @apply [font:inherit];
-}
-
 ::selection {
   @apply bg-selection text-foreground;
 }
 
-/* The narrow nav/toolbar scroll edges and compact filter can crop outer rings. */
+/* The narrow toolbar scroll edges and compact filter can crop outer rings. */
 @media (max-width: 760px) {
-  :is(.remote-primary-nav .remote-nav-item, .onesync-table-action-panel__trigger):focus-visible,
+  .onesync-table-action-panel__trigger:focus-visible,
   .onesync-table-action-panel__dialog
     [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
     @apply [outline:2px_solid_var(--foreground)] [outline-offset:-3px] [box-shadow:none];
   }
 
   @media (forced-colors: active) {
-    :is(.remote-primary-nav .remote-nav-item, .onesync-table-action-panel__trigger):focus-visible,
+    .onesync-table-action-panel__trigger:focus-visible,
     .onesync-table-action-panel__dialog
       [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
       @apply [outline-color:Highlight];
@@ -203,7 +196,7 @@ textarea {
 
 .remote-sidebar {
   @apply sticky [inset-block-start:0] flex h-full min-w-0 flex-col gap-3;
-  @apply pt-4 pb-3 px-3 [border-inline-end:1px_solid_var(--border)] bg-card;
+  @apply pt-4 pb-3 px-3 [border-inline-end:1px_solid_var(--sidebar-border)];
 }
 
 html[data-theme='light'] {
@@ -237,7 +230,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 .remote-primary-nav .remote-nav-item {
   @apply relative w-full;
-  @apply min-w-0 min-h-[44px] justify-start rounded-md bg-transparent text-foreground text-base;
+  @apply min-w-0 min-h-[44px] justify-start rounded-md;
   @apply text-start;
 }
 
@@ -250,51 +243,17 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply text-inherit;
 }
 
-.remote-primary-nav .remote-nav-item:hover,
-.remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
-  @apply bg-muted text-foreground;
-}
-
-.remote-primary-nav .remote-nav-item[aria-current='page'],
-.remote-primary-nav .remote-nav-item[aria-current='page']:hover {
-  @apply bg-selection text-action font-semibold;
-}
-
 .remote-primary-nav .remote-nav-item[aria-current='page']::after {
-  @apply pointer-events-none absolute inset-y-3 start-1 ms-0 w-0.75 rounded-full bg-action content-[''];
+  @apply pointer-events-none absolute inset-y-3 start-1 ms-0 w-0.75 rounded-full content-[''];
 }
 
 @media (width > 1024px) {
-  .remote-shell .remote-sidebar {
-    @apply border-sidebar-border bg-sidebar text-sidebar-foreground;
-  }
-
-  .remote-primary-nav .remote-nav-item {
-    @apply text-sm/5 text-sidebar-foreground;
-  }
-
-  .remote-primary-nav .remote-nav-item[aria-current='page'],
-  .remote-primary-nav .remote-nav-item[aria-current='page']:hover {
-    @apply bg-primary font-medium text-primary-foreground;
-  }
-
-  .remote-primary-nav .remote-nav-item[aria-current='page']::after {
-    @apply bg-primary-foreground;
-  }
-
   .remote-primary-nav .remote-nav-item .onesync-nav-icon svg {
     @apply size-4;
   }
 
   .remote-sidebar .remote-sidebar__footer {
     @apply border-sidebar-border text-sidebar-foreground;
-  }
-
-  @media (hover: hover) {
-    .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']),
-    .remote-primary-nav .remote-nav-item[aria-current='page']:hover {
-      @apply bg-primary-hover text-primary-foreground;
-    }
   }
 }
 
@@ -1032,16 +991,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-@media (hover: none) {
-  .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
-    @apply bg-transparent;
-
-    @media (max-width: 1024px) {
-      @apply text-foreground;
-    }
-  }
-}
-
 .remote-file-cell,
 .remote-file-name,
 .remote-history-action {
@@ -1317,7 +1266,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
   .remote-sidebar {
     @apply static w-full h-auto flex-none gap-0 pt-0 pb-2 px-3 [border-inline-end:0];
-    @apply [border-bottom:1px_solid_var(--border)];
+    @apply [border-bottom:1px_solid_var(--sidebar-border)];
   }
 
   .remote-sidebar__brand {
@@ -1419,11 +1368,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   }
 
   .remote-sidebar .remote-primary-nav .remote-nav-item__label {
-    @apply max-w-full text-sm text-center whitespace-nowrap wrap-normal;
-  }
-
-  .remote-sidebar .remote-primary-nav .remote-nav-item:hover:not([aria-current='page']) {
-    @apply bg-muted text-foreground;
+    @apply max-w-full text-center whitespace-nowrap wrap-normal;
   }
 
   .remote-sidebar .remote-primary-nav .remote-nav-item[aria-current='page']::after {
