@@ -2131,14 +2131,6 @@ html
     @apply py-2.5 px-3.5;
   }
 
-  .app-sidebar--collapsed .primary-nav .onesync-nav-item {
-    @apply flex-col justify-center py-1 px-0.5;
-  }
-
-  .app-sidebar--collapsed .primary-nav .nav-label {
-    @apply static w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-nowrap;
-  }
-
   .app-frame .primary-nav {
     @apply flex flex-row;
     @apply w-full flex-nowrap;
@@ -2165,22 +2157,32 @@ html
   }
 
   .app-frame .primary-nav .onesync-nav-item {
+    /* The horizontal layout uses the same spacing regardless of the saved desktop preference. */
+    --horizontal-nav-gap: --spacing(1.5);
+    --horizontal-nav-marker-height: 3px;
     @apply box-border min-h-14;
-    @apply flex-col justify-center gap-1.5 pt-1 pb-2 px-0.5 text-center;
+    @apply flex-col justify-end px-0.5 text-center;
+    gap: var(--horizontal-nav-gap);
+    padding-block: 0 calc(var(--horizontal-nav-gap) + var(--horizontal-nav-marker-height));
   }
 
   .primary-nav .onesync-nav-icon {
     @apply me-0;
   }
 
-  .primary-nav .nav-label {
-    @apply block whitespace-nowrap;
+  .app-frame .primary-nav .onesync-nav-icon svg {
+    @apply size-5;
+  }
+
+  .app-frame .app-sidebar .primary-nav .nav-label {
+    @apply static block flex-none w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-nowrap;
   }
 
   .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
     @apply inset-x-0;
     @apply [inset-block-start:auto];
-    @apply [inset-block-end:0] w-6 [height:3px] mx-auto;
+    @apply [inset-block-end:0] w-6 mx-auto;
+    height: var(--horizontal-nav-marker-height);
   }
 
   .topbar {
@@ -2834,7 +2836,12 @@ html
   }
 
   .app-frame .primary-nav .onesync-nav-item {
-    @apply min-h-12 gap-1 pb-1;
+    --horizontal-nav-gap: --spacing(1);
+    @apply min-h-12;
+  }
+
+  .app-frame .primary-nav .onesync-nav-icon svg {
+    @apply size-4;
   }
 
   .app-frame .overview-page > .overview-sync-card {
