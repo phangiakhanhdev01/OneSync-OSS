@@ -98,9 +98,9 @@ fn build_tray_labels_with_remote(
 ) -> TrayLabels {
     let sync_status = if language == Some("vi") {
         match running_profiles {
-            0 => "Không có cấu hình đang chạy".to_string(),
-            1 => "1 cấu hình đang chạy".to_string(),
-            count => format!("{count} cấu hình đang chạy"),
+            0 => "Không có hồ sơ đang hoạt động".to_string(),
+            1 => "1 hồ sơ đang hoạt động".to_string(),
+            count => format!("{count} hồ sơ đang hoạt động"),
         }
     } else {
         match running_profiles {
@@ -582,7 +582,7 @@ mod tests {
             build_tray_labels(Some("vi"), true, 0),
             TrayLabels {
                 window_toggle: "Ẩn cửa sổ".to_string(),
-                running: "Không có cấu hình đang chạy".to_string(),
+                running: "Không có hồ sơ đang hoạt động".to_string(),
                 remote_access: "Truy cập từ xa đang tắt".to_string(),
                 tooltip: "OneSync".to_string(),
                 quit: "Thoát OneSync".to_string(),
@@ -602,7 +602,7 @@ mod tests {
         );
         assert_eq!(
             build_tray_labels(Some("vi"), false, 2).running,
-            "2 cấu hình đang chạy"
+            "2 hồ sơ đang hoạt động"
         );
         assert_eq!(
             build_tray_labels(Some("en"), false, 2).tooltip,
@@ -610,7 +610,7 @@ mod tests {
         );
         assert_eq!(
             build_tray_labels(Some("vi"), false, 2).tooltip,
-            "OneSync — 2 cấu hình đang chạy"
+            "OneSync — 2 hồ sơ đang hoạt động"
         );
     }
 
@@ -625,7 +625,7 @@ mod tests {
         );
 
         let labels = super::build_tray_labels_with_remote(Some("vi"), false, 2, true);
-        assert_eq!(labels.running, "2 cấu hình đang chạy");
+        assert_eq!(labels.running, "2 hồ sơ đang hoạt động");
         assert_eq!(labels.remote_access, "Truy cập từ xa đang bật");
         assert!(labels.tooltip.contains("Truy cập từ xa đang bật"));
 

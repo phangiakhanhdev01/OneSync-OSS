@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { maskitoDate, maskitoWithDateDefaults } from '@maskito/kit'
 import { useMaskito } from '@maskito/react'
 import { CalendarDays } from 'lucide-react'
@@ -16,6 +16,7 @@ type Props = Omit<InputProps, 'value' | 'onChange' | 'onInput' | 'type' | 'ref' 
   value: string
   onValueChange: (value: string, state: MaskedInputState) => void
   calendarLabel?: string
+  calendarSide?: 'top' | 'bottom'
   min?: string
   max?: string
 }
@@ -57,18 +58,6 @@ function readDate(display: string, mode: string, separator: string, min?: string
   return { next: canonical, state: 'valid' as const }
 }
 
-const shortCalendarQuery = '(max-height: 500px)'
-
-function isShortCalendar() {
-  return window.matchMedia?.(shortCalendarQuery).matches ?? false
-}
-
-function subscribeShortCalendar(change: () => void) {
-  const media = window.matchMedia?.(shortCalendarQuery)
-  media?.addEventListener('change', change)
-  return () => media?.removeEventListener('change', change)
-}
-
 function focusCalendarDay(event: Event) {
   event.preventDefault()
   // When the calendar chunk is warm, DayPicker may focus before the nested
@@ -88,6 +77,7 @@ export function MaskedDateInput({
   value,
   onValueChange,
   calendarLabel,
+  calendarSide = 'bottom',
   className,
   min,
   max,
@@ -117,7 +107,24 @@ export function MaskedDateInput({
   }, [params])
   const mask = useMaskito({ options })
   const [calendarOpen, setCalendarOpen] = useState(false)
-  const shortViewport = useSyncExternalStore(subscribeShortCalendar, isShortCalendar, () => false)
+  // A date picker above the history deletion footer needs room for six weeks.
+  // Use the existing centered calendar on shorter windows instead of flipping
+  // the popup down over the deletion action.
+  const calendarQuery =
+    calendarSide === 'top' ? '(max-width: 1024px), (max-height: 759px)' : '(max-height: 500px)'
+  const subscribeCalendarSize = useCallback(
+    (change: () => void) => {
+      const media = window.matchMedia?.(calendarQuery)
+      media?.addEventListener('change', change)
+      return () => media?.removeEventListener('change', change)
+    },
+    [calendarQuery],
+  )
+  const shortViewport = useSyncExternalStore(
+    subscribeCalendarSize,
+    () => window.matchMedia?.(calendarQuery).matches ?? false,
+    () => false,
+  )
   const [edit, setEdit] = useState(() => ({
     locale,
     source: value,
@@ -190,6 +197,8 @@ export function MaskedDateInput({
         <PopoverContent
           aria-label={calendarLabel}
           align="end"
+          side={calendarSide}
+          avoidCollisions={calendarSide !== 'top'}
           collisionPadding={8}
           data-onesync-calendar-surface=""
           className="onesync-calendar-popover w-auto max-w-[calc(100vw-16px)] overflow-visible p-0"

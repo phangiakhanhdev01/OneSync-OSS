@@ -166,7 +166,8 @@
 
 /* Short windows use a centered calendar to fit both dropdowns and the grid. */
 .onesync-calendar-dialog .onesync-date-calendar {
-  @apply [--cell-size:--spacing(7)] p-2;
+  /* Let the rounded Rhea dialog paint the background without clipping its dropdowns. */
+  @apply bg-transparent [--cell-size:--spacing(7)] p-2;
 }
 
 .onesync-calendar-dialog .rdp-month {

@@ -1,7 +1,6 @@
 import { CircleHelp as QuestionCircleRegular } from 'lucide-react'
 import { useState } from 'react'
 import oneSyncLogo from '@/assets/onesync.png'
-import HelpPopover from '@/components/HelpPopover'
 import {
   Button,
   Dialog,
@@ -31,9 +30,6 @@ export function AboutPage({
   const appName = appInfo?.name ?? 'OneSync'
   const appVersion = appInfo?.version ?? '0.1.0'
   const installMode = appInfo?.portable ? t(locale, 'about.portable') : t(locale, 'about.installed')
-  const storageLocation = appInfo?.portable
-    ? t(locale, 'about.storage_portable')
-    : t(locale, 'about.storage_installed')
 
   return (
     <section className="about-page" aria-labelledby="about-title">
@@ -44,10 +40,6 @@ export function AboutPage({
           </span>
           <div className="about-brand__title">
             <h2 id="about-title">{appName}</h2>
-            <HelpPopover
-              label={t(locale, 'dialog.help_for', { label: appName })}
-              description={t(locale, 'about.summary')}
-            />
             <span>{t(locale, 'about.version', { version: appVersion })}</span>
           </div>
         </div>
@@ -68,10 +60,6 @@ export function AboutPage({
         <div>
           <dt>{t(locale, 'about.install_mode_label')}</dt>
           <dd>{installMode}</dd>
-        </div>
-        <div>
-          <dt>{t(locale, 'about.storage_label')}</dt>
-          <dd>{storageLocation}</dd>
         </div>
       </dl>
 

@@ -315,12 +315,12 @@ describe('OneSync UI with Tauri mockIPC', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create Administrator' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create admin' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('textbox', { name: 'Administrator username' })).toBeTruthy()
+    expect(within(dialog).getByRole('textbox', { name: 'Username' })).toBeTruthy()
     expect(document.querySelector('.remote-account-setup form')).toBeNull()
 
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Administrator username' }), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Username' }), {
       target: { value: 'native.admin' },
     })
     fireEvent.change(within(dialog).getByLabelText('Password'), {
@@ -329,7 +329,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
     fireEvent.change(within(dialog).getByLabelText('Confirm password'), {
       target: { value: 'NativeAdminPassword123!' },
     })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Administrator' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create admin' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(
@@ -339,7 +339,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
           call.args?.username === 'native.admin',
       ),
     ).toBe(true)
-    expect(screen.getByText(/An Administrator account is configured/)).toBeTruthy()
+    expect(screen.getByText(/An admin account is ready/)).toBeTruthy()
   })
   it('resets the Administrator password from the shared dialog form', async () => {
     render(<App />)
@@ -347,7 +347,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Reset password' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Administrator username' }), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Username' }), {
       target: { value: 'native.admin' },
     })
     fireEvent.change(within(dialog).getByLabelText('New password'), {

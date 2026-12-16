@@ -65,7 +65,7 @@ async function run() {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
     await setPreference(page, 'Launch at sign-in', true)
-    await setPreference(page, 'Minimize to the system tray', true)
+    await setPreference(page, 'Hide to tray when closing', true)
     await page.waitForFunction(
       async () => {
         const settings = await window.__TAURI_INTERNALS__.invoke('get_settings')
@@ -83,7 +83,7 @@ async function run() {
     assert.match(result.enabledRunValue, /--hidden/i)
 
     await setPreference(page, 'Launch at sign-in', before.launchAtLogin)
-    await setPreference(page, 'Minimize to the system tray', before.startInTray)
+    await setPreference(page, 'Hide to tray when closing', before.startInTray)
     await page.waitForFunction(
       async (expected) => {
         const settings = await window.__TAURI_INTERNALS__.invoke('get_settings')

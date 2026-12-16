@@ -115,6 +115,28 @@ async function assertCalendarKeyboardAndFit(page, field) {
   const calendar = page.locator('[data-slot="calendar"]')
   await calendar.waitFor()
   await assertNoHorizontalOverflow(calendar.locator('..'))
+  const calendarSurface = await calendar.evaluate((node) => {
+    const surface = node.closest('[data-onesync-calendar-surface]')
+    if (surface?.getAttribute('data-slot') !== 'dialog-content') return null
+    const style = node.ownerDocument.defaultView.getComputedStyle(surface)
+    return {
+      corners: [
+        style.borderTopLeftRadius,
+        style.borderTopRightRadius,
+        style.borderBottomLeftRadius,
+        style.borderBottomRightRadius,
+      ],
+      background: node.ownerDocument.defaultView.getComputedStyle(node).backgroundColor,
+    }
+  })
+  if (calendarSurface) {
+    assert.deepEqual(calendarSurface.corners, Array(4).fill('24px'), 'Rhea dialog corners')
+    assert.equal(
+      calendarSurface.background,
+      'rgba(0, 0, 0, 0)',
+      'The calendar grid must not paint a square background over the dialog corners',
+    )
+  }
   const gridDayFocused = () =>
     page.waitForFunction(
       () => document.activeElement?.matches('[data-slot="calendar"] td[data-day] button'),

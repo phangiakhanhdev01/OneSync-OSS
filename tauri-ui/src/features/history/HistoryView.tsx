@@ -1311,9 +1311,6 @@ function HistoryView({
           })}
         </span>
       </div>
-      {isCompactTable && Boolean(result?.items.length) && (
-        <p className="history-touch-hint">{t(locale, 'history.touch_hint')}</p>
-      )}
 
       {hasError ? (
         <Alert

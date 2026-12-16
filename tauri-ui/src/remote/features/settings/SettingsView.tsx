@@ -1,4 +1,4 @@
-import { Dropdown, Option, Text } from '@/components/primitives'
+import { Dropdown, Option } from '@/components/primitives'
 import type { RemoteApplication, RemoteLocale, RemoteTheme } from '../../application-types'
 import { HelpPopover } from '../../components/RemoteHelpPopover'
 import { EmptyState, SectionHeading } from '../../components/RemotePageParts'
@@ -54,7 +54,6 @@ export function SettingsView({
         <div className="remote-settings-row">
           <div>
             <h3>{copy.themePreference}</h3>
-            <Text className="remote-secondary-copy">{copy.browserPreference}</Text>
           </div>
           <Dropdown
             className="remote-settings-control"
@@ -77,7 +76,6 @@ export function SettingsView({
         <div className="remote-settings-row">
           <div>
             <h3>{copy.browserLanguage}</h3>
-            <Text className="remote-secondary-copy">{copy.browserLanguageHelp}</Text>
           </div>
           <Dropdown
             className="remote-settings-control"

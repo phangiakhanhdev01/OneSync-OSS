@@ -96,6 +96,12 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Resolve at the document root for native and portaled surfaces. */
+  --onesync-danger-foreground: color-mix(in oklch, var(--destructive) 80%, var(--foreground));
+  @apply [font-synthesis:none] [text-rendering:optimizeLegibility];
+  -webkit-font-smoothing: antialiased;
+  @apply [-moz-osx-font-smoothing:grayscale] [font-optical-sizing:auto];
+  @apply font-normal;
 }
 
 .dark {
@@ -132,11 +138,6 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* Derived at the document root so native and portaled surfaces use the same text tone. */
-:root {
-  --onesync-danger-foreground: color-mix(in oklch, var(--destructive) 80%, var(--foreground));
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -147,12 +148,6 @@
   html {
     @apply font-sans;
   }
-}
-:root {
-  @apply [font-synthesis:none] [text-rendering:optimizeLegibility];
-  -webkit-font-smoothing: antialiased;
-  @apply [-moz-osx-font-smoothing:grayscale] [font-optical-sizing:auto];
-  @apply font-normal;
 }
 
 * {

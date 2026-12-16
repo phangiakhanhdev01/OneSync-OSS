@@ -102,7 +102,7 @@ describe('OneSync desktop flows', () => {
   it('keeps the application status bar across pages and separates the Overview metrics', async () => {
     const statusBar = await $('.app-status-bar')
     await statusBar.waitForDisplayed()
-    assert.match(await statusBar.getText(), /No profiles watching folders/)
+    assert.match(await statusBar.getText(), /No active profiles/)
     assert.match(await statusBar.getText(), /No issues/)
     assert.equal((await $$('.dashboard-metric-card')).length, 4)
     const firstRun = $('.overview-sync-card--first-run')
@@ -133,7 +133,7 @@ describe('OneSync desktop flows', () => {
     await appearance.$('[role="combobox"][aria-label="Theme"]').waitForDisplayed()
     const remoteSection = $('section[aria-labelledby="settings-remote-access-title"]')
     await remoteSection.$('[role="switch"][aria-label="Remote access"]').waitForDisplayed()
-    await remoteSection.$('button=Create Administrator').waitForDisplayed()
+    await remoteSection.$('button=Create admin').waitForDisplayed()
 
     await resizeViewport(390, 844)
     for (const label of ['Overview', 'Profiles', 'History', 'Settings', 'About']) {
@@ -481,7 +481,7 @@ describe('OneSync desktop flows', () => {
     await modeHelpPopover.waitForDisplayed()
     assert.equal(
       (await modeHelpPopover.getText()).trim(),
-      'Copies changes from Source to Destination. Source is authoritative; deletions are not propagated and empty folders are not copied.',
+      'Copy changes from the source folder to the destination. Deletions and empty folders are not copied.',
     )
     assert.equal(await $('div.profile-editor-advanced-fields').isExisting(), false)
     await $('button=Advanced').click()
@@ -605,7 +605,10 @@ describe('OneSync desktop flows', () => {
     await compareHelpButton.click()
     const compareHelpPopover = await $('.onesync-help-popover')
     await compareHelpPopover.waitForDisplayed()
-    assert.match(await compareHelpPopover.getText(), /file size and modified time/)
+    assert.match(
+      await compareHelpPopover.getText(),
+      /file size and when each file was last changed/,
+    )
     await $('.app-titlebar').moveTo()
     await browser.pause(300)
     await $('button=Basics').click()
@@ -646,24 +649,18 @@ describe('OneSync desktop flows', () => {
       },
     )
     const statusBar = await $('.app-status-bar')
-    await browser.waitUntil(
-      async () => /Profiles watching folders: 1/.test(await statusBar.getText()),
-      {
-        timeout: 15000,
-        interval: 250,
-        timeoutMsg: 'The global status bar did not report the running profile.',
-      },
-    )
+    await browser.waitUntil(async () => /Active profiles: 1/.test(await statusBar.getText()), {
+      timeout: 15000,
+      interval: 250,
+      timeoutMsg: 'The global status bar did not report the running profile.',
+    })
 
     await $('button=Pause all').click()
-    await browser.waitUntil(
-      async () => /No profiles watching folders/.test(await statusBar.getText()),
-      {
-        timeout: 15000,
-        interval: 250,
-        timeoutMsg: 'The global status bar did not return to idle after pausing.',
-      },
-    )
+    await browser.waitUntil(async () => /No active profiles/.test(await statusBar.getText()), {
+      timeout: 15000,
+      interval: 250,
+      timeoutMsg: 'The global status bar did not return to idle after pausing.',
+    })
 
     const overviewWindowSize = await readViewport(browser)
     await $('button[aria-label="Overview"]').click()

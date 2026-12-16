@@ -33,7 +33,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `bitflags` | `2.13.2` | `MIT OR Apache-2.0` | The Rust Project Developers | <https://github.com/bitflags/bitflags> |
 | `blake2` | `0.11.0` | `MIT OR Apache-2.0` | RustCrypto Developers | <https://github.com/RustCrypto/hashes> |
 | `block-buffer` | `0.12.2` | `MIT OR Apache-2.0` | RustCrypto Developers | <https://github.com/RustCrypto/utils> |
-| `brotli` | `9.1.5` | `BSD-3-Clause AND MIT` | Daniel Reiter Horn; The Brotli Authors | <https://github.com/dropbox/rust-brotli> |
+| `brotli` | `9.1.6` | `BSD-3-Clause AND MIT` | Daniel Reiter Horn; The Brotli Authors | <https://github.com/dropbox/rust-brotli> |
 | `brotli-decompressor` | `6.4.2` | `BSD-3-Clause/MIT` | Daniel Reiter Horn; The Brotli Authors | <https://github.com/dropbox/rust-brotli-decompressor> |
 | `bytemuck` | `1.25.2` | `Zlib OR Apache-2.0 OR MIT` | Lokathor | <https://github.com/Lokathor/bytemuck> |
 | `byteorder` | `1.5.1` | `Unlicense OR MIT` | Andrew Gallant | <https://github.com/BurntSushi/byteorder> |
@@ -55,7 +55,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `crypto-common` | `0.2.2` | `MIT OR Apache-2.0` | RustCrypto Developers | <https://github.com/RustCrypto/traits> |
 | `cssparser` | `0.38.0` | `MPL-2.0` | Simon Sapin | <https://github.com/servo/rust-cssparser> |
 | `cssparser-macros` | `0.7.1` | `MPL-2.0` | Simon Sapin | <https://github.com/servo/rust-cssparser> |
-| `ctor` | `1.0.14` | `Apache-2.0 OR MIT` | Matt Mastracci | <https://github.com/mmastrac/linktime> |
+| `ctor` | `1.0.15` | `Apache-2.0 OR MIT` | Matt Mastracci | <https://github.com/mmastrac/linktime> |
 | `ctutils` | `0.4.9` | `Apache-2.0 OR MIT` | RustCrypto Developers | <https://github.com/RustCrypto/utils> |
 | `darling` | `0.24.1` | `MIT` | Ted Driggs | <https://github.com/TedDriggs/darling> |
 | `darling_core` | `0.24.1` | `MIT` | Ted Driggs | <https://github.com/TedDriggs/darling> |
@@ -362,53 +362,53 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `@maskito/core` | `5.7.0` | `Apache-2.0` | Nikita Barsukov | <https://github.com/taiga-family/maskito> |
 | `@maskito/kit` | `5.7.0` | `Apache-2.0` | Nikita Barsukov | <https://github.com/taiga-family/maskito> |
 | `@maskito/react` | `5.7.0` | `Apache-2.0` | Georgiy Lunin | <https://github.com/taiga-family/maskito> |
-| `@radix-ui/react-accessible-icon` | `1.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-accordion` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-alert-dialog` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-accessible-icon` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-accordion` | `1.3.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-alert-dialog` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-arrow` | `1.1.20` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-aspect-ratio` | `1.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-avatar` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-checkbox` | `1.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-collapsible` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-checkbox` | `1.4.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-collapsible` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-collection` | `1.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-compose-refs` | `1.1.7` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-context` | `1.3.2` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-context-menu` | `2.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-dialog` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-context-menu` | `2.5.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-dialog` | `1.3.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-direction` | `1.2.2` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-dismissable-layer` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-dropdown-menu` | `2.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-dropdown-menu` | `2.3.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-focus-guards` | `1.2.2` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-focus-scope` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-form` | `0.3.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-hover-card` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-id` | `1.1.6` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-form` | `0.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-hover-card` | `1.3.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-id` | `1.1.7` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-label` | `2.1.20` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-menu` | `2.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-menubar` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-navigation-menu` | `1.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-one-time-password-field` | `0.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-password-toggle-field` | `0.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-popover` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-popper` | `1.4.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-portal` | `1.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-presence` | `1.1.13` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-menu` | `2.3.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-menubar` | `1.3.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-navigation-menu` | `1.4.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-one-time-password-field` | `0.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-password-toggle-field` | `0.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-popover` | `1.4.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-popper` | `1.5.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-portal` | `1.3.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-presence` | `1.1.14` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-primitive` | `2.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-progress` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-radio-group` | `1.5.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-roving-focus` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-scroll-area` | `1.4.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-select` | `2.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-radio-group` | `1.5.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-roving-focus` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-scroll-area` | `1.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-select` | `2.5.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-separator` | `1.2.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-slider` | `1.6.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-slider` | `1.7.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-slot` | `1.5.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-switch` | `1.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-tabs` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-toast` | `1.3.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-switch` | `1.4.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-tabs` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-toast` | `1.3.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-toggle` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-toggle-group` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-toolbar` | `1.2.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-tooltip` | `1.4.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-toggle-group` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-toolbar` | `1.2.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-tooltip` | `1.5.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-use-callback-ref` | `1.1.7` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-use-controllable-state` | `1.3.3` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-use-effect-event` | `0.0.7` | `MIT` |  | <https://github.com/radix-ui/primitives> |
@@ -416,7 +416,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `@radix-ui/react-use-is-hydrated` | `0.1.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-use-layout-effect` | `1.1.6` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-use-previous` | `1.1.6` | `MIT` |  | <https://github.com/radix-ui/primitives> |
-| `@radix-ui/react-use-size` | `1.1.7` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `@radix-ui/react-use-size` | `1.1.8` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/react-visually-hidden` | `1.2.16` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@radix-ui/utils` | `0.0.5` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `@tanstack/react-store` | `0.11.4` | `MIT` | Tanner Linsley | <https://github.com/TanStack/store> |
@@ -436,8 +436,8 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `detect-node-es` | `1.1.0` | `MIT` | Ilya Kantor | <https://github.com/thekashey/detect-node> |
 | `get-nonce` | `1.0.1` | `MIT` | Anton Korzunov | <https://github.com/theKashey/get-nonce> |
 | `input-otp` | `1.5.0` | `MIT` | Guilherme Rodz | <https://github.com/guilhermerodz/input-otp> |
-| `lucide-react` | `1.92.0` | `ISC` | Eric Fennis | <https://github.com/lucide-icons/lucide> |
-| `radix-ui` | `1.8.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
+| `lucide-react` | `1.93.0` | `ISC` | Eric Fennis | <https://github.com/lucide-icons/lucide> |
+| `radix-ui` | `1.9.0` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `react` | `19.3.1` | `MIT` |  | <https://github.com/react/react> |
 | `react-day-picker` | `10.0.3` | `MIT` | Giampaolo Bellavite | <https://github.com/gpbl/react-day-picker> |
 | `react-dom` | `19.3.1` | `MIT` |  | <https://github.com/react/react> |
@@ -785,7 +785,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ### Text 7: `LICENSE`
 
-Used by: `Cargo alloc-no-stdlib@3.0.0`, `Cargo alloc-stdlib@0.3.0`, `Cargo brotli-decompressor@6.4.2`, `Cargo brotli@9.1.5`
+Used by: `Cargo alloc-no-stdlib@3.0.0`, `Cargo alloc-stdlib@0.3.0`, `Cargo brotli-decompressor@6.4.2`, `Cargo brotli@9.1.6`
 
 ````text
 Copyright (c) 2016 Dropbox, Inc.
@@ -2070,7 +2070,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 26: `LICENSE.MIT`
 
-Used by: `Cargo brotli@9.1.5`
+Used by: `Cargo brotli@9.1.6`
 
 ````text
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -4119,7 +4119,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ### Text 45: `LICENSE-APACHE`
 
-Used by: `Cargo ctor@1.0.14`, `Cargo dpi@0.1.2`, `Cargo tao@0.38.0`
+Used by: `Cargo ctor@1.0.15`, `Cargo dpi@0.1.2`, `Cargo tao@0.38.0`
 
 ````text
 Apache License
@@ -4327,7 +4327,7 @@ Apache License
 
 ### Text 46: `LICENSE-MIT`
 
-Used by: `Cargo ctor@1.0.14`, `Cargo tinyvec@1.13.3`
+Used by: `Cargo ctor@1.0.15`, `Cargo tinyvec@1.13.3`
 
 ````text
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -15406,7 +15406,7 @@ Used by: `npm @maskito/core@5.7.0`, `npm @maskito/kit@5.7.0`, `npm @maskito/reac
 
 ### Text 234: `LICENSE`
 
-Used by: `npm @radix-ui/react-accessible-icon@1.2.3`, `npm @radix-ui/react-accordion@1.3.4`, `npm @radix-ui/react-alert-dialog@1.2.4`, `npm @radix-ui/react-arrow@1.1.20`, `npm @radix-ui/react-aspect-ratio@1.2.3`, `npm @radix-ui/react-avatar@1.3.4`, `npm @radix-ui/react-checkbox@1.4.4`, `npm @radix-ui/react-collapsible@1.2.4`, `npm @radix-ui/react-collection@1.2.3`, `npm @radix-ui/react-compose-refs@1.1.7`, `npm @radix-ui/react-context-menu@2.4.4`, `npm @radix-ui/react-context@1.3.2`, `npm @radix-ui/react-dialog@1.3.4`, `npm @radix-ui/react-direction@1.2.2`, `npm @radix-ui/react-dismissable-layer@1.2.4`, `npm @radix-ui/react-dropdown-menu@2.2.4`, `npm @radix-ui/react-focus-guards@1.2.2`, `npm @radix-ui/react-focus-scope@1.3.4`, `npm @radix-ui/react-form@0.3.3`, `npm @radix-ui/react-hover-card@1.2.4`, `npm @radix-ui/react-id@1.1.6`, `npm @radix-ui/react-label@2.1.20`, `npm @radix-ui/react-menu@2.2.4`, `npm @radix-ui/react-menubar@1.2.4`, `npm @radix-ui/react-navigation-menu@1.4.4`, `npm @radix-ui/react-one-time-password-field@0.2.4`, `npm @radix-ui/react-password-toggle-field@0.2.4`, `npm @radix-ui/react-popover@1.3.4`, `npm @radix-ui/react-popper@1.4.3`, `npm @radix-ui/react-portal@1.2.3`, `npm @radix-ui/react-presence@1.1.13`, `npm @radix-ui/react-primitive@2.2.3`, `npm @radix-ui/react-progress@1.2.4`, `npm @radix-ui/react-radio-group@1.5.4`, `npm @radix-ui/react-roving-focus@1.2.4`, `npm @radix-ui/react-scroll-area@1.4.3`, `npm @radix-ui/react-select@2.4.4`, `npm @radix-ui/react-separator@1.2.3`, `npm @radix-ui/react-slider@1.6.4`, `npm @radix-ui/react-slot@1.5.3`, `npm @radix-ui/react-switch@1.4.4`, `npm @radix-ui/react-tabs@1.2.4`, `npm @radix-ui/react-toast@1.3.4`, `npm @radix-ui/react-toggle-group@1.2.4`, `npm @radix-ui/react-toggle@1.2.4`, `npm @radix-ui/react-toolbar@1.2.4`, `npm @radix-ui/react-tooltip@1.4.4`, `npm @radix-ui/react-use-callback-ref@1.1.7`, `npm @radix-ui/react-use-controllable-state@1.3.3`, `npm @radix-ui/react-use-effect-event@0.0.7`, `npm @radix-ui/react-use-escape-keydown@1.1.8`, `npm @radix-ui/react-use-is-hydrated@0.1.5`, `npm @radix-ui/react-use-layout-effect@1.1.6`, `npm @radix-ui/react-use-previous@1.1.6`, `npm @radix-ui/react-use-size@1.1.7`, `npm @radix-ui/react-visually-hidden@1.2.16`, `npm @radix-ui/utils@0.0.5`, `npm radix-ui@1.8.4`
+Used by: `npm @radix-ui/react-accessible-icon@1.2.4`, `npm @radix-ui/react-accordion@1.3.5`, `npm @radix-ui/react-alert-dialog@1.2.5`, `npm @radix-ui/react-arrow@1.1.20`, `npm @radix-ui/react-aspect-ratio@1.2.3`, `npm @radix-ui/react-avatar@1.3.4`, `npm @radix-ui/react-checkbox@1.4.5`, `npm @radix-ui/react-collapsible@1.2.5`, `npm @radix-ui/react-collection@1.2.3`, `npm @radix-ui/react-compose-refs@1.1.7`, `npm @radix-ui/react-context-menu@2.5.0`, `npm @radix-ui/react-context@1.3.2`, `npm @radix-ui/react-dialog@1.3.5`, `npm @radix-ui/react-direction@1.2.2`, `npm @radix-ui/react-dismissable-layer@1.2.4`, `npm @radix-ui/react-dropdown-menu@2.3.0`, `npm @radix-ui/react-focus-guards@1.2.2`, `npm @radix-ui/react-focus-scope@1.3.4`, `npm @radix-ui/react-form@0.3.4`, `npm @radix-ui/react-hover-card@1.3.0`, `npm @radix-ui/react-id@1.1.7`, `npm @radix-ui/react-label@2.1.20`, `npm @radix-ui/react-menu@2.3.0`, `npm @radix-ui/react-menubar@1.3.0`, `npm @radix-ui/react-navigation-menu@1.4.5`, `npm @radix-ui/react-one-time-password-field@0.2.5`, `npm @radix-ui/react-password-toggle-field@0.2.5`, `npm @radix-ui/react-popover@1.4.0`, `npm @radix-ui/react-popper@1.5.0`, `npm @radix-ui/react-portal@1.3.0`, `npm @radix-ui/react-presence@1.1.14`, `npm @radix-ui/react-primitive@2.2.3`, `npm @radix-ui/react-progress@1.2.4`, `npm @radix-ui/react-radio-group@1.5.5`, `npm @radix-ui/react-roving-focus@1.2.5`, `npm @radix-ui/react-scroll-area@1.4.4`, `npm @radix-ui/react-select@2.5.0`, `npm @radix-ui/react-separator@1.2.3`, `npm @radix-ui/react-slider@1.7.0`, `npm @radix-ui/react-slot@1.5.3`, `npm @radix-ui/react-switch@1.4.5`, `npm @radix-ui/react-tabs@1.2.5`, `npm @radix-ui/react-toast@1.3.5`, `npm @radix-ui/react-toggle-group@1.2.5`, `npm @radix-ui/react-toggle@1.2.4`, `npm @radix-ui/react-toolbar@1.2.5`, `npm @radix-ui/react-tooltip@1.5.0`, `npm @radix-ui/react-use-callback-ref@1.1.7`, `npm @radix-ui/react-use-controllable-state@1.3.3`, `npm @radix-ui/react-use-effect-event@0.0.7`, `npm @radix-ui/react-use-escape-keydown@1.1.8`, `npm @radix-ui/react-use-is-hydrated@0.1.5`, `npm @radix-ui/react-use-layout-effect@1.1.6`, `npm @radix-ui/react-use-previous@1.1.6`, `npm @radix-ui/react-use-size@1.1.8`, `npm @radix-ui/react-visually-hidden@1.2.16`, `npm @radix-ui/utils@0.0.5`, `npm radix-ui@1.9.0`
 
 ````text
 MIT License
@@ -15869,7 +15869,7 @@ SOFTWARE.
 
 ### Text 245: `LICENSE`
 
-Used by: `npm lucide-react@1.92.0`
+Used by: `npm lucide-react@1.93.0`
 
 ````text
 ISC License

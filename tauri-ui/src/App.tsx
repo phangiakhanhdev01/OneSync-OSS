@@ -165,7 +165,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { FieldDescription, FieldError, FieldGroup } from '@/components/ui/field'
+import { FieldError, FieldGroup } from '@/components/ui/field'
 import { InputGroupButton } from '@/components/ui/input-group'
 import {
   Sidebar,
@@ -3012,7 +3012,6 @@ function ProfileEditorDialog({
                     >
                       <Dropdown
                         aria-label={t(locale, 'dialog.mode')}
-                        aria-describedby="profile-sync-mode-description"
                         value={t(
                           locale,
                           draft.mode === 'two-way'
@@ -3031,13 +3030,6 @@ function ProfileEditorDialog({
                         <Option value="two-way">{t(locale, 'profile.mode_two_way')}</Option>
                       </Dropdown>
                     </ProfileEditorHelpField>
-                    <FieldDescription
-                      id="profile-sync-mode-description"
-                      data-text-size={200}
-                      className="profile-editor-choice__hint"
-                    >
-                      {t(locale, 'profile.mode_behavior_note')}
-                    </FieldDescription>
                   </div>
                   {draft.mode === 'two-way' && (
                     <div className="profile-editor-choice">

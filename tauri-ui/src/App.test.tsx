@@ -295,7 +295,7 @@ describe('OneSync application shell', () => {
     expect(screen.getByText('Total file copies')).toBeTruthy()
     expect(screen.getByText('3')).toBeTruthy()
     expect(screen.getByText('28')).toBeTruthy()
-    expect(screen.getByText('Running profiles')).toBeTruthy()
+    expect(screen.getByText('Active profiles')).toBeTruthy()
     expect(screen.getByText('Total profiles')).toBeTruthy()
     expect(container.querySelectorAll('.dashboard-metric-card')).toHaveLength(4)
     expect(container.querySelector('.overview-sync-card__label')).toBeNull()
@@ -343,7 +343,7 @@ describe('OneSync application shell', () => {
 
     const statusBar = screen.getByRole('group', { name: 'Application status' })
     expect(statusBar.textContent).toContain('Network signal: online')
-    expect(statusBar.textContent).toContain('No profiles watching folders')
+    expect(statusBar.textContent).toContain('No active profiles')
     expect(statusBar.textContent).toContain('No issues')
     expect(screen.getByRole('status', { name: 'Network signal: online' })).toBeTruthy()
     expect(container.querySelector('.app-status-bar + .visually-hidden')?.textContent).toContain(
@@ -676,7 +676,7 @@ describe('OneSync application shell', () => {
     expect(await screen.findByRole('heading', { name: 'Profiles' })).toBeTruthy()
   })
 
-  it('shows_mode_consequences_inline_and_keeps_advanced_profile_fields_in_a_fixed_tab', async () => {
+  it('keeps_profile_help_on_demand_and_advanced_fields_in_a_fixed_tab', async () => {
     desktopApi.isDesktopRuntime.mockReturnValue(true)
     desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '1.0.5', portable: false })
     desktopApi.getRuntimeStatus.mockResolvedValue({ profiles: 0, running: 0, lastUpdated: null })
@@ -701,17 +701,10 @@ describe('OneSync application shell', () => {
     expect(
       basicsPanel.querySelector('#profile-editor-panel-basic')?.getAttribute('data-slot'),
     ).toBe('field-group')
-    expect(document.querySelector('.profile-editor-choice__hint')?.textContent).toContain(
-      'does not sync deletions or empty folders',
-    )
+    expect(screen.queryByText('OneSync does not sync deletions or empty folders.')).toBeNull()
     const modeHelp = screen.getByRole('button', { name: 'Help for Synchronization mode' })
-    expect(
-      screen
-        .getByRole('combobox', { name: 'Synchronization mode' })
-        .getAttribute('aria-describedby'),
-    ).toBe('profile-sync-mode-description')
     fireEvent.click(modeHelp)
-    expect(await screen.findByText(/Source is authoritative/)).toBeTruthy()
+    expect(await screen.findByText(/Copy changes from the source folder/)).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Conflict policy' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Compare mode' })).toBeNull()
 
@@ -725,15 +718,15 @@ describe('OneSync application shell', () => {
     expect(screen.getByRole('button', { name: 'Help for Compare mode' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Maximum file size (MB)' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Help for Maximum file size (MB)' })).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Maximum concurrent files' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Help for Maximum concurrent files' })).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Files to process at once' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Help for Files to process at once' }))
+    expect(await screen.findByText(/16 files at once per profile/i)).toBeTruthy()
+    expect(screen.getByText(/32 files at once/i)).toBeTruthy()
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Basics' }), { button: 0 })
     fireEvent.click(screen.getByRole('combobox', { name: 'Synchronization mode' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Two-way' }))
-    expect(document.querySelector('.profile-editor-choice__hint')?.textContent).toContain(
-      'does not sync deletions or empty folders',
-    )
+    expect(screen.queryByText('OneSync does not sync deletions or empty folders.')).toBeNull()
     expect(screen.getByRole('combobox', { name: 'Conflict policy' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Help for Conflict policy' })).toBeTruthy()
   })
@@ -1184,7 +1177,7 @@ describe('OneSync application shell', () => {
     expect(progressBar.getAttribute('aria-valuemax')).toBe('4')
     act(() => emitProgress?.({ ...copyingProgress, watchersDegraded: 1 }))
     expect(
-      await screen.findByText('File monitoring is degraded, OneSync is restoring it.'),
+      await screen.findByText('File watching stopped. OneSync is trying to restore it.'),
     ).toBeTruthy()
 
     act(() =>
@@ -1716,7 +1709,7 @@ describe('OneSync application shell', () => {
       name: 'Launch at sign-in',
     }) as HTMLButtonElement
     const startInTray = screen.getByRole('switch', {
-      name: 'Minimize to the system tray',
+      name: 'Hide to tray when closing',
     }) as HTMLButtonElement
     expect(screen.getByText('Loading saved preferences…')).toBeTruthy()
     expect(themeDropdown.disabled).toBe(true)
@@ -1762,7 +1755,7 @@ describe('OneSync application shell', () => {
         (screen.getByRole('switch', { name: 'Launch at sign-in' }) as HTMLButtonElement).disabled,
       ).toBe(false)
       expect(
-        (screen.getByRole('switch', { name: 'Minimize to the system tray' }) as HTMLButtonElement)
+        (screen.getByRole('switch', { name: 'Hide to tray when closing' }) as HTMLButtonElement)
           .disabled,
       ).toBe(false)
     })
@@ -2254,7 +2247,7 @@ describe('OneSync application shell', () => {
     expect(await screen.findByRole('heading', { name: 'OneSync' })).toBeTruthy()
     expect(screen.getByText('Version 0.3.0')).toBeTruthy()
     expect(screen.getByText('Installed mode')).toBeTruthy()
-    expect(screen.getByText('OneSync app data folder')).toBeTruthy()
+    expect(screen.queryByText('OneSync app data folder')).toBeNull()
     expect(document.querySelector('.about-card')).toBeNull()
     expect(document.querySelector('.about-info-grid')).toBeNull()
     expect(
@@ -2265,6 +2258,18 @@ describe('OneSync application shell', () => {
         'Default to English while preserving saved language and regional preferences.',
       ),
     ).toBeTruthy()
+  })
+
+  it('does not display data-folder information in About', async () => {
+    desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '1.0.7', portable: true })
+    desktopApi.isDesktopRuntime.mockReturnValue(true)
+    desktopApi.getSettings.mockResolvedValue({ theme: 'light', language: 'en' })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'About' }))
+    expect(await screen.findByText('Portable mode')).toBeTruthy()
+    expect(screen.queryByText('Data folder')).toBeNull()
+    expect(screen.queryByText('OneSyncData beside the app')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Help for OneSync' })).toBeNull()
   })
 
   it('offers a discoverable on-demand sync guide in About', async () => {
@@ -2281,9 +2286,7 @@ describe('OneSync application shell', () => {
     fireEvent.click(guideToggle)
 
     expect(await screen.findByRole('heading', { name: 'Quick guide to OneSync' })).toBeTruthy()
-    expect(
-      screen.getByText(/OneSync does not propagate deletions or copy empty folders/),
-    ).toBeTruthy()
+    expect(screen.getByText(/OneSync does not copy deletions or empty folders/)).toBeTruthy()
     expect(screen.getByRole('dialog')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hide sync guide' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -2301,7 +2304,7 @@ describe('OneSync application shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hướng dẫn đồng bộ' }))
 
     expect(
-      await screen.findByText(/Một chiều lấy thư mục nguồn làm chuẩn\. Hai chiều đối chiếu/),
+      await screen.findByText(/Một chiều lấy thư mục nguồn làm chuẩn\. Hai chiều kiểm tra/),
     ).toBeTruthy()
     expect(screen.queryByText(/One-way|Two-way/)).toBeNull()
   })
@@ -2338,7 +2341,7 @@ describe('OneSync application shell', () => {
     expect(
       await screen.findByRole('heading', { name: 'Sửa lỗi giao diện và đồng bộ' }),
     ).toBeTruthy()
-    expect(screen.getByText('Thư mục dữ liệu ứng dụng OneSync')).toBeTruthy()
+    expect(screen.queryByText('Thư mục dữ liệu ứng dụng OneSync')).toBeNull()
     expect(
       screen.getByText(
         'Mặc định dùng tiếng Anh, đồng thời giữ lựa chọn ngôn ngữ và định dạng vùng đã lưu.',
@@ -2374,7 +2377,7 @@ describe('OneSync application shell', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'About' }))
 
-    expect(await screen.findByText('OneSync app data folder')).toBeTruthy()
+    expect(await screen.findByText('Installed mode')).toBeTruthy()
     expect(
       screen.getByRole('heading', { name: 'Interface and synchronization fixes' }),
     ).toBeTruthy()
@@ -2583,7 +2586,7 @@ describe('OneSync application shell', () => {
 
     const alertDialog = screen.getByRole('alertdialog')
     const description = document.getElementById(alertDialog.getAttribute('aria-describedby')!)
-    expect(description?.textContent).toContain('Only the profile settings will be removed')
+    expect(description?.textContent).toContain('Your folders, files, and sync history will stay.')
     const cancelDelete = within(alertDialog).getByRole('button', { name: 'Cancel' })
     expect(document.activeElement).toBe(cancelDelete)
     fireEvent.click(cancelDelete)
@@ -2594,9 +2597,7 @@ describe('OneSync application shell', () => {
     fireEvent.click(deleteTrigger)
 
     expect(
-      screen.getByText(
-        'Delete Archive? Only the profile settings will be removed, both folders and their files will stay untouched. Sync history will be kept.',
-      ),
+      screen.getByText('Delete Archive? Your folders, files, and sync history will stay.'),
     ).toBeTruthy()
     expect(desktopApi.deleteProfile).not.toHaveBeenCalled()
     const confirmDelete = screen.getByRole('button', { name: 'Delete profile' })
@@ -3515,13 +3516,13 @@ describe('OneSync application shell', () => {
 
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getByRole('heading', { name: 'Legacy migration' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Import old data' })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Import settings' }))
 
     expect(dialogApi.open).toHaveBeenCalled()
     expect(
       await screen.findByText(
-        'Đã nhập cài đặt, 1 hồ sơ, 5 sự kiện lịch sử, đã giữ lại bộ đếm đồng bộ',
+        'Đã nhập cài đặt, 1 hồ sơ và 5 sự kiện lịch sử. Bộ đếm: đã giữ lại bộ đếm đồng bộ.',
       ),
     ).toBeTruthy()
     expect(desktopApi.importLegacySettings).toHaveBeenCalledWith('C:/OneSyncData/settings.json')
@@ -3656,7 +3657,7 @@ describe('OneSync application shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Help for Pairing code' }))
     expect(
       screen.getByText(
-        'Pairing codes renew every 5 minutes without ending existing browser sessions. Sessions last 12 hours, including after you close the browser. Pairing again in the same browser replaces its current session.',
+        'The code changes every 5 minutes without ending existing sessions. A session lasts 12 hours, even if you close the browser. Using a new code replaces the session in that browser.',
       ),
     ).toBeTruthy()
     expect(desktopApi.setRemoteAccessEnabled).toHaveBeenCalledWith(true)
@@ -3704,12 +3705,12 @@ describe('OneSync application shell', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create Administrator' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create admin' }))
     const createDialog = await screen.findByRole('dialog')
     expect(
       (
         within(createDialog).getByRole('textbox', {
-          name: 'Administrator username',
+          name: 'Username',
         }) as HTMLInputElement
       ).placeholder,
     ).toBe('e.g., onesync-admin')
@@ -3719,31 +3720,28 @@ describe('OneSync application shell', () => {
     expect(
       (within(createDialog).getByLabelText('Confirm password') as HTMLInputElement).placeholder,
     ).toBe('Enter password again')
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Create Administrator' }))
+    fireEvent.click(within(createDialog).getByRole('button', { name: 'Create admin' }))
     expect(await within(createDialog).findByRole('alert')).toBeTruthy()
 
-    fireEvent.change(
-      within(createDialog).getByRole('textbox', { name: 'Administrator username' }),
-      {
-        target: { value: 'owner' },
-      },
-    )
+    fireEvent.change(within(createDialog).getByRole('textbox', { name: 'Username' }), {
+      target: { value: 'owner' },
+    })
     fireEvent.change(within(createDialog).getByLabelText('Password'), {
       target: { value: 'correct horse battery staple' },
     })
     fireEvent.change(within(createDialog).getByLabelText('Confirm password'), {
       target: { value: 'correct horse battery staple' },
     })
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Create Administrator' }))
+    fireEvent.click(within(createDialog).getByRole('button', { name: 'Create admin' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     expect(desktopApi.createInitialRemoteAdministrator).toHaveBeenCalledWith(
       'owner',
       'correct horse battery staple',
     )
-    expect(await screen.findByText(/An Administrator account is configured/)).toBeTruthy()
+    expect(await screen.findByText(/An admin account is ready/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Help for Remote accounts' }))
-    expect(screen.getByText(/Guests continue to use the pairing code/)).toBeTruthy()
+    expect(screen.getByText(/Guests use a pairing code/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }))
     const resetDialog = await screen.findByRole('dialog')
@@ -3753,7 +3751,7 @@ describe('OneSync application shell', () => {
     expect(
       (within(resetDialog).getByLabelText('Confirm password') as HTMLInputElement).placeholder,
     ).toBe('Enter password again')
-    fireEvent.change(within(resetDialog).getByRole('textbox', { name: 'Administrator username' }), {
+    fireEvent.change(within(resetDialog).getByRole('textbox', { name: 'Username' }), {
       target: { value: 'owner' },
     })
     fireEvent.change(within(resetDialog).getByLabelText('New password'), {
@@ -3834,7 +3832,7 @@ describe('OneSync application shell', () => {
 
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(await screen.findByRole('switch', { name: 'Minimize to the system tray' }))
+    fireEvent.click(await screen.findByRole('switch', { name: 'Hide to tray when closing' }))
 
     await waitFor(() =>
       expect(desktopApi.updateApplicationPreferences).toHaveBeenCalledWith(false, true),
@@ -4033,7 +4031,7 @@ describe('OneSync application shell', () => {
     await waitFor(() => {
       expect(
         screen
-          .getByRole('switch', { name: 'Minimize to the system tray' })
+          .getByRole('switch', { name: 'Hide to tray when closing' })
           .getAttribute('aria-checked'),
       ).toBe(String(true))
     })
@@ -4066,7 +4064,7 @@ describe('OneSync application shell', () => {
       ),
     ).toBeTruthy()
     expect(
-      (screen.getByRole('switch', { name: 'Minimize to the system tray' }) as HTMLInputElement)
+      (screen.getByRole('switch', { name: 'Hide to tray when closing' }) as HTMLInputElement)
         .disabled,
     ).toBe(false)
   })
@@ -4128,7 +4126,7 @@ describe('OneSync application shell', () => {
     expect(launchAtLogin.getAttribute('aria-checked')).toBe(String(false))
     expect(
       screen
-        .getByRole('switch', { name: 'Minimize to the system tray' })
+        .getByRole('switch', { name: 'Hide to tray when closing' })
         .getAttribute('aria-checked'),
     ).toBe(String(true))
   })
@@ -4196,7 +4194,7 @@ describe('OneSync application shell', () => {
       'Saved settings were recovered from a backup.',
       'Could not sync file',
       'Could not scan folder',
-      'File monitoring was interrupted, OneSync is restoring it.',
+      'File watching stopped. OneSync is trying to restore it.',
       'Sync paused',
       'Sync completed with 1 file errors: 2 copied',
       'Sync completed: 3 copied, 2 skipped',
