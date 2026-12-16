@@ -63,6 +63,8 @@ jobs:
   windows-artifacts:
     name: Build and upload Tauri Windows artifacts
     needs: [checks]
+    # Manual runs skip release-tag. Require successful checks rather than all transitive ancestors.
+    if: ${{ !cancelled() && needs.checks.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 60
     environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'oss-release-signing' || 'manual-packaging' }}
