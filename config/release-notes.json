@@ -2,6 +2,29 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.7",
+      "date": "2026-12-16",
+      "draft": false,
+      "title": {
+        "en": "Desktop navigation and History improvements",
+        "vi": "Cải tiến điều hướng Desktop và Lịch sử"
+      },
+      "items": {
+        "en": [
+          "The Desktop sidebar uses consistent colors when expanded, collapsed, or horizontal.",
+          "Scrolling back up restores controls on compact Desktop layouts.",
+          "History filters are easier to use, with working month and year selection.",
+          "Updated compatible npm and Cargo dependencies."
+        ],
+        "vi": [
+          "Thanh bên Desktop đồng nhất màu sắc khi mở rộng, thu gọn hoặc nằm ngang.",
+          "Cuộn ngược lên khôi phục các nút điều khiển trong bố cục Desktop nhỏ.",
+          "Bộ lọc Lịch sử gọn hơn và cho phép chọn tháng, năm.",
+          "Cập nhật các gói npm và Cargo tương thích."
+        ]
+      }
+    },
+    {
       "version": "1.0.6",
       "date": "2026-12-15",
       "draft": false,
