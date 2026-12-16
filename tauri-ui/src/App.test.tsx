@@ -193,8 +193,10 @@ describe('OneSync application shell', () => {
     expect(document.querySelector('.app-titlebar__identity .app-titlebar__name')?.textContent).toBe(
       'OneSync',
     )
-    expect(document.querySelector('.app-titlebar .sidebar-collapse-toggle')).toBeNull()
-    expect(document.querySelector('.app-sidebar .sidebar-collapse-toggle')).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: 'Collapse navigation' })
+    expect(toggle.closest('.app-titlebar__leading')).toBeTruthy()
+    expect(navigation.contains(toggle)).toBe(false)
+    expect(toggle.getAttribute('aria-controls')).toBe(navigation.querySelector('ul')?.id)
     expect(document.querySelector('.app-sidebar .brand-mark')).toBeNull()
     expect(document.querySelector('.app-sidebar .brand-name')).toBeNull()
     expect(document.querySelector('.overview-sync-card [data-slot=card-preview]')).toBeTruthy()
@@ -227,6 +229,10 @@ describe('OneSync application shell', () => {
     })
 
     render(<App />)
+    const collapse = screen.getByRole('button', { name: 'Collapse navigation' })
+    fireEvent.doubleClick(collapse.querySelector('svg') ?? collapse)
+    expect(windowApi.currentWindow.toggleMaximize).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole('button', { name: 'Minimize window' }))
     expect(windowApi.currentWindow.minimize).toHaveBeenCalledOnce()
 

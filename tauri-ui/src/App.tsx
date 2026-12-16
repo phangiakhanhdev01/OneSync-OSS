@@ -168,7 +168,6 @@ import { FieldDescription, FieldError, FieldGroup } from '@/components/ui/field'
 import { InputGroupButton } from '@/components/ui/input-group'
 import {
   Sidebar,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -1444,7 +1443,10 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
           className="app-titlebar"
           data-tauri-drag-region
           onDoubleClick={(event) => {
-            if (event.target instanceof Element && event.target.closest('.app-titlebar__controls'))
+            if (
+              event.target instanceof Element &&
+              event.target.closest('button, .app-titlebar__controls')
+            )
               return
             toggleWindowMaximize()
           }}
@@ -1456,6 +1458,30 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
                 {t(locale, 'app.name')}
               </span>
             </div>
+            <Tooltip
+              withArrow
+              content={t(
+                locale,
+                isSidebarCollapsed ? 'nav.expand_sidebar' : 'nav.collapse_sidebar',
+              )}
+              relationship="label"
+            >
+              <Button
+                className="sidebar-collapse-toggle"
+                appearance="subtle"
+                size="small"
+                icon={
+                  isSidebarCollapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />
+                }
+                aria-label={t(
+                  locale,
+                  isSidebarCollapsed ? 'nav.expand_sidebar' : 'nav.collapse_sidebar',
+                )}
+                aria-expanded={!isSidebarCollapsed}
+                aria-controls="app-primary-menu"
+                onClick={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
+              />
+            </Tooltip>
           </div>
           {getDesktopWindow() && (
             <div
@@ -1519,32 +1545,6 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
               }
             }}
           >
-            <SidebarHeader className="nav-caption">
-              <Tooltip
-                withArrow
-                content={t(
-                  locale,
-                  isSidebarCollapsed ? 'nav.expand_sidebar' : 'nav.collapse_sidebar',
-                )}
-                relationship="label"
-              >
-                <Button
-                  className="sidebar-collapse-toggle"
-                  appearance="subtle"
-                  size="small"
-                  icon={
-                    isSidebarCollapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />
-                  }
-                  aria-label={t(
-                    locale,
-                    isSidebarCollapsed ? 'nav.expand_sidebar' : 'nav.collapse_sidebar',
-                  )}
-                  aria-expanded={!isSidebarCollapsed}
-                  aria-controls="app-primary-menu"
-                  onClick={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
-                />
-              </Tooltip>
-            </SidebarHeader>
             <SidebarMenu id="app-primary-menu" className="primary-nav__menu">
               {pages.map((item) => {
                 const label = t(locale, `nav.${item.id}`)

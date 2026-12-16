@@ -235,7 +235,7 @@ describe('OneSync desktop flows', () => {
 
     async function setStoredCollapse(collapsed) {
       await resizeViewport(1180, 768)
-      const toggle = $('.app-sidebar .sidebar-collapse-toggle')
+      const toggle = $('.app-titlebar .sidebar-collapse-toggle')
       await toggle.waitForDisplayed()
       if ((await readStoredCollapse()) !== collapsed) {
         await toggle.click()
@@ -252,6 +252,21 @@ describe('OneSync desktop flows', () => {
 
         for (const width of [1440, 1024, 800, 761, 760, 390, 320]) {
           if (!(await resizeViewport(width, 768, 'navigation'))) continue
+          await browser.waitUntil(
+            () =>
+              browser.execute(() => {
+                const frame = document.querySelector('.app-frame')
+                const sidebar = frame.querySelector('.app-sidebar')
+                const forcedRail = matchMedia('(761px <= width <= 1024px)').matches
+                // Resizing starts a short grid transition before the compact rail settles.
+                void sidebar.offsetWidth
+                return (
+                  (frame.dataset.sidebarRail === 'true') === forcedRail &&
+                  !frame.getAnimations().some((animation) => animation.playState === 'running')
+                )
+              }),
+            { timeout: 3000, timeoutMsg: 'Sidebar did not settle after resizing to ' + width },
+          )
           const measurement = await browser.execute(() => {
             const sidebar = document.querySelector('.app-sidebar[data-slot="sidebar"]')
             const navigation = sidebar?.querySelector('.primary-nav')
@@ -259,7 +274,7 @@ describe('OneSync desktop flows', () => {
             const selectedItem = menu?.querySelector(
               '[data-slot="sidebar-menu-button"][aria-current="page"]',
             )
-            const toggle = navigation?.querySelector('.sidebar-collapse-toggle')
+            const toggle = document.querySelector('.app-titlebar .sidebar-collapse-toggle')
             const icon = selectedItem?.querySelector('.onesync-nav-icon')
             const label = selectedItem?.querySelector('.nav-label')
             if (!navigation || !menu || !selectedItem || !icon || !label || !toggle) return null

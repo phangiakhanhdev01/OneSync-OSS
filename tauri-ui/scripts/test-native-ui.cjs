@@ -2263,40 +2263,46 @@ async function run() {
       await capture('shadcn-overview-empty')
       const sidebarToggle = page.getByRole('button', { name: 'Collapse navigation' })
       const measureDesktopSidebar = () =>
-        page.locator('.app-sidebar').evaluate((sidebar) => {
+        page.evaluate(() => {
+          const sidebar = document.querySelector('.app-sidebar')
+          const titlebar = document.querySelector('.app-titlebar')
+          const toggle = titlebar.querySelector('.sidebar-collapse-toggle').getBoundingClientRect()
+          const identity = titlebar.querySelector('.app-titlebar__identity').getBoundingClientRect()
+          const controls = titlebar.querySelector('.app-titlebar__controls').getBoundingClientRect()
           const { top, width } = sidebar.getBoundingClientRect()
-          const toggle = sidebar.querySelector('.sidebar-collapse-toggle').getBoundingClientRect()
           const [first, second] = sidebar.querySelectorAll('.onesync-nav-item')
           const row = first.getBoundingClientRect()
-          const icon = first.querySelector('.onesync-nav-icon').getBoundingClientRect()
           return {
             width,
-            topInset: toggle.top - top,
+            topInset: row.top - top,
             toggleSize: [toggle.width, toggle.height],
-            menuGap: row.top - toggle.bottom,
+            togglePosition: [toggle.left, toggle.top],
+            identityGap: toggle.left - identity.right,
+            beforeWindowControls: toggle.right < controls.left,
             rowHeight: row.height,
             rowGap: second.getBoundingClientRect().top - row.bottom,
-            toggleAlignment: sidebar.classList.contains('app-sidebar--collapsed')
-              ? toggle.x + toggle.width / 2 - (icon.x + icon.width / 2)
-              : toggle.right - row.right,
           }
         })
-      const expectedSidebar = (width) => ({
-        width,
+      const { togglePosition, ...expandedSidebar } = await measureDesktopSidebar()
+      assert.deepEqual(expandedSidebar, {
+        width: 200,
         topInset: 12,
         toggleSize: [32, 32],
-        menuGap: 8,
+        identityGap: 8,
+        beforeWindowControls: true,
         rowHeight: 44,
         rowGap: 4,
-        toggleAlignment: 0,
       })
-      desktopReview.sidebarExpanded = await measureDesktopSidebar()
-      assert.deepEqual(desktopReview.sidebarExpanded, expectedSidebar(200))
+      desktopReview.sidebarExpanded = { ...expandedSidebar, togglePosition }
       await sidebarToggle.click()
       const expandSidebar = page.getByRole('button', { name: 'Expand navigation' })
       await expandSidebar.waitFor()
       desktopReview.sidebarCollapsed = await measureDesktopSidebar()
-      assert.deepEqual(desktopReview.sidebarCollapsed, expectedSidebar(64))
+      assert.deepEqual(desktopReview.sidebarCollapsed, {
+        ...expandedSidebar,
+        width: 64,
+        togglePosition,
+      })
       await page.keyboard.press('Tab')
       await page.keyboard.press('Shift+Tab')
       assert.equal(await expandSidebar.evaluate((button) => button.matches(':focus-visible')), true)
@@ -2592,8 +2598,8 @@ async function run() {
       await page.locator('.app-sidebar .brand-mark, .app-sidebar .brand-name').count(),
       0,
     )
-    assert.equal(await page.locator('.app-titlebar .sidebar-collapse-toggle').count(), 0)
-    assert.equal(await page.locator('.app-sidebar .sidebar-collapse-toggle').count(), 1)
+    assert.equal(await page.locator('.app-titlebar .sidebar-collapse-toggle').count(), 1)
+    assert.equal(await page.locator('.app-sidebar .sidebar-collapse-toggle').count(), 0)
     assert.equal(await page.locator('.app-titlebar__identity img').count(), 1)
     const appTitleIdentity = await page.locator('.app-titlebar__identity').evaluate((identity) => ({
       logoWidth: Math.round(identity.querySelector('img')?.getBoundingClientRect().width ?? 0),
@@ -2732,9 +2738,6 @@ async function run() {
     }
     await page.getByRole('button', { name: 'Profiles', exact: true }).hover()
     collapsedNavigationLayout = await page.evaluate(() => {
-      const sidebarElement = document.querySelector('.app-sidebar')
-      const toggleElement = document.querySelector('.sidebar-collapse-toggle')
-      const iconElement = document.querySelector('.primary-nav .onesync-nav-icon svg')
       const selected = document.querySelector('.primary-nav .onesync-nav-item[aria-current="page"]')
       const selectedIcon = selected?.querySelector('.onesync-nav-icon svg')
       const hovered = document.querySelector(
@@ -2755,25 +2758,6 @@ async function run() {
         )
       }
       return {
-        toggleTopInset:
-          sidebarElement && toggleElement
-            ? Math.round(
-                toggleElement.getBoundingClientRect().top -
-                  sidebarElement.getBoundingClientRect().top,
-              )
-            : null,
-        toggleCenter: toggleElement
-          ? Math.round(
-              toggleElement.getBoundingClientRect().left +
-                toggleElement.getBoundingClientRect().width / 2,
-            )
-          : null,
-        iconCenter: iconElement
-          ? Math.round(
-              iconElement.getBoundingClientRect().left +
-                iconElement.getBoundingClientRect().width / 2,
-            )
-          : null,
         selectedIconVerticalInsetDelta: insetDelta(selected, selectedIcon),
         hoverIconVerticalInsetDelta: insetDelta(hovered, hoveredIcon),
         selectedBorderRadius: selected ? getComputedStyle(selected).borderTopLeftRadius : null,
@@ -2796,12 +2780,7 @@ async function run() {
       }
     })
     assert.ok(
-      collapsedNavigationLayout.toggleCenter !== null &&
-        collapsedNavigationLayout.iconCenter !== null &&
-        Math.abs(collapsedNavigationLayout.toggleCenter - collapsedNavigationLayout.iconCenter) <=
-          2 &&
-        collapsedNavigationLayout.toggleTopInset <= 12 &&
-        collapsedNavigationLayout.selectedIconVerticalInsetDelta !== null &&
+      collapsedNavigationLayout.selectedIconVerticalInsetDelta !== null &&
         collapsedNavigationLayout.selectedIconVerticalInsetDelta <= 1 &&
         collapsedNavigationLayout.hoverIconVerticalInsetDelta !== null &&
         collapsedNavigationLayout.hoverIconVerticalInsetDelta <= 1 &&
@@ -5682,7 +5661,7 @@ async function run() {
       const visibleEnd = visibleStart + navigation.clientWidth
       return {
         navigationToggleDisplay: getComputedStyle(
-          document.querySelector('.app-sidebar .sidebar-collapse-toggle'),
+          document.querySelector('.app-titlebar .sidebar-collapse-toggle'),
         ).display,
         titlebarIdentityDisplay: getComputedStyle(document.querySelector('.app-titlebar__identity'))
           .display,
