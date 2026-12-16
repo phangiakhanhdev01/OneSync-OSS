@@ -28,6 +28,6 @@ Code identifiers, SQL expressions, diagnostics and user data are not UI copy. De
 
 Before submitting copy changes, run the Tauri frontend tests and lint described in [TESTING.md](TESTING.md). Check both languages, English fallback, placeholder values containing braces/quotes, saved language and unchanged regional formatting.
 
-The current Windows CI job in [quality.yml](../.github/workflows/quality.yml) runs Tauri UI/Rust checks and WDIO. Hosted execution and required branch checks must be verified separately; a workflow file alone does not establish merge protection.
+The [Quality workflow](../.github/workflows/quality.yml) calls the shared Windows job for Tauri UI/Rust checks and WDIO. Hosted execution and required branch checks must be verified separately; a workflow file alone does not establish merge protection.
 
 Native Windows folder-dialog chrome and error text owned by the operating system may follow Windows language; OneSync controls its own titles, buttons and messages. A browser preview cannot validate these dialogs, IPC, tray or Windows startup integration.
