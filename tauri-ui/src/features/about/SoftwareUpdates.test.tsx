@@ -79,7 +79,7 @@ describe('OneSync software updates', () => {
     await offer(false)
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
     fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
-    await screen.findByText('Stop any running sync profiles before installing the update.')
+    await screen.findByText('Wait for the current sync to finish, then try installing again.')
     expect(screen.getByRole('button', { name: 'Install update' })).toBeTruthy()
     expect(screen.queryByRole('progressbar')).toBeNull()
   })

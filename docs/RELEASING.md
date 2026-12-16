@@ -89,8 +89,9 @@ latest release. While Desktop Setup is running, it checks shortly after launch a
 every six hours, retries failed background checks after 15 minutes, and prepares only a
 newer stable updater-signed installer. It shows an in-app notice once ready and a Windows
 notification when notifications are enabled. **About → Check for updates** also checks
-on demand. Setup waits for **Install and restart** and blocks installation while any
-sync profile is active, including a watcher.
+on demand. Setup waits for **Install and restart** and blocks installation while a
+profile is scanning or reconciling. A profile that is only watching does not block
+installation, and cannot start another sync while the installer is being launched.
 
 The verified download is cached as `%LOCALAPPDATA%\com.onesync.desktop\updates\setup.bin`.
 After reopening OneSync, a successful check against the official feed can reuse the

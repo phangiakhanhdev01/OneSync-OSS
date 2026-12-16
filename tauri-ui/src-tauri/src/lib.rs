@@ -339,6 +339,8 @@ struct SyncRunRegistry {
 struct ActiveSyncRun {
     cancellation: Arc<AtomicBool>,
     progress: SyncProgressEvent,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    reconciling: bool,
     last_published_at: Instant,
     last_published_phase: SyncProgressPhase,
     last_published_scan_id: u64,
@@ -346,12 +348,19 @@ struct ActiveSyncRun {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-struct UpdateReservation<'a>(&'a AtomicBool);
+struct UpdateReservation<'a>(&'a SyncRunRegistry);
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 impl Drop for UpdateReservation<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        let active = self
+            .0
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.0.update_reserved.store(false, Ordering::Release);
+        drop(active);
+        self.0.drained.notify_all();
     }
 }
 
@@ -362,10 +371,42 @@ impl SyncRunRegistry {
             .active
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if !active.is_empty() || self.update_reserved.swap(true, Ordering::AcqRel) {
+        if active.values().any(|run| {
+            run.reconciling
+                || run.progress.phase != SyncProgressPhase::Watching
+                || run.cancellation.load(Ordering::Acquire)
+        }) || self.update_reserved.swap(true, Ordering::AcqRel)
+        {
             return None;
         }
-        Some(UpdateReservation(&self.update_reserved))
+        Some(UpdateReservation(self))
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn begin_watch_work(&self, profile_id: &str, cancellation: &Arc<AtomicBool>) -> bool {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        loop {
+            let Some(run) = active.get_mut(profile_id) else {
+                return false;
+            };
+            if !Arc::ptr_eq(&run.cancellation, cancellation) || cancellation.load(Ordering::Acquire)
+            {
+                return false;
+            }
+            // Claim work under the same lock as the installer. The last UI event can still
+            // say Watching while a filesystem change is about to start a reconciliation.
+            if !self.update_reserved.load(Ordering::Acquire) {
+                run.reconciling = true;
+                return true;
+            }
+            active = self
+                .drained
+                .wait(active)
+                .unwrap_or_else(|error| error.into_inner());
+        }
     }
     fn begin(&self, profile_id: &str) -> Result<Arc<AtomicBool>, ()> {
         let mut active = self
@@ -384,6 +425,8 @@ impl SyncRunRegistry {
             profile_id.to_string(),
             ActiveSyncRun {
                 cancellation: Arc::clone(&cancellation),
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                reconciling: true,
                 progress: SyncProgressEvent {
                     profile_id: profile_id.to_string(),
                     run_id: uuid::Uuid::new_v4().to_string(),
@@ -468,6 +511,10 @@ impl SyncRunRegistry {
         if counters_regressed && event.scan_id == run.progress.scan_id {
             return false;
         }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if event.phase == SyncProgressPhase::Watching {
+            run.reconciling = false;
+        }
         run.progress = event;
         true
     }
@@ -518,6 +565,7 @@ impl SyncRunRegistry {
             return false;
         };
         cancellation.store(true, Ordering::Release);
+        self.drained.notify_all();
 
         while active
             .get(profile_id)
@@ -560,6 +608,7 @@ impl SyncRunRegistry {
             for run in active.values() {
                 run.cancellation.store(true, Ordering::Release);
             }
+            self.drained.notify_all();
             active = self
                 .drained
                 .wait(active)
@@ -1833,16 +1882,27 @@ fn run_sync_profile_and_record(
             emit_sync_history_error(&history_app_handle);
         }
     };
+    let before_watch_work = || {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            registry.begin_watch_work(profile_id, &cancellation)
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        {
+            !cancellation.load(Ordering::Acquire)
+        }
+    };
     let result = run_profile_with_phases(
         directory,
         profile_id,
         profile,
-        cancellation,
+        Arc::clone(&cancellation),
         (
             &mut on_progress,
             &mut on_watching,
             &mut on_copy_activity,
             &mut on_history_error,
+            before_watch_work,
         ),
     )
     .map(SyncRunSummary::from)
@@ -2463,22 +2523,35 @@ where
         profile_id,
         profile,
         cancellation,
-        (on_progress, on_watching, on_copy_activity, on_history_error),
+        (
+            on_progress,
+            on_watching,
+            on_copy_activity,
+            on_history_error,
+            || true,
+        ),
     )
 }
 
-fn run_profile_with_phases<P, W, A, H>(
+fn run_profile_with_phases<P, W, A, H, B>(
     directory: &Path,
     profile_id: &str,
     profile: LegacyProfile,
     cancellation: Arc<AtomicBool>,
-    (mut on_progress, mut on_watching, mut on_copy_activity, mut on_history_error): (P, W, A, H),
+    (
+        mut on_progress,
+        mut on_watching,
+        mut on_copy_activity,
+        mut on_history_error,
+        mut before_watch_work,
+    ): (P, W, A, H, B),
 ) -> std::io::Result<sync::TreeReconcileSummary>
 where
     P: FnMut(u64, sync::TreeReconcileSummary),
     W: FnMut(u64, sync::TreeReconcileSummary),
     A: FnMut(&sync::FileActivity),
     H: FnMut(&rusqlite::Error),
+    B: FnMut() -> bool,
 {
     let profile_name = profile
         .name
@@ -2618,6 +2691,10 @@ where
             None if Instant::now() >= next_safety_scan => Ok(true),
             None => continue,
         };
+        if !matches!(event_result, Ok(false)) && !before_watch_work() {
+            summary.cancelled = true;
+            break;
+        }
         match event_result {
             Ok(false) => continue,
             Ok(true) => {}
