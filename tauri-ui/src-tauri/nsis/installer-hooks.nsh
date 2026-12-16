@@ -13,7 +13,7 @@
     ${If} ${Errors}
     ${OrIf} $0 != 0
       Pop $0
-      MessageBox MB_OK|MB_ICONSTOP "OneSync could not safely remove your application data. Close OneSync and run the uninstaller using your own Windows account, or clear the data checkbox to keep the data." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "OneSync could not safely delete your data. Close OneSync and run the uninstaller again from your Windows account. To keep your data, uncheck the option to delete it." /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}

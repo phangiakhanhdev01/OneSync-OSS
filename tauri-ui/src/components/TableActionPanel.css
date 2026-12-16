@@ -69,12 +69,6 @@
   }
 }
 
-/* Keep the calendar button's trailing addon inside the filter's scrollport. */
-.onesync-history-filter-fields
-  [data-slot='input-group-addon'][data-align='inline-end']:has(> .onesync-calendar-trigger) {
-  @apply mr-0;
-}
-
 .onesync-history-filter-fields {
   container: history-filters / inline-size;
 }

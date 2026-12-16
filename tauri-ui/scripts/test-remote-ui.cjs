@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const {
+  assertCalendarKeyboardAndFit,
+  assertNoHorizontalOverflow,
   selectLeapDayFromHistoryCalendar,
   expandAdvancedHistoryFilters,
 } = require('./calendar-pointer-regression.cjs')
@@ -593,6 +595,7 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
     await page.locator('.remote-nav-item[data-route="history"]').tap()
     const row = page.locator('.remote-history-row--touch').first()
     await row.waitFor()
+    assert.equal(await page.locator('.remote-history-touch-hint').count(), 0)
     const cdp = await context.newCDPSession(page)
     if (requireSwipe) {
       await row.evaluate((node) => {
@@ -604,13 +607,33 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
         }
       })
       const dragRow = async (delta, fraction = 0.65) => {
+        await row.evaluate((node) => {
+          node.dataset.inputAuditCancel = ''
+        })
         const box = await row.boundingBox()
         assert.ok(box)
-        await dragWithTouch(
-          cdp,
-          { x: Math.round(box.x + box.width * fraction), y: Math.round(box.y + 12) },
-          delta,
+        const start = {
+          x: Math.round(box.x + box.width * fraction),
+          y: Math.round(box.y + 12),
+        }
+        const hit = await row.evaluate((node, { x, y }) => {
+          const element = document.elementFromPoint(x, y)
+          return {
+            hitsCell: element?.closest('td')?.parentElement === node,
+            touchAction: element?.closest('td')
+              ? getComputedStyle(element.closest('td')).touchAction
+              : null,
+          }
+        }, start)
+        assert.ok(
+          hit.hitsCell,
+          'Touch must start on the intended History cell: ' + JSON.stringify({ start, hit }),
         )
+        assert.ok(
+          hit.touchAction?.includes('pan-y'),
+          'History cell must preserve native vertical panning',
+        )
+        await dragWithTouch(cdp, start, delta)
       }
       const actions = row.locator('.remote-history-mobile-details__swipe-actions')
       const detailsAction = actions.getByRole('button', { name: 'View event details' })
@@ -654,8 +677,31 @@ async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false 
       )
       assert.equal(await row.getAttribute('data-swipe-open'), null)
 
+      // Do not start the next horizontal gesture while Chromium is still flinging
+      // the previous vertical swipe or moving the row after a viewport change.
+      const waitForHistoryToSettle = async () => {
+        let previous = ''
+        let stableSince = Date.now()
+        for (let sample = 0; sample < 60; sample++) {
+          const current = JSON.stringify(
+            await scrollRegions.evaluateAll((regions) =>
+              regions.map((el) => [el.scrollTop, el.scrollHeight, el.clientHeight, el.clientWidth]),
+            ),
+          )
+          if (current !== previous) {
+            previous = current
+            stableSince = Date.now()
+          } else if (Date.now() - stableSince >= 220) {
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, 32))
+        }
+        assert.fail('History scroll did not settle before the next gesture')
+      }
+      await waitForHistoryToSettle()
       await page.setViewportSize({ width: 320, height: 700 })
       await row.scrollIntoViewIfNeeded()
+      await waitForHistoryToSettle()
       await openWithSwipe()
       // Chromium emulation can suppress a tap issued immediately after a drag.
       // Verify the action with a separate touch, after the gesture has ended.
@@ -791,6 +837,7 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
     await probe.request.get(new URL('/__fixture/logged-out', base).href)
     await probe.goto(base)
     await probe.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    await assertNoHorizontalOverflow(probe.locator('input[name="password"]').locator('..'))
     const typeOf = (control) =>
       control.evaluate((node) => {
         const style = getComputedStyle(node)
@@ -837,13 +884,15 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
         await probe.getByRole('tab', { name: 'Guest', exact: true }).click()
       if (name === 'Create account') {
         await probe.getByRole('tab', { name: 'Account', exact: true }).click()
-        await probe.getByRole('button', { name: 'Register as Standard User', exact: true }).click()
+        await probe.getByRole('button', { name: 'Create an account', exact: true }).click()
       }
       assert.equal(await probe.getByRole('button', { name, exact: true }).locator('svg').count(), 0)
     }
     await probe.locator('input[name="username"]').fill('audit-reader')
     await probe.locator('input[name="password"]').fill('AuditPassword123!')
     const confirm = probe.locator('input[name="confirmPassword"]')
+    await assertNoHorizontalOverflow(probe.locator('input[name="password"]').locator('..'))
+    await assertNoHorizontalOverflow(confirm.locator('..'))
     await confirm.fill('AnotherPassword123!')
     await probe.getByRole('button', { name: 'Create account', exact: true }).click()
     const mismatch = probe.getByText('The passwords do not match.', { exact: true })
@@ -1590,6 +1639,56 @@ async function verifyResizeOverlays(browser, base) {
       return
     }
     if (process.argv.includes('--pr-smoke')) {
+      await clickRoute(page, 'settings', 'Settings')
+      const settings = page.locator('.remote-settings-page')
+      await settings.waitFor()
+      await settings.getByText('Hide to tray when closing', { exact: true }).waitFor()
+      assert.equal(
+        await settings.getByText('This preference only applies', { exact: false }).count(),
+        0,
+      )
+      assert.equal(
+        await settings
+          .getByText('This language sets text, dates, and numbers', { exact: false })
+          .count(),
+        0,
+      )
+      const settingsHelp = settings.locator('.remote-help-trigger').first()
+      await settingsHelp.press('Enter')
+      const settingsHelpSurface = page
+        .locator('.remote-help-surface')
+        .filter({ hasText: 'This preference only applies' })
+      await settingsHelpSurface.waitFor()
+      await page.keyboard.press('Escape')
+      await settingsHelpSurface.waitFor({ state: 'hidden' })
+      await clickRoute(page, 'accounts', 'Accounts')
+      await page.getByRole('button', { name: 'Create account', exact: true }).click()
+      const createDialog = page.getByRole('dialog', { name: 'Create account' })
+      await createDialog.waitFor()
+      const role = createDialog.getByRole('combobox', { name: 'Role' })
+      await role.click()
+      await page.getByRole('option', { name: 'Admin', exact: true }).click()
+      assert.equal(await createDialog.locator('input[name=role]').inputValue(), 'administrator')
+      await role.click()
+      await page.getByRole('option', { name: 'User', exact: true }).click()
+      assert.equal(await createDialog.locator('input[name=role]').inputValue(), 'standard_user')
+      assert.equal(
+        await createDialog
+          .getByText('The user must change their password at first sign-in.', { exact: false })
+          .count(),
+        0,
+      )
+      const accountHelp = createDialog.locator('.remote-help-trigger')
+      await accountHelp.press('Enter')
+      const accountHelpSurface = page
+        .locator('.remote-help-surface')
+        .filter({ hasText: 'The user must change their password at first sign-in.' })
+      await accountHelpSurface.waitFor()
+      await page.keyboard.press('Escape')
+      await accountHelpSurface.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Escape')
+      await createDialog.waitFor({ state: 'hidden' })
+      await clickRoute(page, 'overview', 'Overview')
       await page.setViewportSize({ width: 390, height: 500 })
       const wheelRoundTrips = await assertWheelRoundTrips(page, {
         scrollport: '.remote-content',
@@ -1620,6 +1719,13 @@ async function verifyResizeOverlays(browser, base) {
       await page.setViewportSize({ width: 320, height: 800 })
       await page.reload({ waitUntil: 'networkidle' })
       await page.waitForFunction(() => document.documentElement.lang === 'vi')
+      await page
+        .locator('.remote-overview-sync-banner')
+        .getByText(/\d+ hồ sơ đang hoạt động\./)
+        .waitFor()
+      await clickRoute(page, 'settings', 'Cài đặt')
+      await page.getByText('Ẩn vào khay khi đóng cửa sổ', { exact: true }).waitFor()
+      await clickRoute(page, 'overview', 'Tổng quan')
       await page.evaluate(() => localStorage.setItem('onesync.remote.theme', 'dark'))
       await page.reload({ waitUntil: 'networkidle' })
       await page.locator('.remote-header').waitFor()
@@ -1657,6 +1763,13 @@ async function verifyResizeOverlays(browser, base) {
       await page.keyboard.press('Backspace')
       assert.equal(await selectLeapDayFromHistoryCalendar(page, startDate), '29/02/2024')
       await page.setViewportSize({ width: 320, height: 470 })
+      await assertCalendarKeyboardAndFit(page, startDate)
+      await assertCalendarKeyboardAndFit(
+        page,
+        page
+          .locator('.onesync-table-action-panel__surface:visible input[inputmode=numeric]')
+          .nth(1),
+      )
       const shortDate = await selectLeapDayFromHistoryCalendar(
         page,
         startDate,
@@ -2279,7 +2392,7 @@ async function verifyResizeOverlays(browser, base) {
       animations: 'disabled',
     })
     await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.getByRole('button', { name: 'Register as Standard User', exact: true }).click()
+    await page.getByRole('button', { name: 'Create an account', exact: true }).click()
     await page.getByRole('textbox', { name: 'Username' }).fill('new-reader')
     await page.getByRole('textbox', { name: 'Temporary password' }).fill('CorrectPassword123!')
     await page.getByRole('textbox', { name: 'Confirm password' }).fill('DifferentPassword123!')
@@ -2453,7 +2566,7 @@ async function verifyResizeOverlays(browser, base) {
       fullPage: true,
       animations: 'disabled',
     })
-    await page.getByRole('button', { name: 'Register as Standard User', exact: true }).click()
+    await page.getByRole('button', { name: 'Create an account', exact: true }).click()
     await page.locator('.remote-auth-heading .remote-help-trigger').hover()
     const registrationDarkHelp = page.locator('.remote-help-surface').last()
     await registrationDarkHelp.waitFor({ state: 'visible' })
@@ -3025,12 +3138,25 @@ async function verifyResizeOverlays(browser, base) {
     await page.getByRole('option', { name: 'English', exact: true }).click()
     await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('.remote-primary-nav-viewport')
-          ?.getAttribute('data-scroll-after') === 'true',
-    )
+    // Resizing reveals the selected route. Depending on scroll anchoring,
+    // Settings can already be at the right edge; the cue then belongs on the left.
+    await page.waitForFunction(() => {
+      const nav = document.querySelector('.remote-primary-nav')
+      const viewport = nav?.closest('.remote-primary-nav-viewport')
+      const selected = nav?.querySelector('.remote-nav-item[aria-current="page"]')
+      if (!nav || !viewport || !selected) return false
+      const max = nav.scrollWidth - nav.clientWidth
+      const visibleStart = nav.getBoundingClientRect().left + nav.clientLeft
+      const bounds = selected.getBoundingClientRect()
+      return (
+        innerWidth === 390 &&
+        max > 2 &&
+        bounds.left >= visibleStart - 1 &&
+        bounds.right <= visibleStart + nav.clientWidth + 1 &&
+        (viewport.getAttribute('data-scroll-before') === 'true') === nav.scrollLeft > 1 &&
+        (viewport.getAttribute('data-scroll-after') === 'true') === nav.scrollLeft < max - 1
+      )
+    })
     const settingsMobileLayout = await page.evaluate(() => ({
       viewport: innerWidth,
       document: document.documentElement.scrollWidth,
@@ -3072,6 +3198,7 @@ async function verifyResizeOverlays(browser, base) {
         scrollbarWidth: navStyle.scrollbarWidth,
         scrollCueBefore: viewport?.getAttribute('data-scroll-before') === 'true',
         scrollCueAfter: viewport?.getAttribute('data-scroll-after') === 'true',
+        scrollLeft: nav.scrollLeft,
         scrollWidth: nav.scrollWidth,
         clientWidth: nav.clientWidth,
         selectedVisible: Boolean(
@@ -3127,9 +3254,11 @@ async function verifyResizeOverlays(browser, base) {
       mobileNavGeometry.selectedVisible,
       `The selected route should stay visible: ${JSON.stringify(mobileNavGeometry)}`,
     )
-    assert.ok(
-      mobileNavGeometry.scrollCueAfter,
-      `The remote nav should hint that more destinations are available: ${JSON.stringify(mobileNavGeometry)}`,
+    const mobileNavMaxScroll = mobileNavGeometry.scrollWidth - mobileNavGeometry.clientWidth
+    assert.deepEqual(
+      [mobileNavGeometry.scrollCueBefore, mobileNavGeometry.scrollCueAfter],
+      [mobileNavGeometry.scrollLeft > 1, mobileNavGeometry.scrollLeft < mobileNavMaxScroll - 1],
+      `Remote nav cues should match the scrollable directions: ${JSON.stringify(mobileNavGeometry)}`,
     )
     assert.equal(mobileNavGeometry.brandDisplay, 'none', JSON.stringify(mobileNavGeometry))
     assert.equal(mobileNavGeometry.navTooltips, 0, JSON.stringify(mobileNavGeometry))
@@ -4436,7 +4565,7 @@ async function verifyResizeOverlays(browser, base) {
     await accountDialog.getByRole('button', { name: 'Help' }).hover()
     const dialogHelp = page
       .locator('[data-slot=popover-content]')
-      .filter({ hasText: 'Accounts created by an Administrator' })
+      .filter({ hasText: 'The user must change their password at first sign-in.' })
       .first()
     await dialogHelp.waitFor({ state: 'visible' })
     await page.screenshot({
@@ -4672,7 +4801,7 @@ async function verifyResizeOverlays(browser, base) {
       animations: 'disabled',
     })
     await accountsFilterPopover.getByRole('combobox', { name: 'Filter role' }).click()
-    await page.getByRole('option', { name: 'Standard User' }).click()
+    await page.getByRole('option', { name: 'User' }).click()
     await accountsFilterPopover.getByRole('button', { name: 'Apply filters' }).click()
     await page.getByRole('row').filter({ hasText: 'test-reader' }).waitFor()
     await page.getByRole('button', { name: 'Filter', exact: true }).click()

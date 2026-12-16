@@ -7,20 +7,20 @@
       "draft": false,
       "title": {
         "en": "Desktop navigation and History improvements",
-        "vi": "Cải tiến điều hướng Desktop và Lịch sử"
+        "vi": "Cải thiện điều hướng và lịch sử"
       },
       "items": {
         "en": [
-          "The Desktop sidebar uses consistent colors when expanded, collapsed, or horizontal.",
+          "The navigation bar uses the same colors when open, collapsed, or horizontal.",
           "Scrolling back up restores controls on compact Desktop layouts.",
           "History filters are easier to use, with working month and year selection.",
           "Updated compatible npm and Cargo dependencies."
         ],
         "vi": [
-          "Thanh bên Desktop đồng nhất màu sắc khi mở rộng, thu gọn hoặc nằm ngang.",
-          "Cuộn ngược lên khôi phục các nút điều khiển trong bố cục Desktop nhỏ.",
-          "Bộ lọc Lịch sử gọn hơn và cho phép chọn tháng, năm.",
-          "Cập nhật các gói npm và Cargo tương thích."
+          "Màu thanh điều hướng nhất quán khi mở rộng, thu gọn hoặc chuyển sang hàng ngang.",
+          "Các nút điều khiển hiện lại khi cuộn lên trong cửa sổ nhỏ.",
+          "Bộ lọc lịch sử gọn hơn và cho phép chọn tháng, năm.",
+          "Cập nhật các thành phần tương thích."
         ]
       }
     },
@@ -39,8 +39,8 @@
           "LAN navigation hides on compact screens without repeatedly shifting the scroll area."
         ],
         "vi": [
-          "Bản Setup có thể tải và xác minh bản ổn định mới hơn từ GitHub Releases. OneSync hỏi trước khi cài.",
-          "Bản Portable kiểm tra phiên bản mới và mở trang tải GitHub để thay thế thủ công.",
+          "Bản cài đặt có thể tải và xác minh bản cập nhật từ GitHub. OneSync hỏi trước khi cài.",
+          "Bản chạy không cần cài đặt mở trang tải trên GitHub khi có bản mới để bạn tự cập nhật.",
           "Thanh điều hướng LAN tự ẩn trên màn hình nhỏ mà không làm vùng cuộn dịch chuyển liên tục."
         ]
       }
@@ -126,10 +126,10 @@
         "vi": [
           "Mặc định dùng tiếng Anh, đồng thời giữ lựa chọn ngôn ngữ và định dạng vùng đã lưu.",
           "Lưu lỗi khởi chạy đồng bộ vào lịch sử và hiển thị thông báo lỗi rõ ràng theo ngôn ngữ đã chọn.",
-          "Giữ bộ lọc và phân trang History trong vùng nhìn thấy khi cuộn danh sách bản ghi.",
-          "Đồng nhất nền biểu mẫu, cải thiện độ rõ của chữ trong giao diện tối và tooltip đường dẫn.",
-          "Hiển thị đầy đủ ngày đang focus và các tháng, đồng thời thống nhất phạm vi năm trong lịch.",
-          "Bảo vệ các bản xung đột và tránh thay thế tệp đã thay đổi trong lúc so sánh."
+          "Giữ bộ lọc và nút chuyển trang lịch sử trong tầm nhìn khi cuộn.",
+          "Đồng nhất nền biểu mẫu và làm chữ dễ đọc hơn trong giao diện tối và phần xem đường dẫn.",
+          "Hiển thị rõ ngày đang chọn và tên tháng. Thống nhất khoảng năm trong lịch.",
+          "Giữ bản sao khi hai tệp xung đột. Không ghi đè tệp vừa thay đổi trong lúc so sánh."
         ]
       }
     },
@@ -160,18 +160,18 @@
       "draft": false,
       "title": {
         "en": "Interface and build management improvements",
-        "vi": "Hoàn thiện giao diện và quản lý bản build"
+        "vi": "Hoàn thiện giao diện và quản lý bản dựng"
       },
       "items": {
         "en": [
           "Use consistent colors, typography, and controls in light and dark themes.",
           "Refine text weight in history filter dropdowns.",
-          "Archive each Windows build with an identifier, manifest, and SHA-256 checksums."
+          "Save each Windows build with the information needed to identify and verify it."
         ],
         "vi": [
           "Chuẩn hóa màu sắc, kiểu chữ và thành phần điều khiển để giao diện sáng/tối nhất quán hơn.",
           "Tinh chỉnh độ đậm chữ ở các danh sách chọn trong bộ lọc lịch sử.",
-          "Lưu riêng từng bản build Windows với mã build, manifest và SHA-256 để tra cứu và xác minh artifact."
+          "Lưu riêng từng bản dựng Windows để dễ tra cứu và kiểm tra tệp."
         ]
       }
     },
@@ -191,8 +191,8 @@
         ],
         "vi": [
           "Chặn đồng bộ qua liên kết symbolic link/junction trong thư mục đích để tránh ghi tệp ra ngoài cây thư mục đã chọn.",
-          "Chặn renderer điều hướng đến trang ngoài ứng dụng và từ chối mở cửa sổ mới không được tin cậy.",
-          "Cập nhật dependency tải Electron để xử lý các cảnh báo bảo mật của chuỗi công cụ đóng gói; yêu cầu Node.js 22.12 trở lên."
+          "Không cho giao diện mở trang bên ngoài hoặc cửa sổ không đáng tin cậy.",
+          "Cập nhật công cụ tải Electron để xử lý cảnh báo bảo mật. Cần Node.js 22.12 trở lên."
         ]
       }
     },
@@ -206,14 +206,14 @@
       },
       "items": {
         "en": [
-          "Retry folder monitoring with backoff when a folder stops responding.",
+          "If a folder stops responding, wait longer between attempts to watch it again.",
           "Normalize recorded file paths for Windows case and separator differences.",
           "Add release notes and version management to track future releases."
         ],
         "vi": [
-          "Tăng độ ổn định của watcher bằng cơ chế retry có backoff, giảm nguy cơ lặp vô hạn khi thư mục không phản hồi.",
+          "Nếu thư mục không phản hồi, OneSync chờ lâu dần giữa các lần thử lại.",
           "Chuẩn hóa đường dẫn tệp khi kiểm tra lịch sử và mở tệp đã đồng bộ, tránh sai lệch trên Windows do khác nhau về hoa/thường và ký tự phân cách.",
-          "Thêm tài liệu release notes và quản lý phiên bản để dễ theo dõi các bản phát hành tiếp theo."
+          "Thêm ghi chú phát hành để dễ theo dõi thay đổi giữa các phiên bản."
         ]
       }
     },
@@ -227,12 +227,12 @@
       },
       "items": {
         "en": [
-          "Real-time file sync with multiple profiles and SQLite activity history.",
+          "Sync files as they change, use multiple profiles, and keep a history of activity.",
           "Windows startup, system tray controls, sync history, and application preferences.",
           "Folder conflict checks and settings backups to reduce the risk of overwriting data."
         ],
         "vi": [
-          "Ra mắt OneSync với đồng bộ tệp thời gian thực, cấu hình đa kênh và phân tích lịch sử SQLite.",
+          "OneSync đồng bộ tệp theo thay đổi, hỗ trợ nhiều hồ sơ và lưu lịch sử hoạt động.",
           "Hỗ trợ khởi động cùng Windows, khay hệ thống, lịch sử đồng bộ và các tùy chọn cài đặt nền.",
           "Tích hợp kiểm tra xung đột đường dẫn và sao lưu cấu hình để giảm rủi ro ghi đè dữ liệu."
         ]

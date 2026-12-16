@@ -268,6 +268,7 @@ export default function HistoryDeletionDialog({
                 <Field label={t(locale, 'history.delete_from')}>
                   <MaskedDateInput
                     locale={formatLocale}
+                    calendarSide="top"
                     calendarLabel={
                       t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.delete_from')
                     }
@@ -278,6 +279,7 @@ export default function HistoryDeletionDialog({
                 <Field label={t(locale, 'history.delete_to')}>
                   <MaskedDateInput
                     locale={formatLocale}
+                    calendarSide="top"
                     calendarLabel={
                       t(locale, 'history.open_calendar') + ': ' + t(locale, 'history.delete_to')
                     }
@@ -291,6 +293,7 @@ export default function HistoryDeletionDialog({
               <Field label={t(locale, 'history.delete_before_date')}>
                 <MaskedDateInput
                   locale={formatLocale}
+                  calendarSide="top"
                   calendarLabel={
                     t(locale, 'history.open_calendar') +
                     ': ' +

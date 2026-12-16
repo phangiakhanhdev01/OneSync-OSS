@@ -1,5 +1,18 @@
 {
   "json.schemaDownload.trustedDomains": {
     "https://schema.tauri.app/": true
-  }
+  },
+  "files.associations": {
+    "**/dist/**/*.css": "plaintext",
+    "**/tauri-ui/src-tauri/remote-assets/**/*.css": "plaintext",
+    "**/tauri-ui/src/**/*.css": "tailwindcss"
+  },
+  "css.validate": false,
+  "tailwindCSS.lint.suggestCanonicalClasses": "ignore",
+  "stylelint.validate": ["css", "postcss", "tailwindcss"],
+  "stylelint.lintFiles.glob": "tauri-ui/src/**/*.css",
+  "[css][postcss][tailwindcss]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "prettier.documentSelectors": ["**/tauri-ui/src/**/*.css"]
 }

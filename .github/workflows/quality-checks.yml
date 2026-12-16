@@ -90,6 +90,8 @@ jobs:
         run: npm run format:check --prefix tauri-ui
       - name: Run Tauri frontend lint
         run: npm run lint --prefix tauri-ui
+      - name: Lint frontend CSS
+        run: npm run lint:css
       - name: Typecheck Tauri frontend
         run: npm run typecheck --prefix tauri-ui
       - name: Check Rust formatting

@@ -9,6 +9,27 @@ npm ci
 npm ci --prefix tauri-ui
 ~~~
 
+## Check npm dependencies
+
+The root and `tauri-ui/` have separate lockfiles. Run both checks from the root:
+
+~~~powershell
+npm outdated
+npm outdated --prefix tauri-ui
+~~~
+
+The Security workflow already audits both lockfiles in one job.
+
+## CSS tools in VS Code
+
+Open the repository root and install the workspace-recommended Tailwind CSS IntelliSense, Stylelint, and Prettier extensions.
+Tailwind language mode understands Tailwind v4 syntax and provides class suggestions. Stylelint checks authored CSS in
+the editor and in CI; the workspace disables the generic VS Code CSS validator to avoid reporting the same CSS twice.
+Tailwind IntelliSense still flags invalid Tailwind syntax. Its optional shorthand suggestions are disabled in this workspace.
+
+Prettier is the CSS formatter. CSS in build and test outputs (`dist/` and `tauri-ui/src-tauri/remote-assets/`) is not linted.
+Regenerate the LAN bundle from source rather than editing it; CI still verifies that the tracked bundle is current.
+
 ## Test matrix
 
 | Command | What it checks | Important limit |
@@ -16,6 +37,7 @@ npm ci --prefix tauri-ui
 | `npm test` | Vitest React and build/contract tests; generates dependency notices. | Not Rust or browser E2E. |
 | `npm run test:tauri:coverage` | V8 coverage of the React/TypeScript source. | Does not count native or browser smoke coverage. |
 | `npm run lint` / `npm run typecheck` | ESLint rules and TypeScript types, separately. | Not runtime tests. |
+| `npm run lint:css` | Stylelint rules for Desktop and LAN source CSS. | Excludes generated bundles; visual issues still need UI tests. |
 | `npm run format:check` / `npm run lint:md` | Prettier, Markdown rules and local links. | Rust has its own formatter. |
 | `npm run test:tauri:rust` | Rust engine, History/storage, and API unit/integration tests. | Filesystem tests use isolated fixtures. |
 | `npm run test:tauri:wdio` | Desktop E2E on a Tauri debug build; WDIO Spec, JUnit and failure screenshots. | Not a release build. |

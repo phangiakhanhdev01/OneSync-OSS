@@ -3196,14 +3196,10 @@ function HistoryView({
             </Badge>
           )}
         </div>
-        {isCompactTable && Boolean(data?.items.length) && (
-          <p className="remote-history-touch-hint">{copy.historyTouchHint}</p>
-        )}
-
         {!data || data.items.length === 0 ? (
           <EmptyState
             title={hasFilters ? copy.noMatches : copy.noHistory}
-            description={hasFilters ? copy.noMatches : copy.newEvents}
+            description={hasFilters ? undefined : copy.newEvents}
             icon={<HistoryRegular />}
           />
         ) : (
@@ -4101,7 +4097,6 @@ function AccountsView({
       >
         <div className="remote-dialog-intro">
           <HelpPopover label={copy.help} description={copy.createUserHelp} />
-          <Text>{copy.createUserHelp}</Text>
         </div>
         <form
           id="remote-create-account-form"

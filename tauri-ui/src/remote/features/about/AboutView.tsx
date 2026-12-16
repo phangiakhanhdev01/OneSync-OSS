@@ -25,7 +25,6 @@ export function AboutView({
       : new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(parsed)
   }
   const installMode = info.portable ? copy.portableInstall : copy.standardInstall
-  const storageMode = info.portable ? copy.storagePortable : copy.storageInstalled
   return (
     <div className="remote-page remote-about-page">
       <section className="remote-content-section">
@@ -50,10 +49,6 @@ export function AboutView({
           <div>
             <dt>{copy.installMode}</dt>
             <dd>{installMode}</dd>
-          </div>
-          <div>
-            <dt>{copy.storageLocation}</dt>
-            <dd>{storageMode}</dd>
           </div>
           <div>
             <dt>{copy.developer}</dt>

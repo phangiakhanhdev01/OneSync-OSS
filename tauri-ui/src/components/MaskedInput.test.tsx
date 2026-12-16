@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Field } from './primitives'
 import { MaskedDateInput } from './MaskedDateInput'
 import { MaskedNumberInput } from './MaskedNumberInput'
+// Load the calendar module before timing interactions in jsdom.
+import './DatePickerCalendar'
 
 afterEach(cleanup)
 

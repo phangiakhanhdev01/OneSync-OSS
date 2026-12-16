@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const {
+  assertCalendarKeyboardAndFit,
+  assertNoHorizontalOverflow,
   selectLeapDayFromHistoryCalendar,
   expandAdvancedHistoryFilters,
 } = require('./calendar-pointer-regression.cjs')
@@ -167,10 +169,6 @@ const profileEditorVietnameseScreenshotPath = path.join(
 const historyVietnameseScreenshotPath = path.join(
   evidenceDirectory,
   `${evidenceId}-history-vi-large.png`,
-)
-const aboutHelpPopoverScreenshotPath = path.join(
-  evidenceDirectory,
-  `${evidenceId}-about-help-popover.png`,
 )
 const historyTimeHeaderScreenshotPath = path.join(
   evidenceDirectory,
@@ -2042,7 +2040,7 @@ async function run() {
 
       await resize(wide)
       await navigate('Settings')
-      const create = page.getByRole('button', { name: 'Create Administrator', exact: true })
+      const create = page.getByRole('button', { name: 'Create admin', exact: true })
       await create.click()
       const administrator = page.locator('#remote-admin-dialog')
       const wideAdmin = await assertOverlay('admin-create-wide', administrator)
@@ -2054,13 +2052,13 @@ async function run() {
       await assertOverlay('admin-create-short', administrator, { oneVertical: true })
       await resize(wide)
       await administrator
-        .getByRole('textbox', { name: 'Administrator username', exact: true })
+        .getByRole('textbox', { name: 'Username', exact: true })
         .fill('layout.admin')
       await administrator.getByLabel('Password', { exact: true }).fill('LayoutFixturePassword987!')
       await administrator
         .getByLabel('Confirm password', { exact: true })
         .fill('LayoutFixturePassword987!')
-      await administrator.getByRole('button', { name: 'Create Administrator', exact: true }).click()
+      await administrator.getByRole('button', { name: 'Create admin', exact: true }).click()
       await administrator.waitFor({ state: 'detached' })
       await page.getByRole('button', { name: 'Reset password', exact: true }).click()
       await resize(short)
@@ -2476,7 +2474,9 @@ async function run() {
         assert.ok(
           await alert.evaluate((element) => {
             const description = document.getElementById(element.getAttribute('aria-describedby'))
-            return description?.textContent.includes('Sync history will be kept.')
+            return description?.textContent.includes(
+              'Your folders, files, and sync history will stay.',
+            )
           }),
         )
         await page.waitForFunction(() =>
@@ -2531,7 +2531,84 @@ async function run() {
       )
       await navigate('History')
       await page.getByText('shadcn-smoke.txt', { exact: true }).first().waitFor()
+      await setSimulatedWebViewViewport(page, { width: 390, height: 780 })
+      await page
+        .locator('.history-page[data-history-compact="true"] .history-row--touch')
+        .first()
+        .waitFor()
+      assert.equal(await page.locator('.history-touch-hint').count(), 0)
+      await capture('shadcn-history-populated-narrow')
+      await setSimulatedWebViewViewport(page, desktopSize)
+
+      await openHistoryDeletion(page)
+      const deleteHistory = page.getByRole('dialog', { name: 'Delete history', exact: true })
+      const deleteBody = deleteHistory.locator('.onesync-dialog-body-slot')
+      for (const [period, labels] of [
+        ['Custom range', ['Start date', 'End date']],
+        ['Before a date', ['Delete before']],
+      ]) {
+        await deleteHistory.getByRole('combobox', { name: 'History deletion period' }).click()
+        await page.getByRole('option', { name: period, exact: true }).click()
+        await assertNoHorizontalOverflow(deleteBody)
+        for (const label of labels) {
+          const field = deleteHistory.getByLabel(label, { exact: true })
+          const review = deleteHistory.getByRole('button', { name: 'Review deletion' })
+          const reviewBounds = await review.boundingBox()
+          await field.locator('..').getByRole('button').click()
+          const calendar = page.locator('[data-onesync-calendar-surface]')
+          await calendar.locator('[data-slot=calendar]').waitFor()
+          const bounds = await calendar.boundingBox()
+          assert.ok(
+            bounds && reviewBounds && bounds.y + bounds.height <= reviewBounds.y,
+            label + ' calendar must not hide the deletion button',
+          )
+          await page.keyboard.press('Escape')
+          await calendar.waitFor({ state: 'hidden' })
+          await assertCalendarKeyboardAndFit(page, field)
+          await assertNoHorizontalOverflow(deleteBody)
+        }
+      }
+      for (const viewport of [
+        { width: 760, height: 780 },
+        { width: 760, height: 680 },
+        { width: 390, height: 470 },
+      ]) {
+        await setSimulatedWebViewViewport(page, viewport)
+        const dateField = deleteHistory.getByLabel('Delete before', { exact: true })
+        await dateField.locator('..').getByRole('button').click()
+        const calendarDialog = page.locator(
+          '[data-slot=dialog-content][data-onesync-calendar-surface]',
+        )
+        await calendarDialog.locator('[data-slot=calendar]').waitFor()
+        await page.keyboard.press('Escape')
+        await calendarDialog.waitFor({ state: 'hidden' })
+        await assertCalendarKeyboardAndFit(page, dateField)
+        await assertNoHorizontalOverflow(deleteBody)
+      }
+      await setSimulatedWebViewViewport(page, desktopSize)
+      await page.keyboard.press('Escape')
+      await deleteHistory.waitFor({ state: 'hidden' })
+
       await capture('shadcn-history-populated')
+      await openHistoryDeletion(page)
+      await deleteHistory.getByRole('combobox', { name: 'History deletion period' }).click()
+      await page.getByRole('option', { name: 'Any date', exact: true }).click()
+      await deleteHistory.getByText(/^[1-9][\d,]* history events will be deleted\.$/).waitFor()
+      const review = deleteHistory.getByRole('button', { name: 'Review deletion' })
+      await review.click()
+      const confirmation = page.getByRole('alertdialog', { name: 'Confirm history deletion' })
+      await confirmation.evaluate((node) =>
+        Promise.allSettled(node.getAnimations().map((animation) => animation.finished)),
+      )
+      await page.waitForFunction(() =>
+        document.activeElement?.matches('[data-slot=alert-dialog-cancel]'),
+      )
+      await page.keyboard.press('Escape')
+      await confirmation.waitFor({ state: 'hidden' })
+      await review.press('Enter')
+      await confirmation.getByRole('button', { name: 'Delete history' }).click()
+      await confirmation.waitFor({ state: 'hidden' })
+      await page.getByText('No history events yet.', { exact: true }).waitFor()
       await navigate('Overview')
       await page.getByText('shadcn smoke profile', { exact: true }).first().waitFor()
       await capture('shadcn-overview-populated')
@@ -2833,82 +2910,37 @@ async function run() {
     await setSimulatedWebViewViewport(page, { width: 390, height: 640 })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
-    await adjustAppPageScroll(page, -10000)
-    const mobileChromeScroll = await adjustAppPageScroll(page, 36)
-    assert.ok(
-      mobileChromeScroll.scrollTop > 0,
-      `Settings should scroll at the narrow viewport: ${JSON.stringify(mobileChromeScroll)}`,
+    const checkSettingsChromeWheel = (capture, navDimension, revealCapture) =>
+      assertWheelRoundTrips(page, {
+        scrollport: '.page-content',
+        shell: '.app-frame',
+        cycles: 1,
+        onBottom: async () => {
+          await page.waitForFunction((dimension) => {
+            const header = document.querySelector('.topbar')?.getBoundingClientRect()
+            const navigation = document.querySelector('.app-sidebar')?.getBoundingClientRect()
+            return Boolean(header && navigation && header.height < 1 && navigation[dimension] < 1)
+          }, navDimension)
+          await page.screenshot({ path: capture, animations: 'disabled' })
+        },
+        onTop: revealCapture
+          ? () => page.screenshot({ path: revealCapture, animations: 'disabled' })
+          : undefined,
+      })
+    await checkSettingsChromeWheel(
+      scrollChromeMobileScreenshotPath,
+      'height',
+      scrollChromeMobileRevealScreenshotPath,
     )
-    await page.waitForFunction(
-      () => document.querySelector('.app-frame')?.getAttribute('data-scroll-hidden') === 'true',
-    )
-    await page.waitForFunction(() => {
-      const header = document.querySelector('.topbar')?.getBoundingClientRect()
-      const navigation = document.querySelector('.app-sidebar')?.getBoundingClientRect()
-      return Boolean(header && navigation && header.height < 1 && navigation.height < 1)
-    })
-    const mobileChromeHidden = await page.evaluate(() => ({
-      headerHeight: document.querySelector('.topbar')?.getBoundingClientRect().height ?? null,
-      navigationHeight:
-        document.querySelector('.app-sidebar')?.getBoundingClientRect().height ?? null,
-    }))
-    assert.ok(
-      mobileChromeHidden.headerHeight !== null &&
-        mobileChromeHidden.headerHeight < 1 &&
-        mobileChromeHidden.navigationHeight !== null &&
-        mobileChromeHidden.navigationHeight < 1,
-      JSON.stringify(mobileChromeHidden),
-    )
-    await page.screenshot({ path: scrollChromeMobileScreenshotPath, animations: 'disabled' })
-    await adjustAppPageScroll(page, -20)
-    await page.waitForFunction(
-      () => document.querySelector('.app-frame')?.getAttribute('data-scroll-hidden') === 'false',
-    )
-    await page.screenshot({ path: scrollChromeMobileRevealScreenshotPath, animations: 'disabled' })
-
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.locator('.app-frame[data-theme="dark"]').waitFor()
-    await adjustAppPageScroll(page, -10000)
-    await adjustAppPageScroll(page, 36)
-    await page.waitForFunction(
-      () => document.querySelector('.app-frame')?.getAttribute('data-scroll-hidden') === 'true',
-    )
-    await page.screenshot({ path: scrollChromeMobileDarkScreenshotPath, animations: 'disabled' })
+    await checkSettingsChromeWheel(scrollChromeMobileDarkScreenshotPath, 'height')
     await page.emulateMedia({ colorScheme: 'light' })
     await page.locator('.app-frame[data-theme="light"]').waitFor()
 
     await setSimulatedWebViewViewport(page, { width: 900, height: 640 })
-    await adjustAppPageScroll(page, -10000)
-    const tabletChromeScroll = await adjustAppPageScroll(page, 36)
-    assert.ok(
-      tabletChromeScroll.scrollTop > 0,
-      `Settings should scroll at the tablet viewport: ${JSON.stringify(tabletChromeScroll)}`,
-    )
-    await page.waitForFunction(
-      () => document.querySelector('.app-frame')?.getAttribute('data-scroll-hidden') === 'true',
-    )
-    await page.waitForFunction(() => {
-      const header = document.querySelector('.topbar')?.getBoundingClientRect()
-      const navigation = document.querySelector('.app-sidebar')?.getBoundingClientRect()
-      return Boolean(header && navigation && header.height < 1 && navigation.width < 1)
-    })
-    const tabletChromeHidden = await page.evaluate(() => ({
-      headerHeight: document.querySelector('.topbar')?.getBoundingClientRect().height ?? null,
-      navigationWidth:
-        document.querySelector('.app-sidebar')?.getBoundingClientRect().width ?? null,
-    }))
-    assert.ok(
-      tabletChromeHidden.headerHeight !== null &&
-        tabletChromeHidden.headerHeight < 1 &&
-        tabletChromeHidden.navigationWidth !== null &&
-        tabletChromeHidden.navigationWidth < 1,
-      JSON.stringify(tabletChromeHidden),
-    )
-    await page.screenshot({ path: scrollChromeTabletScreenshotPath, animations: 'disabled' })
-    await adjustAppPageScroll(page, -20)
-    await page.waitForFunction(
-      () => document.querySelector('.app-frame')?.getAttribute('data-scroll-hidden') === 'false',
-    )
+    await page.waitForFunction(() => innerWidth === 900)
+    await checkSettingsChromeWheel(scrollChromeTabletScreenshotPath, 'width')
     await setSimulatedWebViewViewport(page, { width: 1440, height: 900 })
     await page.getByRole('button', { name: 'Overview', exact: true }).click()
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
@@ -3232,65 +3264,11 @@ async function run() {
     }
     await page.waitForTimeout(300)
     await page.screenshot({ path: screenshotPath, fullPage: true, animations: 'disabled' })
-    await page.getByRole('button', { name: 'Help for OneSync', exact: true }).click()
-    const aboutSummaryPopover = page.locator('.onesync-help-popover').last()
-    await aboutSummaryPopover.waitFor({ state: 'visible' })
-    const aboutSummaryPopoverMetrics = await aboutSummaryPopover.evaluate((surface) => {
-      const pane = surface.querySelector('.onesync-help-scroll')
-      const style = getComputedStyle(pane)
-      const rect = surface.getBoundingClientRect()
-      const anchor = document.activeElement?.closest('button')
-      const anchorRect = anchor?.getBoundingClientRect()
-      return {
-        scrollHeight: pane.scrollHeight,
-        clientHeight: pane.clientHeight,
-        maxHeight: style.maxHeight,
-        height: style.height,
-        minHeight: style.minHeight,
-        overflowY: style.overflowY,
-        padding: { top: style.paddingTop, bottom: style.paddingBottom },
-        bounds: { top: rect.top, bottom: rect.bottom, height: rect.height },
-        viewport: { width: innerWidth, height: innerHeight },
-        positionerHeight: style.getPropertyValue('--radix-popover-content-available-height'),
-        arrow: Boolean(
-          surface.querySelector('[data-onesync-arrow]')?.getBoundingClientRect().width,
-        ),
-        children: Array.from(surface.children).map((child) => ({
-          tag: child.tagName,
-          className: child.className,
-          height: child.getBoundingClientRect().height,
-          scrollHeight: child.scrollHeight,
-          clientHeight: child.clientHeight,
-        })),
-        anchor: anchorRect ? { top: anchorRect.top, bottom: anchorRect.bottom } : null,
-        styleAttribute: surface.getAttribute('style'),
-      }
-    })
-    await page.screenshot({
-      path: aboutHelpPopoverScreenshotPath,
-      fullPage: true,
-      animations: 'disabled',
-    })
-    assert.ok(aboutSummaryPopoverMetrics.arrow, JSON.stringify(aboutSummaryPopoverMetrics))
-    assert.ok(
-      aboutSummaryPopoverMetrics.scrollHeight <= aboutSummaryPopoverMetrics.clientHeight + 1,
-      `Short About help should not scroll: ${JSON.stringify(aboutSummaryPopoverMetrics)}`,
+    assert.equal(
+      await page.getByRole('button', { name: 'Help for OneSync', exact: true }).count(),
+      0,
+      'About must not restore the removed summary help button.',
     )
-    assert.ok(
-      aboutSummaryPopoverMetrics.bounds.top >= 0 &&
-        aboutSummaryPopoverMetrics.bounds.bottom <= aboutSummaryPopoverMetrics.viewport.height,
-      `About help should stay in the viewport: ${JSON.stringify(aboutSummaryPopoverMetrics)}`,
-    )
-    assert.ok(
-      aboutSummaryPopoverMetrics.bounds.bottom <= aboutSummaryPopoverMetrics.anchor.top ||
-        aboutSummaryPopoverMetrics.bounds.top >= aboutSummaryPopoverMetrics.anchor.bottom - 12,
-      `About help should not cover its trigger: ${JSON.stringify(aboutSummaryPopoverMetrics)}`,
-    )
-    assert.ok(
-      parseFloat(aboutSummaryPopoverMetrics.maxHeight) >= 600,
-      `Popover should use the available window space: ${JSON.stringify(aboutSummaryPopoverMetrics)}`,
-    )
-    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Sync guide', exact: true }).click()
     await page.getByRole('heading', { name: 'Quick guide to OneSync', exact: true }).waitFor()
     await assertAccessibleNames(page, 'About sync guide', accessibilityTreeChecks)
@@ -4620,7 +4598,7 @@ async function run() {
 
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.locator('.app-frame[data-theme="dark"]').waitFor()
-    await page.getByRole('button', { name: 'Create Administrator', exact: true }).click()
+    await page.getByRole('button', { name: 'Create admin', exact: true }).click()
     const createAdminDialog = page.locator('#remote-admin-dialog')
     await createAdminDialog.waitFor()
     formControlHeightChecks.remoteAdminCreateDark = await assertFormControlHeight(
@@ -4675,10 +4653,10 @@ async function run() {
 
     await page.emulateMedia({ colorScheme: 'light' })
     await page.locator('.app-frame[data-theme="light"]').waitFor()
-    await page.getByRole('button', { name: 'Create Administrator', exact: true }).click()
+    await page.getByRole('button', { name: 'Create admin', exact: true }).click()
     await createAdminDialog.waitFor()
     await createAdminDialog
-      .getByRole('textbox', { name: 'Administrator username', exact: true })
+      .getByRole('textbox', { name: 'Username', exact: true })
       .fill('native.admin')
     await createAdminDialog.getByLabel('Password', { exact: true }).fill('NativeAdminPassword123!')
     await createAdminDialog
@@ -4708,14 +4686,10 @@ async function run() {
       fullPage: true,
       animations: 'disabled',
     })
-    await createAdminDialog
-      .getByRole('button', { name: 'Create Administrator', exact: true })
-      .click()
+    await createAdminDialog.getByRole('button', { name: 'Create admin', exact: true }).click()
     await createAdminDialog.waitFor({ state: 'detached' })
     await page
-      .getByText(
-        'An Administrator account is configured. Manage Standard Users and remote registration from the Accounts page.',
-      )
+      .getByText('An admin account is ready. Open Accounts to manage users and sign-ups.')
       .waitFor()
     await page.screenshot({
       path: remoteAdminConfiguredScreenshotPath,

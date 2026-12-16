@@ -3,7 +3,15 @@ const assert = require('node:assert/strict')
 
 async function assertWheelRoundTrips(
   page,
-  { scrollport, shell, cycles = 3, keepScrollportHeight = false, requireChrome = true },
+  {
+    scrollport,
+    shell,
+    cycles = 3,
+    keepScrollportHeight = false,
+    requireChrome = true,
+    onBottom,
+    onTop,
+  },
 ) {
   const target = page.locator(scrollport)
   const frame = page.locator(shell)
@@ -72,7 +80,10 @@ async function assertWheelRoundTrips(
     const bottom = await driveWheelTo(true)
     const chromeHiddenAtBottom = (await frame.getAttribute('data-scroll-hidden')) === 'true'
     assert.ok(bottom.top > 30)
+    await onBottom?.(bottom)
+
     const top = await driveWheelTo(false)
+    await onTop?.(top)
     if (keepScrollportHeight) {
       assert.ok(
         Math.abs(top.height - bottom.height) <= 1,

@@ -101,9 +101,7 @@ async function run() {
 
     await page.getByRole('button', { name: 'Profiles', exact: true }).click()
     await page.getByRole('button', { name: 'Pause all', exact: true }).click()
-    await page
-      .getByText('No profiles watching folders', { exact: true })
-      .waitFor({ timeout: 30_000 })
+    await page.getByText('No active profiles', { exact: true }).waitFor({ timeout: 30_000 })
     result.profilePaused = true
     assert.deepEqual(result.pageErrors, [])
     assert.deepEqual(result.consoleErrors, [])

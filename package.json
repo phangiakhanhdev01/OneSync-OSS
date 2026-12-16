@@ -28,10 +28,16 @@
     "format:check": "npm run format:check --prefix tauri-ui",
     "test:tauri:remote-ui:smoke": "npm run test:remote-ui:smoke --prefix tauri-ui",
     "test:tauri:remote-ui:a11y": "npm run test:remote-ui:a11y --prefix tauri-ui",
-    "test:tauri:remote-lan": "npm run test:remote-lan --prefix tauri-ui"
+    "test:tauri:remote-lan": "npm run test:remote-lan --prefix tauri-ui",
+    "lint:css": "npm run lint:css --prefix tauri-ui"
   },
   "devDependencies": {
     "markdownlint-cli2": "0.24.2",
     "sharp": "0.35.6"
+  },
+  "overrides": {
+    "micromark-extension-math@3.1.0": {
+      "katex": "0.18.2"
+    }
   }
 }

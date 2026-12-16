@@ -10,6 +10,15 @@ node scripts/security-audit.cjs --out dist/test-results/security-audit
 
 Add `--base <40-character-commit-SHA>` to run the PR comparison locally. CodeQL is configured for Rust and JavaScript/TypeScript. It runs automatically for public repositories; set `ONESYNC_CODEQL_ENABLED=true` only for a private repository that is eligible and has GitHub Code Security enabled. There is no second static scanner.
 
+## Temporary npm security overrides
+
+The root and Tauri UI lockfiles are checked separately. The overrides below apply only to transitive development tools, not dependencies shipped with OneSync:
+
+- Root: use patched KaTeX under micromark’s math extension (used by Markdownlint).
+- Tauri UI: use patched Glob and Minimatch under Mocha, patched CSS What under Cheerio Select, and Readdir Glob 4 under Archiver to use the patched Minimatch line.
+
+Remove an override once the parent package resolves a patched version on its own. Reinstall from both lockfiles, check both audits, and run the Markdown and Windows WebDriver checks before merging.
+
 ## Windows packages
 
 The source distribution includes no Windows executables. Locally built Setup and Portable packages are unsigned by default. Windows may warn about unsigned executables. Verify the manifest and each package before running it; do not bypass Windows security controls.

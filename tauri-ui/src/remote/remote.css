@@ -33,14 +33,18 @@ body {
 @media (max-width: 760px) {
   .onesync-table-action-panel__trigger:focus-visible,
   .onesync-table-action-panel__dialog
-    [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
+    [data-slot='input-group']:not(.onesync-date-input):has(
+      > [data-slot='input-group-control']:focus-visible
+    ) {
     @apply [outline:2px_solid_var(--foreground)] [outline-offset:-3px] [box-shadow:none];
   }
 
   @media (forced-colors: active) {
     .onesync-table-action-panel__trigger:focus-visible,
     .onesync-table-action-panel__dialog
-      [data-slot='input-group']:has(> [data-slot='input-group-control']:focus-visible) {
+      [data-slot='input-group']:not(.onesync-date-input):has(
+        > [data-slot='input-group-control']:focus-visible
+      ) {
       @apply [outline-color:Highlight];
     }
   }
@@ -430,13 +434,11 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 .remote-page-toolbar > [data-slot='field'],
 .remote-page-toolbar [data-slot='select-trigger'],
-.remote-page-toolbar [data-slot='select-trigger'],
 .remote-page-toolbar :is([data-slot='input'], [data-slot='input-group']) {
   @apply box-border min-w-0;
   @apply max-w-full;
 }
 
-.remote-page-toolbar [data-slot='select-trigger'],
 .remote-page-toolbar [data-slot='select-trigger'],
 .remote-page-toolbar :is([data-slot='input'], [data-slot='input-group']) {
   @apply w-full;
@@ -618,7 +620,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply min-w-0 [flex:0_0_92px];
 }
 
-.remote-page-size [data-slot='select-trigger'],
 .remote-page-size [data-slot='select-trigger'] {
   @apply box-border w-full;
   @apply min-w-0!;
@@ -650,13 +651,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 .remote-pagination-wrap .remote-pagination-controls {
   @apply ms-auto;
-}
-
-.remote-pagination-row .page-navigation__edge-group,
-.remote-pagination-wrap .page-navigation__edge-group,
-.remote-pagination-row .page-navigation__jump-controls,
-.remote-pagination-wrap .page-navigation__jump-controls {
-  @apply gap-1;
 }
 
 .remote-history-toolbar {
@@ -827,8 +821,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply flex-none;
 }
 
-.remote-history-column-menu,
-.remote-history-touch-hint {
+.remote-history-column-menu {
   @apply hidden;
 }
 
@@ -850,10 +843,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 .remote-history-row--touch[data-swipe-tracking='true'] * {
   -webkit-user-select: none;
   @apply select-none;
-}
-
-.remote-history-touch-hint {
-  @apply m-0 text-foreground text-xs;
 }
 
 .remote-history-details-list {
@@ -880,13 +869,9 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   @apply min-h-0 overflow-y-auto overscroll-contain [scroll-padding-block:16px];
 }
 
-.remote-history-column-menu {
-  @apply hidden;
-}
-
 .remote-account-table {
   @apply w-full;
-  @apply min-w-[840px] table-auto;
+  @apply min-w-[900px] table-auto;
 }
 
 .remote-history-table [data-history-column='time'] {
@@ -985,10 +970,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   .remote-account-menu-trigger {
     @apply min-w-[44px];
   }
-
-  .remote-history-touch-hint {
-    @apply block;
-  }
 }
 
 .remote-file-cell,
@@ -1025,7 +1006,7 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 }
 
 .remote-settings-row h3 {
-  @apply mt-0 mb-1 mx-0 text-sm;
+  @apply m-0 text-sm;
   @apply font-semibold;
 }
 
@@ -1082,10 +1063,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 .remote-account-message {
   @apply max-w-[900px];
-}
-
-.remote-account-table {
-  @apply min-w-[900px];
 }
 
 .remote-account-card-list {
@@ -1185,10 +1162,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
 
 .remote-dialog-intro {
   @apply flex items-start gap-2 mb-4 text-foreground;
-}
-
-.remote-dialog-intro p {
-  @apply m-0;
 }
 
 .remote-help-trigger {
@@ -1404,10 +1377,6 @@ html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
   .remote-provider [data-slot='button'],
   .remote-dialog [data-slot='button'] {
     @apply min-w-[44px] [min-height:var(--onesync-form-control-height,_40px)];
-  }
-
-  .remote-provider [data-slot='button'],
-  .remote-dialog [data-slot='button'] {
     @apply [height:var(--onesync-form-control-height,_40px)];
   }
 
