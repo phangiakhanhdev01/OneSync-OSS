@@ -55,8 +55,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "8.1.7",
-    "@babel/eslint-parser": "8.1.7",
+    "@babel/core": "8.1.8",
+    "@babel/eslint-parser": "8.1.8",
     "@eslint/js": "10.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
