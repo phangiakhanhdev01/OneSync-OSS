@@ -2261,7 +2261,49 @@ async function run() {
       await page.locator('.app-frame[data-theme="light"]').waitFor()
       await page.locator('.activity-section [data-slot="empty"]').waitFor()
       await capture('shadcn-overview-empty')
+      const sidebarToggle = page.getByRole('button', { name: 'Collapse navigation' })
+      const measureDesktopSidebar = () =>
+        page.locator('.app-sidebar').evaluate((sidebar) => {
+          const { top, width } = sidebar.getBoundingClientRect()
+          const toggle = sidebar.querySelector('.sidebar-collapse-toggle').getBoundingClientRect()
+          const [first, second] = sidebar.querySelectorAll('.onesync-nav-item')
+          const row = first.getBoundingClientRect()
+          const icon = first.querySelector('.onesync-nav-icon').getBoundingClientRect()
+          return {
+            width,
+            topInset: toggle.top - top,
+            toggleSize: [toggle.width, toggle.height],
+            menuGap: row.top - toggle.bottom,
+            rowHeight: row.height,
+            rowGap: second.getBoundingClientRect().top - row.bottom,
+            toggleAlignment: sidebar.classList.contains('app-sidebar--collapsed')
+              ? toggle.x + toggle.width / 2 - (icon.x + icon.width / 2)
+              : toggle.right - row.right,
+          }
+        })
+      const expectedSidebar = (width) => ({
+        width,
+        topInset: 12,
+        toggleSize: [32, 32],
+        menuGap: 8,
+        rowHeight: 44,
+        rowGap: 4,
+        toggleAlignment: 0,
+      })
+      desktopReview.sidebarExpanded = await measureDesktopSidebar()
+      assert.deepEqual(desktopReview.sidebarExpanded, expectedSidebar(200))
+      await sidebarToggle.click()
+      const expandSidebar = page.getByRole('button', { name: 'Expand navigation' })
+      await expandSidebar.waitFor()
+      desktopReview.sidebarCollapsed = await measureDesktopSidebar()
+      assert.deepEqual(desktopReview.sidebarCollapsed, expectedSidebar(64))
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await expandSidebar.evaluate((button) => button.matches(':focus-visible')), true)
+      await page.keyboard.press('Enter')
+      await sidebarToggle.waitFor()
       await setSimulatedWebViewViewport(page, { width: 390, height: 640 })
+      assert.equal(await sidebarToggle.isVisible(), false)
       await navigate('Settings')
       desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
         scrollport: '.page-content',

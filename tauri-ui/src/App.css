@@ -211,12 +211,37 @@ html [data-slot='button']:not(.window-control) {
 }
 
 @media (width > 1024px) {
+  .app-frame {
+    --layout-sidebar-width: --spacing(50);
+  }
+
+  .app-frame--sidebar-collapsed {
+    --layout-sidebar-width: --spacing(16);
+  }
+
   .app-frame .app-sidebar {
     @apply border-sidebar-border bg-sidebar text-sidebar-foreground;
+    @apply px-3 pt-3;
+  }
+
+  .app-frame .app-sidebar--collapsed {
+    @apply px-2;
+  }
+
+  .app-frame .app-sidebar .primary-nav {
+    @apply mt-0 gap-2;
+  }
+
+  .app-frame .app-sidebar .nav-caption {
+    @apply p-0;
+  }
+
+  .primary-nav__menu {
+    @apply gap-1;
   }
 
   .app-frame .primary-nav .onesync-nav-item {
-    @apply rounded-md text-sm/5 text-sidebar-foreground;
+    @apply h-11 min-h-11 rounded-md text-sm/5 text-sidebar-foreground;
   }
 
   .app-frame .primary-nav .onesync-nav-item[aria-current='page'] {

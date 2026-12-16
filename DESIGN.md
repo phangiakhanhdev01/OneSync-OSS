@@ -57,9 +57,12 @@ Above 1024px, use the Rhea sidebar surface and border, 14px labels, and 16px ico
 Keep the lightly rounded rectangular fills (`rounded-md`). Match the primary
 Button: use `primary` for the current page, `primary-hover` for pointer hover,
 and `primary-foreground` for text, icons and the OneSync active marker.
-Retain button hit areas, sidebar widths, and compact styling. Use the shared
-32px desktop and 40px narrow form control heights with 44px touch targets where
-needed. Preserve keyboard focus, visible loading,
+On wide Desktop, use a 200px sidebar (64px collapsed), 44px navigation rows
+with 4px gaps, and 8px between the toggle and the first row. Align the toggle
+with the menu's end edge when expanded and the icon column when collapsed;
+keep its top inset unchanged when toggled. Leave LAN and compact Desktop
+navigation unchanged. Use the shared 32px desktop and 40px narrow form control
+heights with 44px touch targets where needed. Preserve keyboard focus, visible loading,
 empty, error and success states, and English/Vietnamese strings. Keep History
 tables scrollable, use compact rows on touch widths, and keep pagination
 visible beneath the data. Maintain the existing LAN CSP: use static CSS and
