@@ -868,6 +868,7 @@ describe('remote UI user operations', () => {
     const menu = within(navigation).getByRole('list')
     expect(wrapper?.classList.contains('remote-shell')).toBe(true)
     expect(sidebar).toBeTruthy()
+    expect(screen.queryByText(copy.workspace)).toBeNull()
     expect(menu.getAttribute('data-slot')).toBe('sidebar-menu')
 
     const overview = within(menu).getByRole('button', { name: copy.overview })

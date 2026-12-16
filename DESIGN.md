@@ -50,7 +50,19 @@ dialog, menu, popover and tooltip portals share the same colors.
 Use the official Radix Rhea [Sidebar slots](tauri-ui/src/components/ui/sidebar.tsx)
 for Desktop and LAN navigation. The same menu becomes a horizontal row at the
 existing narrow breakpoint, without a modal drawer. Preserve the persisted
-collapse state, active marker, native title bar, page order, and accessible names. Use the shared 32px desktop and 40px narrow form control heights with
+collapse state, active marker, native title bar, page order, and accessible names.
+Keep the navigation landmark named without a visible Workspace heading.
+Use a 32px circular background for the collapse/expand button in both renderers.
+Desktop shares the Rhea sidebar surface and border across expanded, collapsed,
+temporary rail, and horizontal layouts. The lightly rounded fills match the
+primary Button: use `primary` for the current page, `primary-hover` for pointer
+hover, and `primary-foreground` for text, icons and the active marker. Keep
+keyboard focus distinct and do not show a lingering hover on touch-only devices.
+On wide Desktop, use a 200px sidebar (64px collapsed), 44px rows, 4px gaps,
+14px labels and 16px icons. Put the round toggle next to the OneSync wordmark
+in the title bar, outside the drag region and the native window button group.
+Hide it at 1024px and below. Keep the existing LAN colors and responsive
+behavior. Use the shared 32px desktop and 40px narrow form control heights with
 44px touch targets where needed. Preserve keyboard focus, visible loading,
 empty, error and success states, and English/Vietnamese strings. Keep History
 tables scrollable, use compact rows on touch widths, and keep pagination

@@ -27,6 +27,16 @@ function readScrollGeometry(scroller: HTMLElement) {
   }
 }
 
+type ScrollGeometry = ReturnType<typeof readScrollGeometry>
+
+function hasScrollGeometryChanged(previous: ScrollGeometry, current: ScrollGeometry) {
+  return (
+    previous.viewportHeight !== current.viewportHeight ||
+    previous.viewportWidth !== current.viewportWidth ||
+    previous.contentHeight !== current.contentHeight
+  )
+}
+
 function isEditableTarget(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
@@ -58,7 +68,7 @@ export function useScrollAwareChrome(
     let accumulatedDirection = 0
     let accumulatedDistance = 0
     let wheelInput: { scroller: HTMLElement; direction: number; at: number } | null = null
-    const scrollGeometry = new WeakMap<HTMLElement, ReturnType<typeof readScrollGeometry>>()
+    const scrollGeometry = new WeakMap<HTMLElement, ScrollGeometry>()
 
     const resetDirection = () => {
       activeScroller = null
@@ -66,12 +76,15 @@ export function useScrollAwareChrome(
       accumulatedDistance = 0
     }
 
+    const scrollRegions = () =>
+      Array.from(document.querySelectorAll(scopeSelector)).flatMap((scope) =>
+        Array.from(scope.querySelectorAll<HTMLElement>(SCROLL_REGION_SELECTOR)),
+      )
+
     const seedScrollPositions = () => {
-      document.querySelectorAll<HTMLElement>(scopeSelector).forEach((scope) => {
-        scope.querySelectorAll<HTMLElement>(SCROLL_REGION_SELECTOR).forEach((element) => {
-          if (isVerticalScroller(element)) scrollGeometry.set(element, readScrollGeometry(element))
-        })
-      })
+      for (const element of scrollRegions()) {
+        if (isVerticalScroller(element)) scrollGeometry.set(element, readScrollGeometry(element))
+      }
     }
 
     const handleWheel = (event: WheelEvent) => {
@@ -126,13 +139,7 @@ export function useScrollAwareChrome(
       // can then move scrollTop even in the middle of the page. Do not let that motion
       // reverse the chrome again. Allow a matching wheel event to carry direction
       // through a Desktop transition; consume it so later anchoring stays ignored.
-      if (
-        previous &&
-        !followsWheel &&
-        (current.viewportHeight !== previous.viewportHeight ||
-          current.viewportWidth !== previous.viewportWidth ||
-          current.contentHeight !== previous.contentHeight)
-      ) {
+      if (previous && !followsWheel && hasScrollGeometryChanged(previous, current)) {
         resetDirection()
         return
       }
@@ -201,6 +208,31 @@ export function useScrollAwareChrome(
     }
 
     seedScrollPositions()
+    // Desktop can resize the scrollport without moving its scroll position.
+    // Refresh that baseline before the next gesture. Leave moved scroll positions
+    // to the scroll handler so a layout-driven anchor or clamp is not input.
+    const resizeObserver =
+      !overlay && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver((entries) => {
+            if (!isEnabled) return
+            for (const { target } of entries) {
+              if (!(target instanceof HTMLElement)) continue
+              const current = readScrollGeometry(target)
+              const previous = scrollGeometry.get(target)
+              if (
+                !previous ||
+                (current.top === previous.top && hasScrollGeometryChanged(previous, current))
+              ) {
+                scrollGeometry.set(target, current)
+                if (activeScroller === target) resetDirection()
+              }
+            }
+          })
+        : null
+    if (resizeObserver) {
+      for (const region of scrollRegions()) resizeObserver.observe(region)
+    }
+
     // The LAN shell reclaims space once a gesture settles. Seed the new geometry
     // even when that layout change emits no scroll event (e.g. already at the top).
     const layoutObserver =
@@ -230,6 +262,7 @@ export function useScrollAwareChrome(
     media?.addEventListener?.('change', handleBreakpointChange)
 
     return () => {
+      resizeObserver?.disconnect()
       layoutObserver?.disconnect()
       document.removeEventListener('scroll', handleScroll, true)
       document.removeEventListener('focusin', handleFocusIn, true)

@@ -943,6 +943,7 @@ async function verifyFocusOwnership(browser, base) {
   try {
     for (const [width, theme, forcedColors] of [
       [320, 'light', 'none'],
+      [1180, 'light', 'none'],
       [1180, 'dark', 'none'],
       [320, 'light', 'active'],
     ]) {
@@ -981,11 +982,78 @@ async function verifyFocusOwnership(browser, base) {
         await probe.screenshot({ path: path.join(output, 'sidebar-last-keyboard-focus-320.png') })
       }
       await navigate('settings')
-      await check(
-        'sidebar-' + suffix,
-        probe.locator('.remote-nav-item[data-route="settings"]'),
-        width === 320 ? 'inset' : 'rhea',
-      )
+      const sidebarSettings = probe.locator('.remote-nav-item[data-route="settings"]')
+      await check('sidebar-' + suffix, sidebarSettings, width === 320 ? 'inset' : 'rhea')
+      if (width > 1024) {
+        const toggle = probe.locator('.remote-sidebar__brand > button')
+        const isCircular = (button) => {
+          const { width, height } = button.getBoundingClientRect()
+          const radius = Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)
+          return width === 32 && height === 32 && radius >= 16
+        }
+        await toggle.hover()
+        assert.equal(await toggle.evaluate(isCircular), true, 'The expanded toggle is circular')
+        await toggle.click()
+        await probe.locator('.remote-sidebar[data-state="collapsed"]').waitFor()
+        await toggle.hover()
+        assert.equal(await toggle.evaluate(isCircular), true, 'The collapsed toggle is circular')
+        await toggle.press('Enter')
+        await probe.locator('.remote-sidebar[data-state="expanded"]').waitFor()
+        await probe.locator('.remote-nav-item[data-route="overview"]').hover()
+        const appearance = await sidebarSettings.evaluate(async (item) => {
+          const sidebar = item.closest('.remote-sidebar')
+          const hovered = sidebar.querySelector('.remote-nav-item:hover')
+          await Promise.allSettled(
+            [item, hovered].flatMap((node) =>
+              (node?.getAnimations() ?? []).map((animation) => animation.finished),
+            ),
+          )
+          const style = getComputedStyle(item)
+          const surface = getComputedStyle(sidebar)
+          const hoverStyle = getComputedStyle(hovered)
+          const primary = style.getPropertyValue('--primary').trim()
+          const foreground = style.getPropertyValue('--foreground').trim()
+          const expectedHover = `color-mix(in oklch, ${primary}, ${foreground} 10%)`
+          // The Vite bundle may minify OKLCH lightness to a percentage.
+          const color = document.createElement('canvas').getContext('2d')
+          const normalize = (value) => {
+            color.fillStyle = value.trim()
+            return color.fillStyle
+          }
+          return {
+            radius: style.borderRadius,
+            hoverRadius: hoverStyle.borderRadius,
+            hover: normalize(hoverStyle.backgroundColor) === normalize(expectedHover),
+            labelSize: style.fontSize,
+            iconWidth: item.querySelector('svg').getBoundingClientRect().width,
+            surface:
+              normalize(surface.backgroundColor) ===
+              normalize(surface.getPropertyValue('--sidebar')),
+            selection:
+              normalize(style.backgroundColor) === normalize(style.getPropertyValue('--primary')),
+            marker:
+              normalize(getComputedStyle(item, '::after').backgroundColor) ===
+              normalize(style.getPropertyValue('--primary-foreground')),
+            selectionText:
+              normalize(style.color) === normalize(style.getPropertyValue('--primary-foreground')),
+            hoverText:
+              normalize(hoverStyle.color) ===
+              normalize(hoverStyle.getPropertyValue('--primary-foreground')),
+          }
+        })
+        assert.deepEqual(appearance, {
+          radius: '8px',
+          hoverRadius: '8px',
+          hover: true,
+          labelSize: '14px',
+          iconWidth: 16,
+          surface: true,
+          selection: true,
+          marker: true,
+          selectionText: true,
+          hoverText: true,
+        })
+      }
       const themeSelect = probe.getByRole('combobox', { name: 'Theme' })
       await check('select-' + suffix, themeSelect, forcedColors === 'active' ? 'inset' : 'rhea')
       await themeSelect.press('Enter')
@@ -5139,8 +5207,13 @@ async function verifyResizeOverlays(browser, base) {
 
     await page.setViewportSize({ width: 1440, height: 1000 })
     await clickRoute(page, 'profiles', 'Profiles')
+    await page.mouse.move(1, 1)
+    assert.equal(
+      await page.locator('.remote-nav-item[data-route="profiles"]').getAttribute('aria-current'),
+      'page',
+    )
     const lightNavIconState = await page
-      .locator('.remote-nav-item[data-route="profiles"]')
+      .locator('.remote-nav-item[data-route="overview"]:not([aria-current="page"]):not(:hover)')
       .evaluate((item) => {
         const icon = item.querySelector('.onesync-nav-icon svg')
         return {
@@ -5162,8 +5235,13 @@ async function verifyResizeOverlays(browser, base) {
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
     await page.locator('.remote-shell[data-theme="dark"]').waitFor()
     await clickRoute(page, 'profiles', 'Profiles')
+    await page.mouse.move(1, 1)
+    assert.equal(
+      await page.locator('.remote-nav-item[data-route="profiles"]').getAttribute('aria-current'),
+      'page',
+    )
     const darkNavIconState = await page
-      .locator('.remote-nav-item[data-route="profiles"]')
+      .locator('.remote-nav-item[data-route="overview"]:not([aria-current="page"]):not(:hover)')
       .evaluate((item) => {
         const icon = item.querySelector('.onesync-nav-icon svg')
         return {

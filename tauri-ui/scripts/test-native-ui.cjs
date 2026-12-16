@@ -2261,7 +2261,55 @@ async function run() {
       await page.locator('.app-frame[data-theme="light"]').waitFor()
       await page.locator('.activity-section [data-slot="empty"]').waitFor()
       await capture('shadcn-overview-empty')
+      const sidebarToggle = page.getByRole('button', { name: 'Collapse navigation' })
+      const measureDesktopSidebar = () =>
+        page.evaluate(() => {
+          const sidebar = document.querySelector('.app-sidebar')
+          const titlebar = document.querySelector('.app-titlebar')
+          const toggle = titlebar.querySelector('.sidebar-collapse-toggle').getBoundingClientRect()
+          const identity = titlebar.querySelector('.app-titlebar__identity').getBoundingClientRect()
+          const controls = titlebar.querySelector('.app-titlebar__controls').getBoundingClientRect()
+          const { top, width } = sidebar.getBoundingClientRect()
+          const [first, second] = sidebar.querySelectorAll('.onesync-nav-item')
+          const row = first.getBoundingClientRect()
+          return {
+            width,
+            topInset: row.top - top,
+            toggleSize: [toggle.width, toggle.height],
+            togglePosition: [toggle.left, toggle.top],
+            identityGap: toggle.left - identity.right,
+            beforeWindowControls: toggle.right < controls.left,
+            rowHeight: row.height,
+            rowGap: second.getBoundingClientRect().top - row.bottom,
+          }
+        })
+      const { togglePosition, ...expandedSidebar } = await measureDesktopSidebar()
+      assert.deepEqual(expandedSidebar, {
+        width: 200,
+        topInset: 12,
+        toggleSize: [32, 32],
+        identityGap: 8,
+        beforeWindowControls: true,
+        rowHeight: 44,
+        rowGap: 4,
+      })
+      desktopReview.sidebarExpanded = { ...expandedSidebar, togglePosition }
+      await sidebarToggle.click()
+      const expandSidebar = page.getByRole('button', { name: 'Expand navigation' })
+      await expandSidebar.waitFor()
+      desktopReview.sidebarCollapsed = await measureDesktopSidebar()
+      assert.deepEqual(desktopReview.sidebarCollapsed, {
+        ...expandedSidebar,
+        width: 64,
+        togglePosition,
+      })
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await expandSidebar.evaluate((button) => button.matches(':focus-visible')), true)
+      await page.keyboard.press('Enter')
+      await sidebarToggle.waitFor()
       await setSimulatedWebViewViewport(page, { width: 390, height: 640 })
+      assert.equal(await sidebarToggle.isVisible(), false)
       await navigate('Settings')
       desktopReview.wheelRoundTrips = await assertWheelRoundTrips(page, {
         scrollport: '.page-content',
@@ -2550,8 +2598,8 @@ async function run() {
       await page.locator('.app-sidebar .brand-mark, .app-sidebar .brand-name').count(),
       0,
     )
-    assert.equal(await page.locator('.app-titlebar .sidebar-collapse-toggle').count(), 0)
-    assert.equal(await page.locator('.app-sidebar .sidebar-collapse-toggle').count(), 1)
+    assert.equal(await page.locator('.app-titlebar .sidebar-collapse-toggle').count(), 1)
+    assert.equal(await page.locator('.app-sidebar .sidebar-collapse-toggle').count(), 0)
     assert.equal(await page.locator('.app-titlebar__identity img').count(), 1)
     const appTitleIdentity = await page.locator('.app-titlebar__identity').evaluate((identity) => ({
       logoWidth: Math.round(identity.querySelector('img')?.getBoundingClientRect().width ?? 0),
@@ -2592,23 +2640,54 @@ async function run() {
       0,
       'First-run Overview should offer an add-profile action without rendering the status banner.',
     )
-    const navigationRadius = await page.evaluate(() => ({
-      item: getComputedStyle(document.querySelector('.primary-nav .onesync-nav-item')).borderRadius,
-      toggle: getComputedStyle(document.querySelector('.sidebar-collapse-toggle')).borderRadius,
-    }))
-    assert.deepEqual(navigationRadius, { item: '8px', toggle: '0px' })
-    const navigationScale = await page.evaluate(() => ({
-      labelSize: Number.parseFloat(
-        getComputedStyle(document.querySelector('.primary-nav .onesync-nav-item')).fontSize,
-      ),
-      iconWidth: Math.round(
-        document.querySelector('.primary-nav .onesync-nav-icon svg')?.getBoundingClientRect()
-          .width ?? 0,
-      ),
-    }))
-    assert.ok(
-      navigationScale.labelSize >= 18 && navigationScale.iconWidth >= 22,
-      `Desktop navigation labels and icons should be large enough to scan: ${JSON.stringify(navigationScale)}`,
+    await firstRunOverviewCard.hover()
+    const navigationStyle = await page
+      .locator('.primary-nav .onesync-nav-item[aria-current="page"]')
+      .evaluate((item) => {
+        const style = getComputedStyle(item)
+        const sidebar = getComputedStyle(item.closest('.app-sidebar'))
+        // The Vite bundle may minify OKLCH lightness to a percentage.
+        const color = document.createElement('canvas').getContext('2d')
+        const normalize = (value) => {
+          color.fillStyle = value.trim()
+          return color.fillStyle
+        }
+        const toggle = document.querySelector('.sidebar-collapse-toggle')
+        const toggleStyle = getComputedStyle(toggle)
+        const { width, height } = toggle.getBoundingClientRect()
+        const radius = Number.parseFloat(toggleStyle.borderTopLeftRadius)
+        return {
+          wide: matchMedia('(width > 1024px)').matches,
+          item: style.borderRadius,
+          labelSize: style.fontSize,
+          iconWidth: item.querySelector('svg').getBoundingClientRect().width,
+          surface:
+            normalize(sidebar.backgroundColor) === normalize(sidebar.getPropertyValue('--sidebar')),
+          selection:
+            normalize(style.backgroundColor) === normalize(style.getPropertyValue('--primary')),
+          roundToggle: width === 32 && height === 32 && radius >= 16,
+        }
+      })
+    const { wide, surface, selection, ...navigationAppearance } = navigationStyle
+    if (wide) {
+      assert.equal(surface, true, 'Wide Sidebar uses the Rhea surface token')
+      assert.equal(selection, true, 'Wide Sidebar uses the primary selection token')
+    }
+    assert.deepEqual(
+      navigationAppearance,
+      wide
+        ? {
+            item: '8px',
+            labelSize: '14px',
+            iconWidth: 16,
+            roundToggle: true,
+          }
+        : {
+            item: '8px',
+            labelSize: '18px',
+            iconWidth: 22,
+            roundToggle: true,
+          },
     )
     console.log('[native-ui] Overview rendered')
     const windowControlsLayout = await page
@@ -2659,9 +2738,6 @@ async function run() {
     }
     await page.getByRole('button', { name: 'Profiles', exact: true }).hover()
     collapsedNavigationLayout = await page.evaluate(() => {
-      const sidebarElement = document.querySelector('.app-sidebar')
-      const toggleElement = document.querySelector('.sidebar-collapse-toggle')
-      const iconElement = document.querySelector('.primary-nav .onesync-nav-icon svg')
       const selected = document.querySelector('.primary-nav .onesync-nav-item[aria-current="page"]')
       const selectedIcon = selected?.querySelector('.onesync-nav-icon svg')
       const hovered = document.querySelector(
@@ -2682,25 +2758,6 @@ async function run() {
         )
       }
       return {
-        toggleTopInset:
-          sidebarElement && toggleElement
-            ? Math.round(
-                toggleElement.getBoundingClientRect().top -
-                  sidebarElement.getBoundingClientRect().top,
-              )
-            : null,
-        toggleCenter: toggleElement
-          ? Math.round(
-              toggleElement.getBoundingClientRect().left +
-                toggleElement.getBoundingClientRect().width / 2,
-            )
-          : null,
-        iconCenter: iconElement
-          ? Math.round(
-              iconElement.getBoundingClientRect().left +
-                iconElement.getBoundingClientRect().width / 2,
-            )
-          : null,
         selectedIconVerticalInsetDelta: insetDelta(selected, selectedIcon),
         hoverIconVerticalInsetDelta: insetDelta(hovered, hoveredIcon),
         selectedBorderRadius: selected ? getComputedStyle(selected).borderTopLeftRadius : null,
@@ -2723,12 +2780,7 @@ async function run() {
       }
     })
     assert.ok(
-      collapsedNavigationLayout.toggleCenter !== null &&
-        collapsedNavigationLayout.iconCenter !== null &&
-        Math.abs(collapsedNavigationLayout.toggleCenter - collapsedNavigationLayout.iconCenter) <=
-          2 &&
-        collapsedNavigationLayout.toggleTopInset <= 12 &&
-        collapsedNavigationLayout.selectedIconVerticalInsetDelta !== null &&
+      collapsedNavigationLayout.selectedIconVerticalInsetDelta !== null &&
         collapsedNavigationLayout.selectedIconVerticalInsetDelta <= 1 &&
         collapsedNavigationLayout.hoverIconVerticalInsetDelta !== null &&
         collapsedNavigationLayout.hoverIconVerticalInsetDelta <= 1 &&
@@ -3394,7 +3446,11 @@ async function run() {
       assert.equal(importedProfiles[0].destination, legacyDestinationDirectory)
       assert.equal(importedProfiles[0].autoStart, false)
       assert.deepEqual(fs.readFileSync(legacySettingsPath), legacySettingsBytes)
-      console.log('[native-ui] legacy fixture imported')
+      // The fixture imports through IPC, bypassing the UI's post-import profile refresh.
+      await page.reload()
+      await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+      await page.getByText('Migrated profile', { exact: true }).waitFor()
+      console.log('[native-ui] legacy fixture imported and loaded in the renderer')
 
       const imported = await page.evaluate(async () =>
         window.__TAURI_INTERNALS__.invoke('query_history', {
@@ -3693,8 +3749,22 @@ async function run() {
         fullPage: true,
         animations: 'disabled',
       })
-      await page
-        .getByRole('button', { name: 'Help for Include activity without a profile' })
+      const unassignedSwitch = historyColumnFilterPopover.getByRole('switch', {
+        name: 'Include activity without a profile',
+        exact: true,
+      })
+      assert.equal(
+        await unassignedSwitch.count(),
+        0,
+        'All profiles already include unassigned activity',
+      )
+      await historyColumnFilterPopover
+        .getByRole('combobox', { name: 'History profile filter', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Migrated profile', exact: true }).click()
+      await unassignedSwitch.waitFor({ state: 'visible' })
+      await historyColumnFilterPopover
+        .getByRole('button', { name: 'Help for Include activity without a profile', exact: true })
         .click()
       const unassignedHelp = page.getByText(
         'When a profile is selected, also show matching activity that has no profile assigned.',
@@ -5609,7 +5679,7 @@ async function run() {
       const visibleEnd = visibleStart + navigation.clientWidth
       return {
         navigationToggleDisplay: getComputedStyle(
-          document.querySelector('.app-sidebar .sidebar-collapse-toggle'),
+          document.querySelector('.app-titlebar .sidebar-collapse-toggle'),
         ).display,
         titlebarIdentityDisplay: getComputedStyle(document.querySelector('.app-titlebar__identity'))
           .display,
