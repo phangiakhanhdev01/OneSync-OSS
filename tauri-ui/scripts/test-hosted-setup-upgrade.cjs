@@ -234,6 +234,17 @@ async function main() {
     )
     await verifyData()
     mark('Created a real profile, theme preference and History row')
+    await navigate('Profiles')
+    await button('Pause all').click()
+    await until(
+      () =>
+        page.evaluate(async () => {
+          const active = await globalThis.__TAURI_INTERNALS__.invoke('get_sync_status')
+          return Array.isArray(active) && active.length === 0
+        }),
+      'the fixture sync watcher to stop',
+    )
+    mark('Stopped the fixture watcher before changing the installation')
     if (mode === 'draft') {
       await stop()
       await installSetup('candidate.exe')
