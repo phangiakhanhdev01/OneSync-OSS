@@ -48,6 +48,30 @@ A manual run of the Release workflow on a branch builds unsigned test artifacts 
 a release. This is useful for a packaging rehearsal. If the hosted screen cannot fit an exact
 native viewport, read the explicit skips and use a dedicated Windows VM for those cases.
 
+## Verify upgrades in Windows Actions
+
+Use [Windows Setup upgrade verification](../.github/workflows/setup-upgrade.yml)
+on a GitHub-hosted Windows VM:
+
+- **baseline** installs the pinned public 1.0.6 Setup and proves that disposable
+  profile, theme and History data survive restarting the app.
+- **draft** installs that baseline, then installs the checksum-verified draft Setup
+  over it and checks the version and data. This does not contact the public updater feed.
+  Also keep the signed-Setup and Portable checks in the tagged release workflow.
+- **public** runs after publication. It installs the baseline, accepts the update
+  from the real GitHub Releases feed in About, and checks relaunch, new version
+  and the same disposable data. It then checks that the app reports no newer version.
+
+Baseline and draft runs also launch the interactive NSIS uninstaller in two
+isolated jobs. The unchecked choice must preserve the profile, theme and
+History through reinstall. The checked choice must remove the OneSync app-data
+directory without touching the original and copied sync files. Neither job
+tests Windows standard-user elevation or runs on the developer's computer.
+
+Use the exact candidate version for draft and public runs. Both test with the
+hosted runner account, not Windows standard-user UAC. A dedicated VM remains
+useful if that prompt or an interactive setup wizard needs manual verification.
+
 ## Review and publish
 
 Download the exact draft assets and verify them against `SHA256SUMS.txt`. In an isolated Windows VM,
@@ -62,8 +86,8 @@ and blocks installation while any sync profile is active (including a watcher). 
 only offers the Releases page; replace its executable manually while OneSync is closed,
 keeping its marker and data. LAN does not offer update controls.
 
-Verify an actual update from an older updater-enabled Setup in VMware before relying on
-this channel, including Windows elevation, settings/history preservation and relaunch.
+Verify an actual update from an older updater-enabled Setup in Windows Actions or VMware before relying on
+this channel, including settings/history preservation and relaunch. Check standard-user elevation separately.
 Older packages that lack the updater must be upgraded manually the first time. The public
 Setup and prior internal Setup currently share the installation identity and data path;
 do not treat them as side-by-side installations.
