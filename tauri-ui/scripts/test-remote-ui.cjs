@@ -5207,8 +5207,13 @@ async function verifyResizeOverlays(browser, base) {
 
     await page.setViewportSize({ width: 1440, height: 1000 })
     await clickRoute(page, 'profiles', 'Profiles')
+    await page.mouse.move(1, 1)
+    assert.equal(
+      await page.locator('.remote-nav-item[data-route="profiles"]').getAttribute('aria-current'),
+      'page',
+    )
     const lightNavIconState = await page
-      .locator('.remote-nav-item[data-route="profiles"]')
+      .locator('.remote-nav-item[data-route="overview"]:not([aria-current="page"]):not(:hover)')
       .evaluate((item) => {
         const icon = item.querySelector('.onesync-nav-icon svg')
         return {
@@ -5230,8 +5235,13 @@ async function verifyResizeOverlays(browser, base) {
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
     await page.locator('.remote-shell[data-theme="dark"]').waitFor()
     await clickRoute(page, 'profiles', 'Profiles')
+    await page.mouse.move(1, 1)
+    assert.equal(
+      await page.locator('.remote-nav-item[data-route="profiles"]').getAttribute('aria-current'),
+      'page',
+    )
     const darkNavIconState = await page
-      .locator('.remote-nav-item[data-route="profiles"]')
+      .locator('.remote-nav-item[data-route="overview"]:not([aria-current="page"]):not(:hover)')
       .evaluate((item) => {
         const icon = item.querySelector('.onesync-nav-icon svg')
         return {

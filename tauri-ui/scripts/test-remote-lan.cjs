@@ -265,7 +265,9 @@ async function run() {
     const input = filter.getByRole('textbox', { name: 'From date', exact: true })
     await input.fill('2025-04-12')
     const calendar = filter.getByRole('button', { name: 'Open calendar: From date', exact: true })
-    assert.equal(await selectLeapDayFromHistoryCalendar(admin.page, input), '02/29/2024')
+    // The modal calendar hides the parent field from the accessibility tree while it owns focus.
+    const calendarDate = admin.page.getByLabel('From date', { exact: true })
+    assert.equal(await selectLeapDayFromHistoryCalendar(admin.page, calendarDate), '02/29/2024')
     assert.equal(await calendar.evaluate((node) => node === document.activeElement), true)
     await admin.page.keyboard.press('Escape')
     await filter.waitFor({ state: 'hidden' })

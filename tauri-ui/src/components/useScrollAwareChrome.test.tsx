@@ -26,6 +26,7 @@ function ScrollChromeProbe({
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia)
   else Reflect.deleteProperty(window, 'matchMedia')
 })
@@ -187,6 +188,39 @@ describe('useScrollAwareChrome', () => {
     resizeScroller(400)
     fireScroll(scroller, 122)
     expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+  })
+
+  it('reveals desktop chrome on the first reverse scroll after a silent layout resize', () => {
+    enableCompactViewport()
+    let onResize: (element: HTMLElement) => void = () => {}
+    const observe = vi.fn()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: Pick<ResizeObserverEntry, 'target'>[]) => void) {
+          onResize = (element) => callback([{ target: element }])
+        }
+        observe = observe
+        disconnect() {}
+      },
+    )
+    const { container } = render(<ScrollChromeProbe />)
+    const shell = container.querySelector('.test-scroll-shell')!
+    const scroller = container.querySelector<HTMLElement>('.test-scroll-area')!
+    const resizeScroller = configureScroller(scroller)
+
+    fireScroll(scroller, 36)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    // The chrome finishes collapsing without moving scrollTop or emitting scroll.
+    resizeScroller(524)
+    act(() => onResize(scroller))
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('true')
+
+    // Non-wheel scrolling should reveal the chrome without having to reach the top.
+    fireScroll(scroller, 16)
+    expect(shell.getAttribute('data-scroll-hidden')).toBe('false')
+    expect(observe).toHaveBeenCalledWith(scroller)
   })
 
   it('honors wheel scrolling while the desktop chrome is still resizing the scrollport', () => {

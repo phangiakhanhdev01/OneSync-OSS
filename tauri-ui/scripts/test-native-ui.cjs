@@ -3446,7 +3446,11 @@ async function run() {
       assert.equal(importedProfiles[0].destination, legacyDestinationDirectory)
       assert.equal(importedProfiles[0].autoStart, false)
       assert.deepEqual(fs.readFileSync(legacySettingsPath), legacySettingsBytes)
-      console.log('[native-ui] legacy fixture imported')
+      // The fixture imports through IPC, bypassing the UI's post-import profile refresh.
+      await page.reload()
+      await page.getByRole('button', { name: 'Profiles', exact: true }).click()
+      await page.getByText('Migrated profile', { exact: true }).waitFor()
+      console.log('[native-ui] legacy fixture imported and loaded in the renderer')
 
       const imported = await page.evaluate(async () =>
         window.__TAURI_INTERNALS__.invoke('query_history', {
@@ -3745,8 +3749,22 @@ async function run() {
         fullPage: true,
         animations: 'disabled',
       })
-      await page
-        .getByRole('button', { name: 'Help for Include activity without a profile' })
+      const unassignedSwitch = historyColumnFilterPopover.getByRole('switch', {
+        name: 'Include activity without a profile',
+        exact: true,
+      })
+      assert.equal(
+        await unassignedSwitch.count(),
+        0,
+        'All profiles already include unassigned activity',
+      )
+      await historyColumnFilterPopover
+        .getByRole('combobox', { name: 'History profile filter', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Migrated profile', exact: true }).click()
+      await unassignedSwitch.waitFor({ state: 'visible' })
+      await historyColumnFilterPopover
+        .getByRole('button', { name: 'Help for Include activity without a profile', exact: true })
         .click()
       const unassignedHelp = page.getByText(
         'When a profile is selected, also show matching activity that has no profile assigned.',
