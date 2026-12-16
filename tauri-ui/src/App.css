@@ -2161,9 +2161,8 @@ html
     --horizontal-nav-gap: --spacing(1.5);
     --horizontal-nav-marker-height: 3px;
     @apply box-border min-h-14;
-    @apply flex-col justify-end px-0.5 text-center;
-    gap: var(--horizontal-nav-gap);
-    padding-block: 0 calc(var(--horizontal-nav-gap) + var(--horizontal-nav-marker-height));
+    @apply flex-col justify-end gap-(--horizontal-nav-gap) px-0.5 text-center;
+    @apply [padding-block:0_calc(var(--horizontal-nav-gap)_+_var(--horizontal-nav-marker-height))];
   }
 
   .primary-nav .onesync-nav-icon {
@@ -2181,8 +2180,7 @@ html
   .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
     @apply inset-x-0;
     @apply [inset-block-start:auto];
-    @apply [inset-block-end:0] w-6 mx-auto;
-    height: var(--horizontal-nav-marker-height);
+    @apply [inset-block-end:0] w-6 h-(--horizontal-nav-marker-height) mx-auto;
   }
 
   .topbar {
