@@ -154,7 +154,7 @@ html [data-slot='button']:not(.window-control) {
 
 .app-sidebar {
   @apply [grid-column:1];
-  @apply [grid-row:2] h-auto w-auto min-h-0 overflow-y-auto flex flex-col pt-6 pb-4 px-4 bg-sidebar text-sidebar-foreground;
+  @apply [grid-row:2] h-auto w-auto min-h-0 overflow-y-auto flex flex-col pt-6 pb-4 px-4;
   @apply border-e border-sidebar-border;
 }
 
@@ -186,24 +186,13 @@ html [data-slot='button']:not(.window-control) {
 
 .app-frame .primary-nav .onesync-nav-item {
   @apply relative box-border w-full;
-  @apply min-w-0 min-h-13 items-center justify-start gap-3 [padding-inline:calc(--spacing(3)_+_--spacing(2))_--spacing(3)] rounded-none;
-  @apply text-sidebar-foreground bg-transparent text-lg/6 font-medium transition-colors;
-}
-
-.app-frame .primary-nav .onesync-nav-item[aria-current='page'] {
-  @apply bg-primary text-primary-foreground rounded-md;
-}
-
-/* Share the same palette in every layout without a sticky hover on touch-only devices. */
-@media (hover: hover) {
-  .app-frame .primary-nav .onesync-nav-item:hover {
-    @apply rounded-md bg-primary-hover text-primary-foreground;
-  }
+  @apply min-w-0 min-h-13 items-center justify-start gap-3 [padding-inline:calc(--spacing(3)_+_--spacing(2))_--spacing(3)] rounded-md;
+  @apply transition-colors;
 }
 
 .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
   @apply absolute start-1;
-  @apply [inset-block-start:calc(50%_-_10px)] [width:3px] h-5 rounded-full bg-primary-foreground ms-0 content-[''];
+  @apply [inset-block-start:calc(50%_-_10px)] [width:3px] h-5 rounded-full ms-0 content-[''];
 }
 
 .primary-nav .onesync-nav-icon {
@@ -236,7 +225,7 @@ html [data-slot='button']:not(.window-control) {
   }
 
   .app-frame .primary-nav .onesync-nav-item {
-    @apply h-11 min-h-11 rounded-md text-sm/5;
+    @apply h-11 min-h-11 rounded-md;
   }
 
   .primary-nav .onesync-nav-icon svg {
@@ -707,7 +696,7 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 }
 
 .dashboard-metric__label {
-  @apply m-0 text-muted-foreground uppercase;
+  @apply m-0 text-muted-foreground;
 }
 
 .dashboard-metric__value {
@@ -1211,7 +1200,7 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 }
 
 .history-column-header__label {
-  @apply flex-none min-w-max px-0 font-semibold whitespace-nowrap;
+  @apply flex-none min-w-max px-0 font-medium whitespace-nowrap;
 }
 
 .history-column-resizer {
@@ -1795,7 +1784,7 @@ html
 }
 
 .profile-meta dt {
-  @apply mt-0 mb-1 mx-0 text-muted-foreground text-xs [letter-spacing:var(--type-label-tracking)] uppercase;
+  @apply mt-0 mb-1 mx-0 text-muted-foreground text-xs;
 }
 
 .profile-meta dd {
@@ -1911,7 +1900,7 @@ html
 }
 
 .about-details dt {
-  @apply text-muted-foreground text-xs [letter-spacing:var(--type-label-tracking)] uppercase;
+  @apply text-muted-foreground text-xs;
 }
 
 .about-details dd {
@@ -2142,14 +2131,6 @@ html
     @apply py-2.5 px-3.5;
   }
 
-  .app-sidebar--collapsed .primary-nav .onesync-nav-item {
-    @apply flex-col justify-center py-1 px-0.5;
-  }
-
-  .app-sidebar--collapsed .primary-nav .nav-label {
-    @apply static w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-normal;
-  }
-
   .app-frame .primary-nav {
     @apply flex flex-row;
     @apply w-full flex-nowrap;
@@ -2164,7 +2145,7 @@ html
   }
 
   .primary-nav__entry {
-    @apply min-w-14 [flex:1_0_56px];
+    @apply min-w-max [flex:1_0_56px];
   }
 
   .app-sidebar-tooltip {
@@ -2176,33 +2157,30 @@ html
   }
 
   .app-frame .primary-nav .onesync-nav-item {
+    /* The horizontal layout uses the same spacing regardless of the saved desktop preference. */
+    --horizontal-nav-gap: --spacing(1.5);
+    --horizontal-nav-marker-height: 3px;
     @apply box-border min-h-14;
-    @apply flex-col justify-center gap-1.5 pt-1 pb-2 px-0.5 text-center;
-  }
-
-  /* The horizontal nav scrollport clips outside shadows at both row edges. */
-  .app-frame .primary-nav .onesync-nav-item:focus-visible {
-    @apply [box-shadow:none] [outline:2px_solid_currentColor] [outline-offset:-3px];
-  }
-
-  @media (forced-colors: active) {
-    .app-frame .primary-nav .onesync-nav-item:focus-visible {
-      @apply [outline-color:Highlight];
-    }
+    @apply flex-col justify-end gap-(--horizontal-nav-gap) px-0.5 text-center;
+    @apply [padding-block:0_calc(var(--horizontal-nav-gap)_+_var(--horizontal-nav-marker-height))];
   }
 
   .primary-nav .onesync-nav-icon {
     @apply me-0;
   }
 
-  .primary-nav .nav-label {
-    @apply block text-sm/4 whitespace-normal wrap-normal;
+  .app-frame .primary-nav .onesync-nav-icon svg {
+    @apply size-5;
+  }
+
+  .app-frame .app-sidebar .primary-nav .nav-label {
+    @apply static block flex-none w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-nowrap;
   }
 
   .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
     @apply inset-x-0;
     @apply [inset-block-start:auto];
-    @apply [inset-block-end:0] w-6 [height:3px] mx-auto;
+    @apply [inset-block-end:0] w-6 h-(--horizontal-nav-marker-height) mx-auto;
   }
 
   .topbar {
@@ -2412,10 +2390,6 @@ html
 
   .app-frame .overview-summary {
     @apply gap-3;
-  }
-
-  .primary-nav .nav-label {
-    @apply text-xs whitespace-nowrap;
   }
 
   .app-sidebar {
@@ -2860,7 +2834,12 @@ html
   }
 
   .app-frame .primary-nav .onesync-nav-item {
-    @apply min-h-12 gap-1 pb-1;
+    --horizontal-nav-gap: --spacing(1);
+    @apply min-h-12;
+  }
+
+  .app-frame .primary-nav .onesync-nav-icon svg {
+    @apply size-4;
   }
 
   .app-frame .overview-page > .overview-sync-card {

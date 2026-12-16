@@ -169,8 +169,3 @@ body,
 body {
   @apply min-h-screen;
 }
-
-button,
-input {
-  @apply [font:inherit];
-}

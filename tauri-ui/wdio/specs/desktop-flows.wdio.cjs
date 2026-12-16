@@ -250,8 +250,13 @@ describe('OneSync desktop flows', () => {
       for (const collapsed of [true, false]) {
         await setStoredCollapse(collapsed)
 
-        for (const width of [1440, 1024, 800, 761, 760, 390, 320]) {
-          if (!(await resizeViewport(width, 768, 'navigation'))) continue
+        const sizes = [
+          ...[1440, 1024, 800, 761, 760, 390, 320].map((width) => [width, 768]),
+          [390, 400],
+          [320, 360],
+        ]
+        for (const [width, height] of sizes) {
+          if (!(await resizeViewport(width, height, 'navigation'))) continue
           await $('.app-titlebar').moveTo()
           await browser.waitUntil(
             () =>
@@ -322,6 +327,7 @@ describe('OneSync desktop flows', () => {
                 itemRect.left >= navigationRect.left - 1 &&
                 itemRect.right <= navigationRect.right + 1,
               viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
               gap: iconRect.left - markerRight,
               markerInsideButton:
                 markerLeft >= itemRect.left - 0.5 && markerRightEdge <= itemRect.right + 0.5,
@@ -338,7 +344,7 @@ describe('OneSync desktop flows', () => {
           })
           assert.ok(measurement, 'Expected the official Sidebar menu and active item')
           measurements.push({ collapsed, requestedWidth: width, ...measurement })
-          if (captureNavigation && [1440, 760, 320].includes(width)) {
+          if (captureNavigation && height === 768 && [1440, 760, 320].includes(width)) {
             const screenshotPath = path.resolve(
               __dirname,
               `../../../dist/test-results/tauri-wdio/sidebar-${measurement.theme}-${width}-${collapsed ? 'collapsed' : 'expanded'}.png`,
@@ -401,6 +407,23 @@ describe('OneSync desktop flows', () => {
             measurement.labelMarkerGap < 4 ||
             Math.abs(measurement.iconLabelGap - measurement.labelMarkerGap) > 1),
       )
+      for (const expanded of measurements.filter(
+        (entry) => !entry.collapsed && entry.viewportWidth <= 760,
+      )) {
+        const collapsed = measurements.find(
+          (entry) =>
+            entry.collapsed &&
+            entry.viewportWidth === expanded.viewportWidth &&
+            entry.viewportHeight === expanded.viewportHeight,
+        )
+        if (!collapsed) continue
+        for (const gap of ['iconLabelGap', 'labelMarkerGap']) {
+          assert.ok(
+            Math.abs(expanded[gap] - collapsed[gap]) <= 0.5,
+            `${gap} at ${expanded.viewportWidth}×${expanded.viewportHeight}px must not depend on the saved Sidebar preference`,
+          )
+        }
+      }
 
       assert.deepEqual(
         {

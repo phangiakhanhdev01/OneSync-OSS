@@ -267,7 +267,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
   it('loads Overview metrics and applies live stats events through the Tauri API', async () => {
     render(<App />)
 
-    expect(await screen.findByText('TOTAL FILE COPIES')).toBeTruthy()
+    expect(await screen.findByText('Total file copies')).toBeTruthy()
     expect(await screen.findByText('7')).toBeTruthy()
     expect(await screen.findByText('42')).toBeTruthy()
     expect(calls.some((call) => call.name === 'get_dashboard_stats')).toBe(true)
@@ -391,7 +391,7 @@ describe('OneSync UI with Tauri mockIPC', () => {
     runningProfileCount = 1
 
     render(<App />)
-    expect(await screen.findByText('TOTAL FILE COPIES')).toBeTruthy()
+    expect(await screen.findByText('Total file copies')).toBeTruthy()
 
     const internals = (
       window as unknown as {

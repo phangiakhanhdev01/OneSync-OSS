@@ -1414,7 +1414,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
             </a>
             <Sidebar
               collapsible="none"
-              className="remote-sidebar w-full"
+              className="onesync-nav-surface remote-sidebar w-full"
               inert={isScrollChromeHidden}
               role="complementary"
               aria-label={copy.workspace}
@@ -1443,7 +1443,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
                         <SidebarMenuItem key={item.id} className="remote-nav-menu__item">
                           <SidebarMenuButton
                             type="button"
-                            className="remote-nav-item"
+                            className="onesync-nav-item remote-nav-item"
                             data-route={item.id}
                             isActive={active}
                             aria-current={active ? 'page' : undefined}
@@ -3229,7 +3229,7 @@ function HistoryView({
                         }
                       >
                         <div className="remote-history-header">
-                          <span className="remote-history-header__label min-w-0 px-0 font-semibold overflow-hidden text-ellipsis whitespace-nowrap">
+                          <span className="remote-history-header__label min-w-0 px-0 font-medium overflow-hidden text-ellipsis whitespace-nowrap">
                             {label}
                           </span>
                           {!isCompactTable && key !== 'download' && (

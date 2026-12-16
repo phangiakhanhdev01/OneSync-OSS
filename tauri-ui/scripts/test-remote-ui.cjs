@@ -14,6 +14,7 @@ const http = require('node:http')
 const path = require('node:path')
 const { chromium } = require('playwright')
 const { assertTextContrast, primaryHoverContrast, textContrast } = require('./theme-contrast.cjs')
+const { verifyNavigationPalette } = require('./navigation-palette.cjs')
 
 const repositoryRoot = path.resolve(__dirname, '../..')
 const assetsRoot = path.resolve(
@@ -528,6 +529,53 @@ async function scanAccessibility(page, surface, selector = null) {
   return { surface, ...checks }
 }
 
+async function verifyLanNavigationPalettes(browser, base) {
+  for (const theme of ['light', 'dark']) {
+    for (const { width, collapsed, touch } of [
+      { width: 1440 },
+      { width: 1440, collapsed: true },
+      { width: 900 },
+      { width: 900, collapsed: true },
+      { width: 390 },
+      { width: 390, touch: true },
+    ]) {
+      const context = await browser.newContext({
+        locale: 'en-US',
+        viewport: { width, height: 840 },
+        hasTouch: Boolean(touch),
+        isMobile: Boolean(touch),
+        reducedMotion: 'reduce',
+      })
+      try {
+        await context.addInitScript((palette) => {
+          localStorage.setItem('onesync.remote.theme', palette)
+        }, theme)
+        const page = await context.newPage()
+        await page.goto(base, { waitUntil: 'networkidle' })
+        if (collapsed) {
+          await page.getByRole('button', { name: 'Collapse navigation' }).click()
+          await page.locator('.remote-shell--nav-collapsed').waitFor()
+          await page.mouse.move(0, 0)
+        }
+        await verifyNavigationPalette(page, {
+          surface: '.remote-sidebar',
+          nav: '.remote-primary-nav',
+          label: [
+            'LAN',
+            theme,
+            width,
+            collapsed ? 'collapsed' : 'default',
+            touch ? 'touch' : 'mouse',
+          ].join(' '),
+          touch,
+        })
+      } finally {
+        await context.close()
+      }
+    }
+  }
+}
+
 async function verifyHistoryTouchGestures(browser, base, { requireSwipe = false } = {}) {
   const context = await browser.newContext({
     locale: 'en-US',
@@ -743,6 +791,21 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
     await probe.request.get(new URL('/__fixture/logged-out', base).href)
     await probe.goto(base)
     await probe.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    const typeOf = (control) =>
+      control.evaluate((node) => {
+        const style = getComputedStyle(node)
+        return [style.fontSize, style.lineHeight, style.fontWeight]
+      })
+    assert.deepEqual(
+      await typeOf(probe.locator('input[name="username"]')),
+      ['16px', '24px', '400'],
+      'Narrow Rhea text inputs keep their own typography',
+    )
+    assert.deepEqual(
+      await typeOf(probe.getByRole('button', { name: 'Sign in', exact: true })),
+      ['14px', '20px', '500'],
+      'Rhea Button does not inherit the parent font weight',
+    )
     const disclosure = probe.locator('.remote-auth-security')
     const download = disclosure.getByRole('link', { name: 'Download root CA certificate' })
     evidence.certificate = await download.evaluate((link) => ({
@@ -1399,6 +1462,12 @@ async function verifyResizeOverlays(browser, base) {
       browser = await chromium.launch({ headless: true, channel: 'msedge' })
     } catch {
       browser = await chromium.launch({ headless: true })
+    }
+
+    await verifyLanNavigationPalettes(browser, base)
+    if (process.argv.includes('--navigation-palette-only')) {
+      console.log('LAN navigation palette: 12 cases passed')
+      return
     }
 
     const context = await browser.newContext({

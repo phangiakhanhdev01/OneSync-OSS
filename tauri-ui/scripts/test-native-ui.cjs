@@ -21,6 +21,7 @@ const {
   assertSimulatedViewportWithoutNativeResize,
 } = require('./native-ui-viewport-simulation.cjs')
 const { assertTextContrast, primaryHoverContrast } = require('./theme-contrast.cjs')
+const { verifyNavigationPalette } = require('./navigation-palette.cjs')
 
 const repositoryDirectory = path.resolve(__dirname, '../..')
 const appDirectory = path.join(repositoryDirectory, 'tauri-ui')
@@ -2362,6 +2363,17 @@ async function run() {
       await assertAccessibleNames(page, 'shadcn Profile editor', accessibilityTreeChecks)
       const basic = editor.locator('#profile-editor-panel-basic')
       await assertFormControlHeight(basic, 32, 'shadcn Profile editor (wide)')
+      const profileInput = basic.locator('[data-slot="input"]').first()
+      const readTypography = (control) =>
+        control.evaluate((node) => {
+          const style = getComputedStyle(node)
+          return [style.fontSize, style.lineHeight, style.fontWeight]
+        })
+      assert.deepEqual(await readTypography(profileInput), ['14px', '20px', '400'])
+      assert.deepEqual(
+        await readTypography(editor.getByRole('button', { name: 'Save profile', exact: true })),
+        ['14px', '20px', '500'],
+      )
       desktopReview.fieldLabelGap = await basic
         .locator('[data-slot="field-label"]')
         .first()
@@ -2684,11 +2696,16 @@ async function run() {
           }
         : {
             item: '8px',
-            labelSize: '18px',
+            labelSize: '14px',
             iconWidth: 22,
             roundToggle: true,
           },
     )
+    await verifyNavigationPalette(page, {
+      surface: '.app-sidebar',
+      nav: '.primary-nav',
+      label: 'Desktop native navigation',
+    })
     console.log('[native-ui] Overview rendered')
     const windowControlsLayout = await page
       .locator('.window-control--close')

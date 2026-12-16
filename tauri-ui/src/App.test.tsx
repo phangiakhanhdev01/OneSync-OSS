@@ -291,12 +291,12 @@ describe('OneSync application shell', () => {
 
     const { container } = render(<App />)
 
-    expect(await screen.findByText('FILES COPIED TODAY')).toBeTruthy()
-    expect(screen.getByText('TOTAL FILE COPIES')).toBeTruthy()
+    expect(await screen.findByText('Files copied today')).toBeTruthy()
+    expect(screen.getByText('Total file copies')).toBeTruthy()
     expect(screen.getByText('3')).toBeTruthy()
     expect(screen.getByText('28')).toBeTruthy()
-    expect(screen.getByText('PROFILES RUNNING')).toBeTruthy()
-    expect(screen.getByText('TOTAL PROFILES')).toBeTruthy()
+    expect(screen.getByText('Running profiles')).toBeTruthy()
+    expect(screen.getByText('Total profiles')).toBeTruthy()
     expect(container.querySelectorAll('.dashboard-metric-card')).toHaveLength(4)
     expect(container.querySelector('.overview-sync-card__label')).toBeNull()
     const emptyHeading = screen.getByRole('heading', { name: 'No recent activity' })
