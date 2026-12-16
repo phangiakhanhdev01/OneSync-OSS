@@ -1,8 +1,13 @@
-use std::time::Duration;
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use semver::Version;
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow, ipc::Channel};
+use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Channel};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
@@ -12,6 +17,110 @@ const RELEASES: &str = "https://github.com/phangiakhanhdev01/OneSync-OSS/release
 const FEED: &str =
     "https://github.com/phangiakhanhdev01/OneSync-OSS/releases/latest/download/latest.json";
 const PUBLIC_KEY: Option<&str> = option_env!("ONESYNC_OSS_UPDATER_PUBLIC_KEY");
+const MAX_CACHED_INSTALLER_BYTES: u64 = 128 * 1024 * 1024;
+const CACHE_HEADER_PREFIX: &str = "onesync-setup-v1 ";
+const MAX_CACHE_HEADER_BYTES: u64 = 128;
+
+fn cache_path(app: &AppHandle) -> Result<PathBuf, &'static str> {
+    app.path()
+        .app_local_data_dir()
+        .map(|path| path.join("updates").join("setup.bin"))
+        .map_err(|_| "update_cache_unavailable")
+}
+
+fn read_cache_header(path: &Path) -> io::Result<(Version, BufReader<fs::File>)> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid update cache header");
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Err(invalid());
+    }
+    let mut reader = BufReader::new(fs::File::open(path)?);
+    let mut header = Vec::new();
+    reader
+        .by_ref()
+        .take(MAX_CACHE_HEADER_BYTES)
+        .read_until(b'\n', &mut header)?;
+    let version = std::str::from_utf8(&header)
+        .ok()
+        .and_then(|line| line.strip_prefix(CACHE_HEADER_PREFIX))
+        .and_then(|line| line.strip_suffix('\n'))
+        .and_then(|version| Version::parse(version).ok())
+        .ok_or_else(invalid)?;
+    Ok((version, reader))
+}
+
+fn read_cached_installer(path: &Path, expected: &str, limit: u64) -> io::Result<Vec<u8>> {
+    let (version, reader) = read_cache_header(path)?;
+    if version.to_string() != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "different update version",
+        ));
+    }
+    let mut bytes = Vec::new();
+    reader.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "update cache too large",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn write_cached_installer(path: &Path, version: &str, bytes: &[u8]) -> io::Result<()> {
+    if CACHE_HEADER_PREFIX.len() + version.len() + 1 > MAX_CACHE_HEADER_BYTES as usize
+        || Version::parse(version).is_err()
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(directory)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix("pending-")
+        .tempfile_in(directory)?;
+    writeln!(temp, "{CACHE_HEADER_PREFIX}{version}")?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+fn discard_installed_cache(path: &Path, installed: &Version) -> io::Result<()> {
+    let cached = match read_cache_header(path) {
+        Ok((version, _)) => version,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    if cached.cmp_precedence(installed).is_le() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn clean_cache_after_upgrade(app: &AppHandle, portable: bool) {
+    if build_update_mode(portable) == Some("setup")
+        && let Ok(path) = cache_path(app)
+        && let Err(error) = discard_installed_cache(&path, &app.package_info().version)
+    {
+        log::warn!("Unable to clean the installed OneSync update: {error}");
+    }
+}
+
+fn remove_cached_installer(app: &AppHandle) {
+    if let Ok(path) = cache_path(app)
+        && let Err(error) = fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        log::warn!("Unable to clean the OneSync update cache: {error}");
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct UpdateState(tokio::sync::Mutex<Option<Update>>);
@@ -64,6 +173,7 @@ pub(crate) async fn check_software_update(
     window: WebviewWindow,
     portable: State<'_, PortableInstall>,
     state: State<'_, UpdateState>,
+    progress: Channel<InstallProgress>,
 ) -> Result<Option<UpdateCheck>, &'static str> {
     let Some(mode) = build_update_mode(portable.0) else {
         return Err("update_unavailable");
@@ -73,7 +183,6 @@ pub(crate) async fn check_software_update(
     }
 
     let mut offer = state.0.try_lock().map_err(|_| "update_busy")?;
-    *offer = None;
     let updater = app
         .updater_builder()
         .pubkey(PUBLIC_KEY.unwrap_or_default().trim())
@@ -81,6 +190,7 @@ pub(crate) async fn check_software_update(
         .and_then(|builder| {
             builder
                 .timeout(Duration::from_secs(20))
+                .restart_after_install(true)
                 .version_comparator(|current, release| is_newer_stable(&current, &release.version))
                 .build()
         })
@@ -98,13 +208,39 @@ pub(crate) async fn check_software_update(
                 version: update.version.clone(),
             };
             if mode == "setup" {
-                update.timeout = Some(Duration::from_secs(300));
+                let path = cache_path(&app)?;
+                let cached =
+                    read_cached_installer(&path, &update.version, MAX_CACHED_INSTALLER_BYTES)
+                        .is_ok_and(|bytes| update.verify(&bytes).is_ok());
+                if !cached {
+                    update.timeout = Some(Duration::from_secs(300));
+                    let bytes = download_installer(&update, &progress).await?;
+                    if bytes.len() as u64 > MAX_CACHED_INSTALLER_BYTES {
+                        return Err("update_download_failed");
+                    }
+                    write_cached_installer(&path, &update.version, &bytes).map_err(|error| {
+                        log::warn!("Unable to cache the OneSync installer: {error}");
+                        "update_cache_unavailable"
+                    })?;
+                }
                 *offer = Some(update);
             }
             Ok(Some(result))
         }
-        Ok(None) => Ok(None),
-        Err(Error::ReleaseNotFound) => Ok(Some(UpdateCheck::Unavailable("unavailable"))),
+        Ok(None) => {
+            *offer = None;
+            if mode == "setup" {
+                remove_cached_installer(&app);
+            }
+            Ok(None)
+        }
+        Err(Error::ReleaseNotFound) => {
+            *offer = None;
+            if mode == "setup" {
+                remove_cached_installer(&app);
+            }
+            Ok(Some(UpdateCheck::Unavailable("unavailable")))
+        }
         Err(error) => {
             log::warn!("Unable to check for OneSync updates: {error}");
             Err("update_check_failed")
@@ -126,32 +262,13 @@ fn download_percent(received: u64, total: Option<u64>) -> Option<u8> {
     Some((u128::from(received.min(total)) * 100 / u128::from(total)) as u8)
 }
 
-#[tauri::command]
-pub(crate) async fn install_software_update(
-    window: WebviewWindow,
-    portable: State<'_, PortableInstall>,
-    state: State<'_, UpdateState>,
-    sync_runs: State<'_, SyncRunRegistry>,
-    sync_stats: State<'_, SyncStatsStore>,
-    version: String,
-    progress: Channel<InstallProgress>,
-) -> Result<(), &'static str> {
-    if window.label() != "main" || build_update_mode(portable.0) != Some("setup") {
-        return Err("update_unavailable");
-    }
-
-    let mut offer = state.0.try_lock().map_err(|_| "update_busy")?;
-    if !offer
-        .as_ref()
-        .is_some_and(|update| update.version == version)
-    {
-        return Err("update_offer_expired");
-    }
-    let reservation = sync_runs.reserve_update().ok_or("update_sync_running")?;
-    let update = offer.take().ok_or("update_offer_expired")?;
+async fn download_installer(
+    update: &Update,
+    progress: &Channel<InstallProgress>,
+) -> Result<Vec<u8>, &'static str> {
     let mut received = 0_u64;
     let mut last_percent = None;
-    let outcome = update
+    update
         .download(
             |chunk, total| {
                 received = received.saturating_add(chunk as u64);
@@ -169,9 +286,38 @@ pub(crate) async fn install_software_update(
         .await
         .map_err(|error| {
             log::warn!("Unable to download and verify the OneSync update: {error}");
-            "update_install_failed"
-        });
-    let bytes = outcome?;
+            "update_download_failed"
+        })
+}
+
+#[tauri::command]
+pub(crate) async fn install_software_update(
+    window: WebviewWindow,
+    portable: State<'_, PortableInstall>,
+    state: State<'_, UpdateState>,
+    sync_runs: State<'_, SyncRunRegistry>,
+    sync_stats: State<'_, SyncStatsStore>,
+    version: String,
+    progress: Channel<InstallProgress>,
+) -> Result<(), &'static str> {
+    if window.label() != "main" || build_update_mode(portable.0) != Some("setup") {
+        return Err("update_unavailable");
+    }
+
+    let offer = state.0.try_lock().map_err(|_| "update_busy")?;
+    let update = offer
+        .as_ref()
+        .filter(|update| update.version == version)
+        .ok_or("update_offer_expired")?;
+    let reservation = sync_runs.reserve_update().ok_or("update_sync_running")?;
+    let bytes = read_cached_installer(
+        &cache_path(window.app_handle())?,
+        &version,
+        MAX_CACHED_INSTALLER_BYTES,
+    )
+    .map_err(|_| "update_offer_expired")?;
+    let _ = progress.send(InstallProgress::Verifying);
+    update.verify(&bytes).map_err(|_| "update_offer_expired")?;
     // The Windows updater exits directly after starting NSIS, bypassing the usual exit hook.
     sync_stats.flush().map_err(|error| {
         log::warn!("Unable to flush OneSync statistics before updating: {error}");

@@ -84,6 +84,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import oneSyncLogo from './assets/onesync.png'
 import PaginationControls from '@/components/data-table/PaginationControls'
 import { AboutPage } from '@/features/about/AboutPage'
+import { useSoftwareUpdateCheck } from '@/features/about/useSoftwareUpdateCheck'
 import { OverviewPage, type MetricLoadState } from '@/features/overview/OverviewPage'
 import HelpPopover from './components/HelpPopover'
 import { PasswordInput } from './components/PasswordInput'
@@ -208,7 +209,7 @@ type AppIssueGroup = {
 
 type GlobalNotice = {
   id: string
-  intent: 'warning' | 'error'
+  intent: 'info' | 'warning' | 'error'
   title: string
   message: string
 }
@@ -443,6 +444,22 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const syncProgressListenerReady = useRef<Promise<void>>(Promise.resolve())
   const overviewRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const locale = normalizeLocale(settings?.language ?? null)
+  const softwareUpdate = useSoftwareUpdateCheck(appInfo?.updateMode === 'setup')
+  const readySetupVersion = appInfo?.updateMode === 'setup' ? softwareUpdate.version : undefined
+  const notifiedSetupVersion = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!readySetupVersion || !settings?.notificationsEnabled) return
+    if (notifiedSetupVersion.current === readySetupVersion) return
+    notifiedSetupVersion.current = readySetupVersion
+    try {
+      sendNotification({
+        title: t(locale, 'updates.title'),
+        body: t(locale, 'updates.ready', { version: readySetupVersion }),
+      })
+    } catch (error) {
+      recordDiagnostic('update_notification', error)
+    }
+  }, [locale, readySetupVersion, settings?.notificationsEnabled])
 
   useEffect(() => {
     const revealSelectedNavigationItem = () => {
@@ -921,6 +938,15 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const issueGroups = allIssueGroups.filter((group) => group.count > 0)
   const appIssueCount = issueGroups.reduce((total, group) => total + group.count, 0)
   const globalNotices: GlobalNotice[] = []
+
+  if (readySetupVersion && page !== 'about') {
+    globalNotices.push({
+      id: `setup-update-${readySetupVersion}`,
+      intent: 'info',
+      title: t(locale, 'updates.title'),
+      message: t(locale, 'updates.ready', { version: readySetupVersion }),
+    })
+  }
 
   if (!networkOnline) {
     globalNotices.push({
@@ -1644,6 +1670,11 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
                         {t(locale, 'button.retry')}
                       </Button>
                     )}
+                    {notice.id.startsWith('setup-update-') && (
+                      <Button appearance="secondary" size="small" onClick={() => setPage('about')}>
+                        {t(locale, 'updates.view')}
+                      </Button>
+                    )}
                   </MessageBarActions>
                 </MessageBar>
               ))}
@@ -1757,6 +1788,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
               <AboutPage
                 appInfo={appInfo}
                 locale={locale}
+                updateCheck={softwareUpdate}
                 formatLocale={settings?.formatLocale ?? undefined}
               />
             )}

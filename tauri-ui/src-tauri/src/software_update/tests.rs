@@ -1,6 +1,36 @@
 use super::*;
 use std::path::PathBuf;
 
+#[test]
+fn update_cache_replaces_the_previous_package_without_accumulating_files() {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().join("setup.bin");
+    assert!(read_cached_installer(&path, "1.0.7", 8).is_err());
+    write_cached_installer(&path, "1.0.7", b"first").unwrap();
+    write_cached_installer(&path, "1.0.8", b"second").unwrap();
+    assert_eq!(read_cached_installer(&path, "1.0.8", 8).unwrap(), b"second");
+    assert!(read_cached_installer(&path, "1.0.7", 8).is_err());
+    assert!(read_cached_installer(&path, "1.0.8", 4).is_err());
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn only_a_successful_upgrade_or_newer_installed_version_clears_the_cache() {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().join("setup.bin");
+    write_cached_installer(&path, "1.0.8", b"installer").unwrap();
+    discard_installed_cache(&path, &Version::parse("1.0.7").unwrap()).unwrap();
+    assert!(
+        path.exists(),
+        "cancelled or failed install keeps the package"
+    );
+    discard_installed_cache(&path, &Version::parse("1.0.8").unwrap()).unwrap();
+    assert!(
+        !path.exists(),
+        "completed install cleans the prepared package"
+    );
+}
+
 fn verify_installer(
     public_key: &str,
     version: &str,
@@ -47,7 +77,12 @@ fn verifies_the_release_setup_artifact() {
     let signature = std::fs::read_to_string(path.with_extension("exe.sig")).unwrap();
     let key = std::env::var("ONESYNC_OSS_UPDATER_PUBLIC_KEY").unwrap();
     let mut bytes = std::fs::read(path).unwrap();
-    verify_installer(key.trim(), version, signature.trim(), &bytes).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let cached_setup = cache.path().join("setup.bin");
+    write_cached_installer(&cached_setup, version, &bytes).unwrap();
+    let cached_bytes =
+        read_cached_installer(&cached_setup, version, MAX_CACHED_INSTALLER_BYTES).unwrap();
+    verify_installer(key.trim(), version, signature.trim(), &cached_bytes).unwrap();
     assert!(verify_installer(key.trim(), "0.0.0", signature.trim(), &bytes).is_err());
     bytes[0] ^= 1;
     assert!(verify_installer(key.trim(), version, signature.trim(), &bytes).is_err());
@@ -99,6 +134,146 @@ fn update_reservation_and_sync_run_are_mutually_exclusive() {
     assert!(registry.reserve_update().is_none());
     drop(reservation);
     assert!(registry.begin("new-profile").is_ok());
+}
+
+#[test]
+fn idle_watchers_do_not_block_updates_but_scanning_and_copying_do() {
+    let registry = SyncRunRegistry::default();
+    let _run = registry.begin("profile").unwrap();
+    let mut progress = registry.progress_for("profile").unwrap();
+    for phase in [
+        crate::SyncProgressPhase::Scanning,
+        crate::SyncProgressPhase::Copying,
+    ] {
+        progress.phase = phase;
+        assert!(registry.update_progress(progress.clone()));
+        assert!(registry.reserve_update().is_none());
+    }
+    progress.phase = crate::SyncProgressPhase::Watching;
+    assert!(registry.update_progress(progress));
+    assert!(registry.reserve_update().is_some());
+}
+
+#[test]
+fn a_watcher_cannot_start_new_io_during_installer_handoff() {
+    use std::{sync::mpsc, thread};
+
+    let registry = SyncRunRegistry::default();
+    let run = registry.begin("profile").unwrap();
+    let mut watching = registry.progress_for("profile").unwrap();
+    watching.phase = crate::SyncProgressPhase::Watching;
+    assert!(registry.update_progress(watching.clone()));
+    let reservation = registry.reserve_update().unwrap();
+    let worker_registry = registry.clone();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (claimed_tx, claimed_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        ready_tx.send(()).unwrap();
+        claimed_tx
+            .send(worker_registry.begin_watch_work("profile", &run))
+            .unwrap();
+    });
+
+    ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(claimed_rx.recv_timeout(Duration::from_millis(40)).is_err());
+    drop(reservation);
+    assert!(claimed_rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.join().unwrap();
+    // New work was claimed even though the last progress event still says "Watching".
+    assert!(registry.reserve_update().is_none());
+    assert!(registry.update_progress(watching));
+    assert!(registry.reserve_update().is_some());
+}
+
+#[test]
+fn pausing_a_parked_watcher_does_not_deadlock_installer_handoff() {
+    use std::{sync::mpsc, thread};
+
+    let registry = SyncRunRegistry::default();
+    let run = registry.begin("profile").unwrap();
+    let mut watching = registry.progress_for("profile").unwrap();
+    watching.phase = crate::SyncProgressPhase::Watching;
+    assert!(registry.update_progress(watching));
+    let reservation = registry.reserve_update().unwrap();
+    let worker_registry = registry.clone();
+    let (result_tx, result_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let claimed = worker_registry.begin_watch_work("profile", &run);
+        worker_registry.finish("profile", &run);
+        result_tx.send(claimed).unwrap();
+    });
+    let pause_registry = registry.clone();
+    let pause = thread::spawn(move || pause_registry.cancel_and_wait("profile"));
+    assert!(!result_rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    assert!(pause.join().unwrap());
+    worker.join().unwrap();
+    drop(reservation);
+}
+
+#[test]
+fn a_real_filesystem_change_waits_for_handoff_then_syncs() {
+    use std::{sync::mpsc, thread};
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let target = root.path().join("target");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    let profile = serde_json::from_value(serde_json::json!({
+        "id": "profile",
+        "source": source,
+        "destination": target
+    }))
+    .unwrap();
+    let registry = SyncRunRegistry::default();
+    let worker_registry = registry.clone();
+    let token = registry.begin("profile").unwrap();
+    let (idle_tx, idle_rx) = mpsc::channel();
+    let (claim_tx, claim_rx) = mpsc::channel();
+    thread::scope(|scope| {
+        let directory = root.path();
+        let watcher = scope.spawn(move || {
+            let result = crate::run_profile_with_phases(
+                directory,
+                "profile",
+                profile,
+                token.clone(),
+                (
+                    |_, _| {},
+                    |scan_id, _| {
+                        let mut status = worker_registry.progress_for("profile").unwrap();
+                        status.phase = crate::SyncProgressPhase::Watching;
+                        status.scan_id = scan_id;
+                        worker_registry.update_progress(status);
+                        let _ = idle_tx.send(());
+                    },
+                    |_| {},
+                    |_| {},
+                    || {
+                        let _ = claim_tx.send(());
+                        worker_registry.begin_watch_work("profile", &token)
+                    },
+                ),
+            );
+            worker_registry.finish("profile", &token);
+            result
+        });
+        let outcome = || {
+            idle_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            let reservation = registry.reserve_update().unwrap();
+            fs::write(source.join("probe.txt"), b"after handoff").unwrap();
+            claim_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(!target.join("probe.txt").exists());
+            drop(reservation);
+            idle_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            fs::read(target.join("probe.txt"))
+        };
+        // Stop the real watcher even when assertions fail, so the scoped thread can exit.
+        let result = std::panic::catch_unwind(outcome);
+        registry.cancel_and_wait("profile");
+        watcher.join().unwrap().unwrap();
+        assert_eq!(result.unwrap().unwrap(), b"after handoff");
+    });
 }
 
 #[test]

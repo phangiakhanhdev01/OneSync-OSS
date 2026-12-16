@@ -257,7 +257,9 @@ async function main() {
       await confirm.waitFor()
       await confirm.screenshot({ path: path.join(evidence, 'update-confirmation.png') })
       const initialPid = child.pid
-      const click = confirm.getByRole('button', { name: 'Download and install', exact: true })
+      const click = confirm.getByRole('button', {
+        name: /^(Download and install|Install and restart)$/,
+      })
       await click.click({ noWaitAfter: true }).catch((error) => {
         if (!page.isClosed()) throw error
       })

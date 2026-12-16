@@ -85,10 +85,22 @@ preserves its test data. Do not rebuild or swap executables after approval. Revi
 and record any untested scenarios before clicking **Publish release**.
 
 For stable releases, keep `latest.json` paired with the exact Setup and publish as the
-latest release. In Desktop **About → Check for updates**, Setup asks before installing
-and blocks installation while any sync profile is active (including a watcher). Portable
-only offers the Releases page; replace its executable manually while OneSync is closed,
-keeping its marker and data. LAN does not offer update controls.
+latest release. While Desktop Setup is running, it checks shortly after launch and
+every six hours, retries failed background checks after 15 minutes, and prepares only a
+newer stable updater-signed installer. It shows an in-app notice once ready and a Windows
+notification when notifications are enabled. **About → Check for updates** also checks
+on demand. Setup waits for **Install and restart** and blocks installation while a
+profile is scanning or reconciling. A profile that is only watching does not block
+installation, and cannot start another sync while the installer is being launched.
+
+The verified download is cached as `%LOCALAPPDATA%\com.onesync.desktop\updates\setup.bin`.
+After reopening OneSync, a successful check against the official feed can reuse the
+cache only if the package still matches the offered version and signature. The cache
+holds one installer; Setup checks its signature again before handing off to NSIS.
+On startup, Setup removes the cached package once the installed version has reached
+that version, even offline. If installation was cancelled, the existing cache remains.
+Portable checks on demand and only offers the Releases page. Replace its executable
+manually while OneSync is closed, keeping its marker and data. LAN has no update controls.
 
 Verify an actual update from an older updater-enabled Setup in Windows Actions or VMware before relying on
 this channel, including settings/history preservation and relaunch. Check standard-user elevation separately.
