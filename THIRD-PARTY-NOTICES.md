@@ -77,7 +77,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `dyn-clone` | `1.0.20` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/dyn-clone> |
 | `either` | `1.19.0` | `MIT OR Apache-2.0` |  | <https://github.com/rayon-rs/either> |
 | `equivalent` | `1.0.3` | `Apache-2.0 OR MIT` |  | <https://github.com/indexmap-rs/equivalent> |
-| `erased-serde` | `0.4.11` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/erased-serde> |
+| `erased-serde` | `0.4.12` | `MIT OR Apache-2.0` | David Tolnay | <https://github.com/dtolnay/erased-serde> |
 | `fallible-iterator` | `0.3.0` | `MIT/Apache-2.0` | Steven Fackler | <https://github.com/sfackler/rust-fallible-iterator> |
 | `fallible-streaming-iterator` | `0.1.9` | `MIT/Apache-2.0` | Steven Fackler | <https://github.com/sfackler/fallible-streaming-iterator> |
 | `fastrand` | `2.5.0` | `Apache-2.0 OR MIT` | Stjepan Glavina | <https://github.com/smol-rs/fastrand> |
@@ -113,7 +113,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `httpdate` | `1.0.4` | `MIT OR Apache-2.0` | Pyfisch | <https://github.com/pyfisch/httpdate> |
 | `hybrid-array` | `0.4.16` | `MIT OR Apache-2.0` | RustCrypto Developers | <https://github.com/RustCrypto/hybrid-array> |
 | `hyper` | `1.13.1` | `MIT` | Sean McArthur | <https://github.com/hyperium/hyper> |
-| `hyper-rustls` | `0.27.10` | `Apache-2.0 OR ISC OR MIT` |  | <https://github.com/rustls/hyper-rustls> |
+| `hyper-rustls` | `0.27.11` | `Apache-2.0 OR ISC OR MIT` |  | <https://github.com/rustls/hyper-rustls> |
 | `hyper-util` | `0.1.22` | `MIT` | Sean McArthur | <https://github.com/hyperium/hyper-util> |
 | `ico` | `0.6.0` | `MIT` | Matthew D. Steele | <https://github.com/mdsteele/rust-ico> |
 | `icu_collections` | `2.4.0` | `Unicode-3.0` | The ICU4X Project Developers | <https://github.com/unicode-org/icu4x> |
@@ -203,7 +203,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `rust-embed` | `8.14.0` | `MIT` | pyrossh | <https://pyrossh.dev/repos/rust-embed> |
 | `rust-embed-impl` | `8.14.0` | `MIT` | pyrossh | <https://pyrossh.dev/repos/rust-embed> |
 | `rust-embed-utils` | `8.14.0` | `MIT` | pyrossh | <https://pyrossh.dev/repos/rust-embed> |
-| `rustc-hash` | `2.1.4` | `Apache-2.0 OR MIT` | The Rust Project Developers | <https://github.com/rust-lang/rustc-hash> |
+| `rustc-hash` | `2.1.5` | `Apache-2.0 OR MIT` | The Rust Project Developers | <https://github.com/rust-lang/rustc-hash> |
 | `rusticata-macros` | `4.1.0` | `MIT/Apache-2.0` | Pierre Chifflier | <https://github.com/rusticata/rusticata-macros> |
 | `rustls` | `0.23.49` | `Apache-2.0 OR ISC OR MIT` |  | <https://github.com/rustls/rustls> |
 | `rustls-pki-types` | `1.16.0` | `MIT OR Apache-2.0` |  | <https://github.com/rustls/pki-types> |
@@ -322,8 +322,11 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `windows-link` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-link` | `0.2.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-numerics` | `0.3.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
+| `windows-registry` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-registry` | `0.6.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
+| `windows-result` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-result` | `0.4.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
+| `windows-strings` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-strings` | `0.5.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-sys` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
@@ -343,7 +346,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `zerotrie` | `0.2.5` | `Unicode-3.0` | The ICU4X Project Developers | <https://github.com/unicode-org/icu4x> |
 | `zerovec` | `0.11.9` | `Unicode-3.0` | The ICU4X Project Developers | <https://github.com/unicode-org/icu4x> |
 | `zerovec-derive` | `0.11.7` | `Unicode-3.0` | Manish Goregaokar | <https://github.com/unicode-org/icu4x> |
-| `zlib-rs` | `0.6.9` | `Zlib` |  | <https://github.com/trifectatechfoundation/zlib-rs> |
+| `zlib-rs` | `0.6.10` | `Zlib` |  | <https://github.com/trifectatechfoundation/zlib-rs> |
 | `zmij` | `1.0.23` | `MIT` | David Tolnay | <https://github.com/dtolnay/zmij> |
 
 ### npm production dependencies
@@ -433,7 +436,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `detect-node-es` | `1.1.0` | `MIT` | Ilya Kantor | <https://github.com/thekashey/detect-node> |
 | `get-nonce` | `1.0.1` | `MIT` | Anton Korzunov | <https://github.com/theKashey/get-nonce> |
 | `input-otp` | `1.5.0` | `MIT` | Guilherme Rodz | <https://github.com/guilhermerodz/input-otp> |
-| `lucide-react` | `1.91.0` | `ISC` | Eric Fennis | <https://github.com/lucide-icons/lucide> |
+| `lucide-react` | `1.92.0` | `ISC` | Eric Fennis | <https://github.com/lucide-icons/lucide> |
 | `radix-ui` | `1.8.4` | `MIT` |  | <https://github.com/radix-ui/primitives> |
 | `react` | `19.3.1` | `MIT` |  | <https://github.com/react/react> |
 | `react-day-picker` | `10.0.3` | `MIT` | Giampaolo Bellavite | <https://github.com/gpbl/react-day-picker> |
@@ -444,7 +447,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `scheduler` | `0.28.0` | `MIT` |  | <https://github.com/react/react> |
 | `sonner` | `2.0.8` | `MIT` | Emil Kowalski | <https://github.com/emilkowalski/sonner> |
 | `tslib` | `2.9.1` | `0BSD` | Microsoft Corp. | <https://github.com/Microsoft/tslib> |
-| `tw-animate-css` | `1.4.0` | `MIT` | Luca Bosin | Wombosvideo/tw-animate-css |
+| `tw-animate-css` | `1.5.0` | `MIT` | Luca Bosin | Wombosvideo/tw-animate-css |
 | `use-callback-ref` | `1.3.3` | `MIT` | theKashey | <https://github.com/theKashey/use-callback-ref/> |
 | `use-sidecar` | `1.1.3` | `MIT` | theKashey | <https://github.com/theKashey/use-sidecar> |
 | `use-sync-external-store` | `1.7.0` | `MIT` |  | <https://github.com/react/react> |
@@ -683,7 +686,7 @@ limitations under the License.
 
 ### Text 3: `LICENSE-MIT`
 
-Used by: `Cargo adler2@2.0.1`, `Cargo anyhow@1.0.105`, `Cargo atomic-waker@1.1.2`, `Cargo camino@1.2.6`, `Cargo cargo-platform@0.3.3`, `Cargo cargo_metadata@0.23.1`, `Cargo displaydoc@0.2.7`, `Cargo dtoa@1.0.11`, `Cargo dyn-clone@1.0.20`, `Cargo erased-serde@0.4.11`, `Cargo fastrand@2.5.0`, `Cargo flume@0.12.0`, `Cargo fs-err@3.3.2`, `Cargo itoa@1.0.19`, `Cargo lazy_static@1.5.1`, `Cargo minimal-lexical@0.2.1`, `Cargo once_cell@1.21.4`, `Cargo pin-project-lite@0.2.19`, `Cargo proc-macro2@1.0.107`, `Cargo quote@1.0.47`, `Cargo rustc-hash@2.1.4`, `Cargo rustversion@1.0.23`, `Cargo semver@1.0.28`, `Cargo serde-untagged@0.1.9`, `Cargo serde@1.0.230`, `Cargo serde_core@1.0.230`, `Cargo serde_derive@1.0.230`, `Cargo serde_derive_internals@0.29.1`, `Cargo serde_json@1.0.157`, `Cargo serde_path_to_error@0.1.20`, `Cargo serde_repr@0.1.21`, `Cargo servo_arc@0.5.0`, `Cargo syn@2.0.119`, `Cargo syn@3.0.10`, `Cargo thiserror-impl@2.0.21`, `Cargo thiserror@2.0.21`, `Cargo typeid@1.0.3`, `Cargo unicode-ident@1.0.27`, `Cargo zmij@1.0.23`
+Used by: `Cargo adler2@2.0.1`, `Cargo anyhow@1.0.105`, `Cargo atomic-waker@1.1.2`, `Cargo camino@1.2.6`, `Cargo cargo-platform@0.3.3`, `Cargo cargo_metadata@0.23.1`, `Cargo displaydoc@0.2.7`, `Cargo dtoa@1.0.11`, `Cargo dyn-clone@1.0.20`, `Cargo erased-serde@0.4.12`, `Cargo fastrand@2.5.0`, `Cargo flume@0.12.0`, `Cargo fs-err@3.3.2`, `Cargo itoa@1.0.19`, `Cargo lazy_static@1.5.1`, `Cargo minimal-lexical@0.2.1`, `Cargo once_cell@1.21.4`, `Cargo pin-project-lite@0.2.19`, `Cargo proc-macro2@1.0.107`, `Cargo quote@1.0.47`, `Cargo rustc-hash@2.1.5`, `Cargo rustversion@1.0.23`, `Cargo semver@1.0.28`, `Cargo serde-untagged@0.1.9`, `Cargo serde@1.0.230`, `Cargo serde_core@1.0.230`, `Cargo serde_derive@1.0.230`, `Cargo serde_derive_internals@0.29.1`, `Cargo serde_json@1.0.157`, `Cargo serde_path_to_error@0.1.20`, `Cargo serde_repr@0.1.21`, `Cargo servo_arc@0.5.0`, `Cargo syn@2.0.119`, `Cargo syn@3.0.10`, `Cargo thiserror-impl@2.0.21`, `Cargo thiserror@2.0.21`, `Cargo typeid@1.0.3`, `Cargo unicode-ident@1.0.27`, `Cargo zmij@1.0.23`
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -801,7 +804,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ### Text 8: `LICENSE-APACHE`
 
-Used by: `Cargo anyhow@1.0.105`, `Cargo dtoa@1.0.11`, `Cargo dyn-clone@1.0.20`, `Cargo erased-serde@0.4.11`, `Cargo itoa@1.0.19`, `Cargo libc@0.2.191`, `Cargo proc-macro2@1.0.107`, `Cargo quote@1.0.47`, `Cargo rustc-hash@2.1.4`, `Cargo rustversion@1.0.23`, `Cargo ryu@1.0.23`, `Cargo semver@1.0.28`, `Cargo serde-untagged@0.1.9`, `Cargo serde@1.0.230`, `Cargo serde_core@1.0.230`, `Cargo serde_derive@1.0.230`, `Cargo serde_derive_internals@0.29.1`, `Cargo serde_json@1.0.157`, `Cargo serde_path_to_error@0.1.20`, `Cargo serde_repr@0.1.21`, `Cargo serde_urlencoded@0.7.1`, `Cargo syn@2.0.119`, `Cargo syn@3.0.10`, `Cargo thiserror-impl@2.0.21`, `Cargo thiserror@2.0.21`, `Cargo typeid@1.0.3`, `Cargo unicode-ident@1.0.27`
+Used by: `Cargo anyhow@1.0.105`, `Cargo dtoa@1.0.11`, `Cargo dyn-clone@1.0.20`, `Cargo erased-serde@0.4.12`, `Cargo itoa@1.0.19`, `Cargo libc@0.2.191`, `Cargo proc-macro2@1.0.107`, `Cargo quote@1.0.47`, `Cargo rustc-hash@2.1.5`, `Cargo rustversion@1.0.23`, `Cargo ryu@1.0.23`, `Cargo semver@1.0.28`, `Cargo serde-untagged@0.1.9`, `Cargo serde@1.0.230`, `Cargo serde_core@1.0.230`, `Cargo serde_derive@1.0.230`, `Cargo serde_derive_internals@0.29.1`, `Cargo serde_json@1.0.157`, `Cargo serde_path_to_error@0.1.20`, `Cargo serde_repr@0.1.21`, `Cargo serde_urlencoded@0.7.1`, `Cargo syn@2.0.119`, `Cargo syn@3.0.10`, `Cargo thiserror-impl@2.0.21`, `Cargo thiserror@2.0.21`, `Cargo typeid@1.0.3`, `Cargo unicode-ident@1.0.27`
 
 ````text
                               Apache License
@@ -984,7 +987,7 @@ END OF TERMS AND CONDITIONS
 
 ### Text 9: `LICENSE-APACHE`
 
-Used by: `Cargo arc-swap@1.9.5`, `Cargo asn1-rs-derive@0.6.0`, `Cargo asn1-rs-impl@0.2.0`, `Cargo asn1-rs@0.7.2`, `Cargo atomic-waker@1.1.2`, `Cargo base64@0.23.1`, `Cargo bitflags@2.13.2`, `Cargo camino@1.2.6`, `Cargo cfg-if@1.0.5`, `Cargo crossbeam-channel@0.5.17`, `Cargo crossbeam-utils@0.8.23`, `Cargo der-parser@10.0.0`, `Cargo displaydoc@0.2.7`, `Cargo either@1.19.0`, `Cargo equivalent@1.0.3`, `Cargo fastrand@2.5.0`, `Cargo flate2@1.1.11`, `Cargo fnv@1.0.7`, `Cargo form_urlencoded@1.2.3`, `Cargo fs-err@3.3.2`, `Cargo glob@0.3.4`, `Cargo hashbrown@0.12.3`, `Cargo hashbrown@0.17.2`, `Cargo heck@0.5.0`, `Cargo html5ever@0.40.1`, `Cargo httparse@1.10.1`, `Cargo hyper-rustls@0.27.10`, `Cargo idna@1.1.0`, `Cargo idna_adapter@1.2.2`, `Cargo indexmap@1.9.3`, `Cargo indexmap@2.15.0`, `Cargo keyboard-types@0.8.3`, `Cargo lazy_static@1.5.1`, `Cargo lock_api@0.4.14`, `Cargo log@0.4.35`, `Cargo markup5ever@0.40.0`, `Cargo mime@0.3.18`, `Cargo muda@0.22.2`, `Cargo num-bigint@0.4.8`, `Cargo num-integer@0.1.47`, `Cargo num-traits@0.2.19`, `Cargo oid-registry@0.8.1`, `Cargo once_cell@1.21.4`, `Cargo parking_lot@0.12.5`, `Cargo parking_lot_core@0.9.12`, `Cargo percent-encoding@2.3.2`, `Cargo png@0.18.1`, `Cargo regex-automata@0.4.19`, `Cargo regex-syntax@0.8.12`, `Cargo regex@1.13.2`, `Cargo rusticata-macros@4.1.0`, `Cargo rustls@0.23.49`, `Cargo scopeguard@1.2.0`, `Cargo serde_with@3.25.0`, `Cargo serde_with_macros@3.25.0`, `Cargo servo_arc@0.5.0`, `Cargo smallvec@1.16.6`, `Cargo socket2@0.6.7`, `Cargo stable_deref_trait@1.2.1`, `Cargo string_cache@0.11.0`, `Cargo tempfile@3.27.0`, `Cargo tendril@0.5.1`, `Cargo tray-icon@0.27.0`, `Cargo unicase@2.10.0`, `Cargo unicode-normalization@0.1.26`, `Cargo unicode-segmentation@1.14.0`, `Cargo url@2.5.9`, `Cargo uuid@1.29.3`, `Cargo web_atoms@0.3.0`, `Cargo window-vibrancy@0.8.1`, `Cargo wry@0.58.2`, `Cargo x509-parser@0.18.1`, `Cargo yasna@0.6.0`
+Used by: `Cargo arc-swap@1.9.5`, `Cargo asn1-rs-derive@0.6.0`, `Cargo asn1-rs-impl@0.2.0`, `Cargo asn1-rs@0.7.2`, `Cargo atomic-waker@1.1.2`, `Cargo base64@0.23.1`, `Cargo bitflags@2.13.2`, `Cargo camino@1.2.6`, `Cargo cfg-if@1.0.5`, `Cargo crossbeam-channel@0.5.17`, `Cargo crossbeam-utils@0.8.23`, `Cargo der-parser@10.0.0`, `Cargo displaydoc@0.2.7`, `Cargo either@1.19.0`, `Cargo equivalent@1.0.3`, `Cargo fastrand@2.5.0`, `Cargo flate2@1.1.11`, `Cargo fnv@1.0.7`, `Cargo form_urlencoded@1.2.3`, `Cargo fs-err@3.3.2`, `Cargo glob@0.3.4`, `Cargo hashbrown@0.12.3`, `Cargo hashbrown@0.17.2`, `Cargo heck@0.5.0`, `Cargo html5ever@0.40.1`, `Cargo httparse@1.10.1`, `Cargo hyper-rustls@0.27.11`, `Cargo idna@1.1.0`, `Cargo idna_adapter@1.2.2`, `Cargo indexmap@1.9.3`, `Cargo indexmap@2.15.0`, `Cargo keyboard-types@0.8.3`, `Cargo lazy_static@1.5.1`, `Cargo lock_api@0.4.14`, `Cargo log@0.4.35`, `Cargo markup5ever@0.40.0`, `Cargo mime@0.3.18`, `Cargo muda@0.22.2`, `Cargo num-bigint@0.4.8`, `Cargo num-integer@0.1.47`, `Cargo num-traits@0.2.19`, `Cargo oid-registry@0.8.1`, `Cargo once_cell@1.21.4`, `Cargo parking_lot@0.12.5`, `Cargo parking_lot_core@0.9.12`, `Cargo percent-encoding@2.3.2`, `Cargo png@0.18.1`, `Cargo regex-automata@0.4.19`, `Cargo regex-syntax@0.8.12`, `Cargo regex@1.13.2`, `Cargo rusticata-macros@4.1.0`, `Cargo rustls@0.23.49`, `Cargo scopeguard@1.2.0`, `Cargo serde_with@3.25.0`, `Cargo serde_with_macros@3.25.0`, `Cargo servo_arc@0.5.0`, `Cargo smallvec@1.16.6`, `Cargo socket2@0.6.7`, `Cargo stable_deref_trait@1.2.1`, `Cargo string_cache@0.11.0`, `Cargo tempfile@3.27.0`, `Cargo tendril@0.5.1`, `Cargo tray-icon@0.27.0`, `Cargo unicase@2.10.0`, `Cargo unicode-normalization@0.1.26`, `Cargo unicode-segmentation@1.14.0`, `Cargo url@2.5.9`, `Cargo uuid@1.29.3`, `Cargo web_atoms@0.3.0`, `Cargo window-vibrancy@0.8.1`, `Cargo wry@0.58.2`, `Cargo x509-parser@0.18.1`, `Cargo yasna@0.6.0`
 
 ````text
                               Apache License
@@ -7092,7 +7095,7 @@ THE SOFTWARE.
 
 ### Text 89: `LICENSE-ISC`
 
-Used by: `Cargo hyper-rustls@0.27.10`, `Cargo rustls@0.23.49`
+Used by: `Cargo hyper-rustls@0.27.11`, `Cargo rustls@0.23.49`
 
 ````text
 ISC License (ISC)
@@ -7114,7 +7117,7 @@ THIS SOFTWARE.
 
 ### Text 90: `LICENSE-MIT`
 
-Used by: `Cargo hyper-rustls@0.27.10`, `Cargo rustls@0.23.49`
+Used by: `Cargo hyper-rustls@0.27.11`, `Cargo rustls@0.23.49`
 
 ````text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -14675,7 +14678,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ### Text 222: `license-apache-2.0`
 
-Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`
+Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`
 
 ````text
                                  Apache License
@@ -14883,7 +14886,7 @@ Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo 
 
 ### Text 223: `license-mit`
 
-Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `npm @types/react-dom@19.3.0`, `npm @types/react@19.3.4`
+Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `npm @types/react-dom@19.3.0`, `npm @types/react@19.3.4`
 
 ````text
     MIT License
@@ -15037,7 +15040,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 229: `LICENSE`
 
-Used by: `Cargo zlib-rs@0.6.9`
+Used by: `Cargo zlib-rs@0.6.10`
 
 ````text
 (C) 2024 Trifecta Tech Foundation
@@ -15866,7 +15869,7 @@ SOFTWARE.
 
 ### Text 245: `LICENSE`
 
-Used by: `npm lucide-react@1.91.0`
+Used by: `npm lucide-react@1.92.0`
 
 ````text
 ISC License
@@ -16075,7 +16078,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### Text 252: `LICENSE`
 
-Used by: `npm tw-animate-css@1.4.0`
+Used by: `npm tw-animate-css@1.5.0`
 
 ````text
 MIT License
