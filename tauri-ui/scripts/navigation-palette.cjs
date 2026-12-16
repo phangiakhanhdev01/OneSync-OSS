@@ -33,6 +33,7 @@ async function verifyNavigationPalette(page, { surface, nav, label, touch = fals
         marker: normalize(view.getComputedStyle(node, '::after').backgroundColor),
         focus: node.matches(':focus-visible'),
         radius: css.borderTopLeftRadius,
+        font: [css.fontFamily, css.fontSize, css.lineHeight, css.fontWeight, css.textTransform],
         outline: [
           css.outlineStyle,
           css.outlineWidth,
@@ -57,9 +58,20 @@ async function verifyNavigationPalette(page, { surface, nav, label, touch = fals
   assert.equal(active.ink, active.foreground, label + ': selected text')
   assert.equal(active.marker, active.foreground, label + ': selected marker')
   assert.equal(active.radius, '8px', label + ': selected radius')
+  assert.deepEqual(
+    active.font.slice(1),
+    ['14px', '20px', '500', 'none'],
+    label + ': Rhea selected type',
+  )
+  assert.match(active.font[0], /Inter Variable/)
   assertTextContrast(await textContrast(selected), label + ': selected text')
   const idle = await read(other)
   assert.equal(idle.ink, idle.idle, label + ': neutral text')
+  assert.deepEqual(
+    idle.font.slice(1),
+    ['14px', '20px', '400', 'none'],
+    label + ': Rhea neutral type',
+  )
   assert.equal(idle.fill, '0,0,0,0', label + ': neutral fill')
 
   if (touch) {

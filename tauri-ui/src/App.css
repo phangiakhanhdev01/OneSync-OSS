@@ -187,7 +187,7 @@ html [data-slot='button']:not(.window-control) {
 .app-frame .primary-nav .onesync-nav-item {
   @apply relative box-border w-full;
   @apply min-w-0 min-h-13 items-center justify-start gap-3 [padding-inline:calc(--spacing(3)_+_--spacing(2))_--spacing(3)] rounded-md;
-  @apply text-lg/6 font-medium transition-colors;
+  @apply transition-colors;
 }
 
 .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
@@ -225,7 +225,7 @@ html [data-slot='button']:not(.window-control) {
   }
 
   .app-frame .primary-nav .onesync-nav-item {
-    @apply h-11 min-h-11 rounded-md text-sm/5;
+    @apply h-11 min-h-11 rounded-md;
   }
 
   .primary-nav .onesync-nav-icon svg {
@@ -696,7 +696,7 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 }
 
 .dashboard-metric__label {
-  @apply m-0 text-muted-foreground uppercase;
+  @apply m-0 text-muted-foreground;
 }
 
 .dashboard-metric__value {
@@ -1200,7 +1200,7 @@ body [data-slot='popover-content'].recent-activity-full-path-popover .recent-act
 }
 
 .history-column-header__label {
-  @apply flex-none min-w-max px-0 font-semibold whitespace-nowrap;
+  @apply flex-none min-w-max px-0 font-medium whitespace-nowrap;
 }
 
 .history-column-resizer {
@@ -1784,7 +1784,7 @@ html
 }
 
 .profile-meta dt {
-  @apply mt-0 mb-1 mx-0 text-muted-foreground text-xs [letter-spacing:var(--type-label-tracking)] uppercase;
+  @apply mt-0 mb-1 mx-0 text-muted-foreground text-xs;
 }
 
 .profile-meta dd {
@@ -1900,7 +1900,7 @@ html
 }
 
 .about-details dt {
-  @apply text-muted-foreground text-xs [letter-spacing:var(--type-label-tracking)] uppercase;
+  @apply text-muted-foreground text-xs;
 }
 
 .about-details dd {
@@ -2136,7 +2136,7 @@ html
   }
 
   .app-sidebar--collapsed .primary-nav .nav-label {
-    @apply static w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-normal;
+    @apply static w-auto h-auto p-0 overflow-visible [clip-path:none] whitespace-nowrap;
   }
 
   .app-frame .primary-nav {
@@ -2153,7 +2153,7 @@ html
   }
 
   .primary-nav__entry {
-    @apply min-w-14 [flex:1_0_56px];
+    @apply min-w-max [flex:1_0_56px];
   }
 
   .app-sidebar-tooltip {
@@ -2174,7 +2174,7 @@ html
   }
 
   .primary-nav .nav-label {
-    @apply block text-sm/4 whitespace-normal wrap-normal;
+    @apply block whitespace-nowrap;
   }
 
   .app-frame .primary-nav .onesync-nav-item[aria-current='page']::after {
@@ -2390,10 +2390,6 @@ html
 
   .app-frame .overview-summary {
     @apply gap-3;
-  }
-
-  .primary-nav .nav-label {
-    @apply text-xs whitespace-nowrap;
   }
 
   .app-sidebar {

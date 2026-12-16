@@ -37,6 +37,9 @@ Desktop and LAN primary navigation share the sidebar surface, primary
 selection and hover colors, and a visible inset keyboard-focus outline.
 Responsive layouts change geometry and marker placement, not the palette.
 Apply hover only to hover-capable devices; touch still gets pressed feedback.
+Navigation labels follow Rhea: 14/20, regular when idle, medium when selected.
+Let Rhea controls own their type scale; do not apply an unlayered font reset to
+buttons or inputs. Use sentence case for metadata and medium table headers.
 
 Use Maskito for locale-formatted dates and numeric drafts, Input OTP for LAN
 pairing, and Zod schemas to validate form data before submission. Display

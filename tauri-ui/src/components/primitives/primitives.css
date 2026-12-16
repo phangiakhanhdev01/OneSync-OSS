@@ -29,11 +29,11 @@
 }
 
 .onesync-nav-surface .onesync-nav-item {
-  @apply bg-transparent text-sidebar-foreground;
+  @apply bg-transparent text-sidebar-foreground text-sm/5 font-normal;
 }
 
 .onesync-nav-surface .onesync-nav-item[aria-current='page'] {
-  @apply rounded-md bg-primary text-primary-foreground;
+  @apply rounded-md bg-primary text-primary-foreground font-medium;
 }
 
 .onesync-nav-surface .onesync-nav-item[aria-current='page']::after {

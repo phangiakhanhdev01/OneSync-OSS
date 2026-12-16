@@ -791,6 +791,21 @@ async function verifyVisualAudit(browser, base, captureConsole, pageErrors) {
     await probe.request.get(new URL('/__fixture/logged-out', base).href)
     await probe.goto(base)
     await probe.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    const typeOf = (control) =>
+      control.evaluate((node) => {
+        const style = getComputedStyle(node)
+        return [style.fontSize, style.lineHeight, style.fontWeight]
+      })
+    assert.deepEqual(
+      await typeOf(probe.locator('input[name="username"]')),
+      ['16px', '24px', '400'],
+      'Narrow Rhea text inputs keep their own typography',
+    )
+    assert.deepEqual(
+      await typeOf(probe.getByRole('button', { name: 'Sign in', exact: true })),
+      ['14px', '20px', '500'],
+      'Rhea Button does not inherit the parent font weight',
+    )
     const disclosure = probe.locator('.remote-auth-security')
     const download = disclosure.getByRole('link', { name: 'Download root CA certificate' })
     evidence.certificate = await download.evaluate((link) => ({

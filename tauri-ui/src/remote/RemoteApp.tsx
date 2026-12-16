@@ -3229,7 +3229,7 @@ function HistoryView({
                         }
                       >
                         <div className="remote-history-header">
-                          <span className="remote-history-header__label min-w-0 px-0 font-semibold overflow-hidden text-ellipsis whitespace-nowrap">
+                          <span className="remote-history-header__label min-w-0 px-0 font-medium overflow-hidden text-ellipsis whitespace-nowrap">
                             {label}
                           </span>
                           {!isCompactTable && key !== 'download' && (
