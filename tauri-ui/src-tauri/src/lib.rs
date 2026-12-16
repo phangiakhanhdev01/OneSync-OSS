@@ -2867,6 +2867,8 @@ pub fn run() {
                     }
                 };
             app.manage(PortableInstall(is_portable));
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            software_update::clean_cache_after_upgrade(app.handle(), is_portable);
             app.manage(ApplicationDataDirectory(data_directory));
             app.manage(PreviousTauriDataDirectory(previous_tauri_directory));
             let startup_directory = app.state::<ApplicationDataDirectory>().0.clone();

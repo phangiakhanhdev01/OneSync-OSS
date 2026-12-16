@@ -261,8 +261,15 @@ export function isDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
-export function checkSoftwareUpdate(): Promise<{ version: string } | 'unavailable' | null> {
-  return invoke('check_software_update')
+export function checkSoftwareUpdate(
+  report?: (progress: SoftwareUpdateProgress) => void,
+): Promise<{ version: string } | 'unavailable' | null> {
+  const progress = new Channel<SoftwareUpdateProgress>(report)
+  return invoke<{ version: string } | 'unavailable' | null>('check_software_update', {
+    progress,
+  }).finally(() => {
+    progress.onmessage = () => {}
+  })
 }
 
 export type SoftwareUpdateProgress =

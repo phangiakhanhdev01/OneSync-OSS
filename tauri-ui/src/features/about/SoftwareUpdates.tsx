@@ -15,66 +15,67 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { t } from '@/i18n'
 import {
-  checkSoftwareUpdate,
   installSoftwareUpdate,
   openSoftwareReleases,
   type SoftwareUpdateProgress,
 } from '@/services/desktop'
+import { useSoftwareUpdateCheck, type SoftwareUpdateCheck } from './useSoftwareUpdateCheck'
 
-export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; portable: boolean }) {
-  const [version, setVersion] = useState<string>()
+export function SoftwareUpdates({
+  locale,
+  portable,
+  updateCheck,
+}: {
+  locale: 'en' | 'vi'
+  portable: boolean
+  updateCheck?: SoftwareUpdateCheck
+}) {
+  const manualCheck = useSoftwareUpdateCheck(false)
+  const checkState = updateCheck ?? manualCheck
+  const [handledVersion, setHandledVersion] = useState<string>()
+  const version = handledVersion === checkState.version ? undefined : checkState.version
   const [message, setMessage] = useState<Parameters<typeof t>[1]>()
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<SoftwareUpdateProgress>()
+  const [installBusy, setInstallBusy] = useState(false)
+  const [installProgress, setInstallProgress] = useState<SoftwareUpdateProgress>()
   const pending = useRef(false)
+  const busy = installBusy || checkState.busy
+  const progress = installProgress ?? checkState.progress
 
   async function perform(operation: () => Promise<void>) {
     if (pending.current) return
     pending.current = true
-    setBusy(true)
+    setInstallBusy(true)
     try {
       await operation()
     } finally {
       pending.current = false
-      setBusy(false)
+      setInstallBusy(false)
     }
   }
 
   function check() {
-    void perform(async () => {
-      setVersion(undefined)
-      setMessage('updates.checking')
-      try {
-        const result = await checkSoftwareUpdate()
-        if (result && result !== 'unavailable') {
-          setVersion(result.version)
-          setMessage('updates.available')
-        } else {
-          setMessage(result === 'unavailable' ? 'updates.no_release' : 'updates.current')
-        }
-      } catch {
-        setMessage('updates.check_error')
-      }
-    })
+    setHandledVersion(undefined)
+    setMessage(undefined)
+    void checkState.check()
   }
 
   function install() {
-    if (!version || portable) return
+    if (!version || portable || busy) return
     void perform(async () => {
-      setMessage('updates.downloading')
+      setMessage('updates.verifying')
       try {
-        await installSoftwareUpdate(version, setProgress)
-        setVersion(undefined)
+        await installSoftwareUpdate(version, setInstallProgress)
+        setHandledVersion(version)
         setMessage('updates.launched')
       } catch (error) {
         if (error === 'update_sync_running') {
           setMessage('updates.active')
         } else {
-          setVersion(undefined)
+          if (error === 'update_offer_expired') setHandledVersion(version)
           setMessage('updates.install_error')
         }
       } finally {
-        setProgress(undefined)
+        setInstallProgress(undefined)
       }
     })
   }
@@ -95,7 +96,11 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
       ? 'updates.verifying'
       : progress?.phase === 'installing'
         ? 'updates.installing'
-        : message
+        : progress?.phase === 'downloading'
+          ? 'updates.downloading'
+          : checkState.busy
+            ? checkState.message
+            : (message ?? (!portable && version ? 'updates.ready' : checkState.message))
   const percent = progress?.phase === 'downloading' ? progress.percent : undefined
 
   return (
@@ -124,7 +129,7 @@ export function SoftwareUpdates({ locale, portable }: { locale: 'en' | 'vi'; por
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>{t(locale, 'updates.cancel')}</AlertDialogCancel>
-                <AlertDialogAction onClick={install}>
+                <AlertDialogAction disabled={busy} onClick={install}>
                   {t(locale, 'updates.confirm')}
                 </AlertDialogAction>
               </AlertDialogFooter>

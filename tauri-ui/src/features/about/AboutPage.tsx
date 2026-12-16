@@ -14,15 +14,18 @@ import {
 import { t } from '@/i18n'
 import type { AppInfo } from '@/services/desktop'
 import { SoftwareUpdates } from './SoftwareUpdates'
+import type { SoftwareUpdateCheck } from './useSoftwareUpdateCheck'
 
 export function AboutPage({
   appInfo,
   locale,
   formatLocale,
+  updateCheck,
 }: {
   appInfo: AppInfo | null
   locale: 'en' | 'vi'
   formatLocale: string | undefined
+  updateCheck?: SoftwareUpdateCheck
 }) {
   const [helpOpen, setHelpOpen] = useState(false)
   const appName = appInfo?.name ?? 'OneSync'
@@ -106,7 +109,11 @@ export function AboutPage({
       </Dialog>
 
       {appInfo?.updateMode && (
-        <SoftwareUpdates locale={locale} portable={appInfo.updateMode === 'portable'} />
+        <SoftwareUpdates
+          locale={locale}
+          portable={appInfo.updateMode === 'portable'}
+          updateCheck={updateCheck}
+        />
       )}
 
       <section className="about-release-notes" aria-labelledby="about-release-notes-title">

@@ -21,6 +21,7 @@ let profiles: ProfileSummary[] = []
 let historyItems: HistoryItem[] = []
 let folderSelectionCount = 0
 let runningProfileCount = 0
+let setupUpdatesEnabled = false
 let settingsSnapshot: SettingsSnapshot
 let remoteAccessSnapshot: RemoteAccessSnapshot
 let remoteAccountStatus = {
@@ -43,7 +44,12 @@ function installMockBackend() {
             portable: false,
             developer: 'OneSync',
             releaseNotes: [],
+            updateMode: setupUpdatesEnabled ? 'setup' : null,
           }
+        case 'check_software_update':
+          return { version: '1.0.8' }
+        case 'install_software_update':
+          return null
         case 'list_profiles':
           return [...profiles]
         case 'get_runtime_status':
@@ -188,6 +194,7 @@ function installMockBackend() {
 
 describe('OneSync UI with Tauri mockIPC', () => {
   beforeEach(() => {
+    setupUpdatesEnabled = false
     calls.length = 0
     profiles = []
     historyItems = []
@@ -233,12 +240,36 @@ describe('OneSync UI with Tauri mockIPC', () => {
     }
   })
 
+  it('announces a prepared Setup update on Overview and installs only after consent', async () => {
+    vi.useFakeTimers()
+    try {
+      setupUpdatesEnabled = true
+      await act(async () => void render(<App />))
+      await act(async () => vi.advanceTimersByTimeAsync(5_000))
+      expect(screen.getByText('Version 1.0.8 is downloaded and ready to install.')).toBeTruthy()
+      expect(calls.filter((call) => call.name === 'check_software_update')).toHaveLength(1)
+      expect(calls.some((call) => call.name === 'install_software_update')).toBe(false)
+      fireEvent.click(screen.getByRole('button', { name: 'View update' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
+      expect(calls.some((call) => call.name === 'install_software_update')).toBe(false)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
+      })
+      expect(calls.find((call) => call.name === 'install_software_update')?.args?.version).toBe(
+        '1.0.8',
+      )
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
   it('loads Overview metrics and applies live stats events through the Tauri API', async () => {
     render(<App />)
 
     expect(await screen.findByText('TOTAL FILE COPIES')).toBeTruthy()
-    expect(screen.getByText('7')).toBeTruthy()
-    expect(screen.getByText('42')).toBeTruthy()
+    expect(await screen.findByText('7')).toBeTruthy()
+    expect(await screen.findByText('42')).toBeTruthy()
     expect(calls.some((call) => call.name === 'get_dashboard_stats')).toBe(true)
 
     const internals = (

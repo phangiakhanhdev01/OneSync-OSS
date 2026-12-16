@@ -20,7 +20,9 @@ async function offer(portable: boolean) {
   vi.mocked(checkSoftwareUpdate).mockResolvedValue({ version: '1.1.0' })
   render(<SoftwareUpdates locale="en" portable={portable} />)
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
-  await screen.findByText('Version 1.1.0 is available.')
+  await screen.findByText(
+    portable ? 'Version 1.1.0 is available.' : 'Version 1.1.0 is downloaded and ready to install.',
+  )
 }
 
 describe('OneSync software updates', () => {
@@ -30,7 +32,7 @@ describe('OneSync software updates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     expect(installSoftwareUpdate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
     expect(installSoftwareUpdate).toHaveBeenCalledWith('1.1.0', expect.any(Function))
   })
 
@@ -42,19 +44,31 @@ describe('OneSync software updates', () => {
           finish = resolve
         }),
     )
-    await offer(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
+    let downloaded!: () => void
+    vi.mocked(checkSoftwareUpdate).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          downloaded = () => resolve({ version: '1.1.0' })
+        }),
+    )
+    render(<SoftwareUpdates locale="en" portable={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
     expect(screen.queryByRole('progressbar')).toBeNull()
-    expect(screen.getByRole('status').textContent).toContain('Downloading update')
-    const report = vi.mocked(installSoftwareUpdate).mock.calls[0]![1]
-    act(() => report({ phase: 'downloading', percent: 42 }))
+    const report = vi.mocked(checkSoftwareUpdate).mock.calls[0]![0]
+    expect(report).toBeTypeOf('function')
+    act(() => report?.({ phase: 'downloading', percent: 42 }))
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42')
     expect(screen.getByText('42%')).toBeTruthy()
-    act(() => report({ phase: 'verifying' }))
+    act(() => report?.({ phase: 'verifying' }))
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(screen.getByRole('status').textContent).toContain('Verifying update signature')
-    act(() => report({ phase: 'installing' }))
+    expect(installSoftwareUpdate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Install update' })).toBeNull()
+    await act(async () => downloaded())
+    fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
+    const reportInstall = vi.mocked(installSoftwareUpdate).mock.calls[0]![1]
+    act(() => reportInstall({ phase: 'installing' }))
     expect(screen.getByRole('status').textContent).toContain('Opening the Windows installer')
     await act(async () => finish())
     expect(screen.getByRole('status').textContent).toContain('The installer has started.')
@@ -64,7 +78,7 @@ describe('OneSync software updates', () => {
     vi.mocked(installSoftwareUpdate).mockRejectedValueOnce('update_sync_running')
     await offer(false)
     fireEvent.click(screen.getByRole('button', { name: 'Install update' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
     await screen.findByText('Stop any running sync profiles before installing the update.')
     expect(screen.getByRole('button', { name: 'Install update' })).toBeTruthy()
     expect(screen.queryByRole('progressbar')).toBeNull()

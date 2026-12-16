@@ -1,6 +1,36 @@
 use super::*;
 use std::path::PathBuf;
 
+#[test]
+fn update_cache_replaces_the_previous_package_without_accumulating_files() {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().join("setup.bin");
+    assert!(read_cached_installer(&path, "1.0.7", 8).is_err());
+    write_cached_installer(&path, "1.0.7", b"first").unwrap();
+    write_cached_installer(&path, "1.0.8", b"second").unwrap();
+    assert_eq!(read_cached_installer(&path, "1.0.8", 8).unwrap(), b"second");
+    assert!(read_cached_installer(&path, "1.0.7", 8).is_err());
+    assert!(read_cached_installer(&path, "1.0.8", 4).is_err());
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn only_a_successful_upgrade_or_newer_installed_version_clears_the_cache() {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().join("setup.bin");
+    write_cached_installer(&path, "1.0.8", b"installer").unwrap();
+    discard_installed_cache(&path, &Version::parse("1.0.7").unwrap()).unwrap();
+    assert!(
+        path.exists(),
+        "cancelled or failed install keeps the package"
+    );
+    discard_installed_cache(&path, &Version::parse("1.0.8").unwrap()).unwrap();
+    assert!(
+        !path.exists(),
+        "completed install cleans the prepared package"
+    );
+}
+
 fn verify_installer(
     public_key: &str,
     version: &str,
@@ -47,7 +77,12 @@ fn verifies_the_release_setup_artifact() {
     let signature = std::fs::read_to_string(path.with_extension("exe.sig")).unwrap();
     let key = std::env::var("ONESYNC_OSS_UPDATER_PUBLIC_KEY").unwrap();
     let mut bytes = std::fs::read(path).unwrap();
-    verify_installer(key.trim(), version, signature.trim(), &bytes).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let cached_setup = cache.path().join("setup.bin");
+    write_cached_installer(&cached_setup, version, &bytes).unwrap();
+    let cached_bytes =
+        read_cached_installer(&cached_setup, version, MAX_CACHED_INSTALLER_BYTES).unwrap();
+    verify_installer(key.trim(), version, signature.trim(), &cached_bytes).unwrap();
     assert!(verify_installer(key.trim(), "0.0.0", signature.trim(), &bytes).is_err());
     bytes[0] ^= 1;
     assert!(verify_installer(key.trim(), version, signature.trim(), &bytes).is_err());
