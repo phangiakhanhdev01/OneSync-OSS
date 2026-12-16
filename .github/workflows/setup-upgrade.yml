@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/setup-upgrade.yml'
       - 'tauri-ui/scripts/test-hosted-setup-upgrade*.cjs'
+      - 'tauri-ui/scripts/test-hosted-uninstall-dialog.ps1'
   workflow_dispatch:
     inputs:
       mode:
@@ -19,12 +20,17 @@ permissions:
   contents: read
 jobs:
   verify:
-    name: Verify installed Windows Setup
+    name: Verify Windows Setup (${{ matrix.scenario }})
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(inputs.mode == 'public' && '["install"]' || '["install","keep","delete"]') }}
     runs-on: windows-2022
     timeout-minutes: 25
     env:
       ONESYNC_UPGRADE_MODE: ${{ inputs.mode || 'baseline' }}
       ONESYNC_UPGRADE_VERSION: ${{ inputs.version || '' }}
+      ONESYNC_UNINSTALL_CHOICE: ${{ matrix.scenario == 'install' && 'none' || matrix.scenario }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -83,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hosted-setup-upgrade
+          name: hosted-setup-upgrade-${{ matrix.scenario }}
           path: dist/test-results/hosted-setup-upgrade/
           if-no-files-found: ignore
           retention-days: 14

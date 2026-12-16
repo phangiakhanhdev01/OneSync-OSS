@@ -62,6 +62,12 @@ on a GitHub-hosted Windows VM:
   from the real GitHub Releases feed in About, and checks relaunch, new version
   and the same disposable data. It then checks that the app reports no newer version.
 
+Baseline and draft runs also launch the interactive NSIS uninstaller in two
+isolated jobs. The unchecked choice must preserve the profile, theme and
+History through reinstall. The checked choice must remove the OneSync app-data
+directory without touching the original and copied sync files. Neither job
+tests Windows standard-user elevation or runs on the developer's computer.
+
 Use the exact candidate version for draft and public runs. Both test with the
 hosted runner account, not Windows standard-user UAC. A dedicated VM remains
 useful if that prompt or an interactive setup wizard needs manual verification.

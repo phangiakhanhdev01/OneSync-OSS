@@ -25,3 +25,12 @@ test('target validation refuses same or older builds, prereleases and non-versio
   assert.throws(() => setupTarget('baseline', '1.0.7'))
   assert.throws(() => setupTarget('unknown', '1.0.7'))
 })
+
+const { uninstallChoice } = require('./test-hosted-setup-upgrade.cjs')
+test('only supported hosted run modes can request an uninstall', () => {
+  assert.equal(uninstallChoice('baseline', 'keep'), 'keep')
+  assert.equal(uninstallChoice('draft', 'delete'), 'delete')
+  assert.equal(uninstallChoice('public', 'none'), 'none')
+  assert.throws(() => uninstallChoice('public', 'delete'))
+  assert.throws(() => uninstallChoice('draft', 'anything'))
+})

@@ -30,6 +30,25 @@ function setupTarget(mode, version = '') {
   return version
 }
 
+function uninstallChoice(mode, choice = 'none') {
+  assert.ok(['none', 'keep', 'delete'].includes(choice), 'Invalid uninstall choice')
+  assert.ok(
+    choice === 'none' || mode === 'baseline' || mode === 'draft',
+    'Do not uninstall in public update runs',
+  )
+  return choice
+}
+
+async function exists(file) {
+  try {
+    await fs.lstat(file)
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
 async function until(read, description, timeout = 60_000) {
   const end = Date.now() + timeout
   do {
@@ -59,6 +78,7 @@ async function main() {
   )
   const mode = process.env.ONESYNC_UPGRADE_MODE
   const target = setupTarget(mode, process.env.ONESYNC_UPGRADE_VERSION)
+  const uninstall = uninstallChoice(mode, process.env.ONESYNC_UNINSTALL_CHOICE)
   const { chromium } = require('playwright')
   const root = await fs.mkdtemp(path.join(process.env.RUNNER_TEMP, 'onesync-setup-'))
   const install = path.join(root, 'app')
@@ -77,6 +97,7 @@ async function main() {
     target,
     account: 'GitHub-hosted runner',
     standardUserUacTested: false,
+    uninstall,
     steps: [],
   }
   const mark = (step) => {
@@ -250,6 +271,64 @@ async function main() {
     }
     await page.screenshot({ path: path.join(evidence, 'verified-app.png') })
     mark('Verified installed version, saved profile, theme, real History and file contents')
+    if (uninstall !== 'none') {
+      await stop()
+      const { stdout } = await exec('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "[Environment]::GetFolderPath('ApplicationData')",
+      ])
+      const roaming = stdout.trim()
+      assert.ok(path.isAbsolute(roaming), 'Missing current user AppData path')
+      const data = path.join(roaming, 'OneSync')
+      const state = await fs.lstat(data)
+      assert.ok(
+        state.isDirectory() && !state.isSymbolicLink(),
+        'Expected real OneSync data directory',
+      )
+      const marker = path.join(data, 'hosted-uninstall-probe.txt')
+      await fs.writeFile(marker, contents, { flag: 'wx' })
+      const result = await exec(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          path.join(__dirname, 'test-hosted-uninstall-dialog.ps1'),
+          '-InstallDirectory',
+          install,
+          '-Choice',
+          uninstall,
+        ],
+        { timeout: 155_000 },
+      )
+      if (result.stdout.trim()) mark(result.stdout.trim())
+      assert.equal(await exists(binary), false, 'The main executable must be removed')
+      assert.equal(
+        await exists(path.join(install, 'uninstall.exe')),
+        false,
+        'The installed uninstaller must be removed',
+      )
+      assert.equal(await fs.readFile(path.join(source, filename), 'utf8'), contents)
+      assert.equal(await fs.readFile(path.join(destination, filename), 'utf8'), contents)
+      if (uninstall === 'delete') {
+        assert.equal(await exists(data), false, 'The product data directory must be removed')
+      } else {
+        assert.equal(
+          await fs.readFile(marker, 'utf8'),
+          contents,
+          'The unchecked choice must retain data',
+        )
+        await installSetup(mode === 'draft' ? 'candidate.exe' : 'baseline.exe')
+        await launch()
+        await showVersion(target)
+        await verifyData()
+      }
+      mark('Uninstall verified: ' + uninstall + '; both user fixture files stayed intact')
+    }
   } catch (error) {
     if (page && !page.isClosed())
       await page
@@ -268,4 +347,4 @@ if (require.main === module) {
     process.exitCode = 1
   })
 }
-module.exports = { hostedRunner, setupTarget }
+module.exports = { hostedRunner, setupTarget, uninstallChoice }
