@@ -16,8 +16,17 @@ on:
         description: Expected stable version, without v (required for draft and public)
         type: string
         default: ''
+      release_run:
+        description: Successful tag release workflow run ID (draft mode)
+        type: string
+        default: ''
+      setup_sha256:
+        description: SHA-256 of the Setup attached to the GitHub draft (draft mode)
+        type: string
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   verify:
     name: Verify Windows Setup (${{ matrix.scenario }})
@@ -64,25 +73,66 @@ jobs:
             throw 'Choose draft/public and a newer stable version.'
           }
           $tag = "v$version"
-          $route = if ($mode -eq 'public') { 'latest' } else { "tags/$tag" }
-          $payload = gh api "repos/$repo/releases/$route"
+          if ($mode -eq 'draft') { exit 0 }
+          $payload = gh api "repos/$repo/releases/latest"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $release = $payload | ConvertFrom-Json
-          if ($release.tag_name -cne $tag -or $release.prerelease -or $release.draft -ne ($mode -eq 'draft')) {
-            throw 'The requested draft or current public release does not match.'
+          if ($release.tag_name -cne $tag -or $release.prerelease -or $release.draft) {
+            throw 'The current public release does not match.'
           }
-          if ($mode -eq 'public') { exit 0 }
-          $name = "OneSync-$version-win-x64-setup.exe"
-          $setupAssets = @($release.assets | Where-Object { $_.name -ceq $name })
-          if ($setupAssets.Count -ne 1 -or $setupAssets[0].digest -notmatch '^sha256:[0-9a-f]{64}$') {
-            throw 'Missing unique Setup asset with GitHub SHA-256 digest.'
+      - name: Identify the successful tagged release artifact
+        if: inputs.mode == 'draft'
+        id: release-package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_run }}
+          SETUP_SHA256: ${{ inputs.setup_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = 'phangiakhanhdev01/OneSync-OSS'
+          $tag = "v$env:ONESYNC_UPGRADE_VERSION"
+          if ($env:RELEASE_RUN -cnotmatch '^[1-9][0-9]{0,18}$' -or $env:SETUP_SHA256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw 'Provide the release run ID and the GitHub draft Setup SHA-256.'
           }
-          $candidate = Join-Path $dir 'candidate.exe'
-          gh release download $tag --repo $repo --pattern $name --output $candidate
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ("sha256:$((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash)" -ine $setupAssets[0].digest) {
-            throw 'Draft Setup digest mismatch.'
+          $tagSha = gh api "repos/$repo/commits/$tag" --jq '.sha'
+          if ($LASTEXITCODE -or $tagSha -cnotmatch '^[0-9a-f]{40}$') { throw 'Unable to resolve the release tag.' }
+          $payload = gh api "repos/$repo/actions/runs/$env:RELEASE_RUN"
+          if ($LASTEXITCODE) { throw 'Unable to read the release workflow run.' }
+          $run = $payload | ConvertFrom-Json
+          if ($run.path -cne '.github/workflows/release.yml' -or
+              $run.head_repository.full_name -cne $repo -or $run.event -cne 'push' -or
+              $run.head_branch -cne $tag -or $run.head_sha -cne $tagSha -or
+              $run.status -cne 'completed' -or $run.conclusion -cne 'success') {
+            throw 'The selected run is not the successful release workflow for this tag.'
           }
+          "name=OneSync-Tauri-Windows-$tagSha" >> $env:GITHUB_OUTPUT
+      - name: Download the tagged release artifact
+        if: inputs.mode == 'draft'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          repository: phangiakhanhdev01/OneSync-OSS
+          run-id: ${{ inputs.release_run }}
+          name: ${{ steps.release-package.outputs.name }}
+          path: ${{ runner.temp }}/onesync-upgrade-artifact
+          digest-mismatch: error
+      - name: Match the test installer to the exact GitHub draft bytes
+        if: inputs.mode == 'draft'
+        shell: pwsh
+        env:
+          SETUP_SHA256: ${{ inputs.setup_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "OneSync-$env:ONESYNC_UPGRADE_VERSION-win-x64-setup.exe"
+          $root = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-artifact'
+          $files = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Name -ceq $name })
+          if ($files.Count -ne 1 -or (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash -ine $env:SETUP_SHA256) {
+            throw 'Expected exactly one matching Setup from the verified release artifact; SHA-256 must match the GitHub draft.'
+          }
+          $candidate = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-assets/candidate.exe'
+          Copy-Item -LiteralPath $files[0].FullName -Destination $candidate
+          Write-Output "Verified draft Setup SHA-256: $env:SETUP_SHA256"
       - name: Exercise real Setup and preserve user data
         run: node tauri-ui/scripts/test-hosted-setup-upgrade.cjs
       - name: Upload Setup test evidence

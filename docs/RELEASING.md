@@ -55,8 +55,12 @@ on a GitHub-hosted Windows VM:
 
 - **baseline** installs the pinned public 1.0.6 Setup and proves that disposable
   profile, theme and History data survive restarting the app.
-- **draft** installs that baseline, then installs the checksum-verified draft Setup
-  over it and checks the version and data. This does not contact the public updater feed.
+- **draft** installs that baseline, then installs the exact draft Setup over it
+  and checks the version and data. Supply the successful tagged Release run ID
+  as `release_run` and the draft Setup asset's 64-character GitHub SHA-256 digest
+  (without `sha256:`) as `setup_sha256`. The runner downloads the matching
+  Actions artifact and will not install a file whose digest differs. This does
+  not contact the public updater feed or grant write access to drafts.
   Also keep the signed-Setup and Portable checks in the tagged release workflow.
 - **public** runs after publication. It installs the baseline, accepts the update
   from the real GitHub Releases feed in About, and checks relaunch, new version
