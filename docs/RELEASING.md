@@ -5,7 +5,10 @@
 Open a pull request and wait for **Quality gate**, **Dependency audit (Windows runtime + npm)**,
 and both **CodeQL** checks. The Quality gate always checks documentation and repository hygiene.
 It also requires Desktop and LAN jobs when the change detector selects the application. A
-documentation-only pull request does not have to run the Windows jobs.
+documentation-only pull request does not have to run the Windows jobs. The Quality workflow
+runs on pull requests and pushes to main; a feature-branch push without a PR does not run it.
+Use the [Extended checks workflow](../.github/workflows/extended.yml) for an on-demand full
+Desktop and LAN run. It also runs weekly.
 Pull requests that change the release notes or Tauri release configuration also run the full
 LAN responsive, accessibility, and real Rust TLS suite before a release tag is pushed.
 
@@ -29,8 +32,9 @@ private key. Developer builds, manual packages and the private release remain op
 1. Update the version and release notes in a pull request. Merge it and wait for both Quality and
    Security to pass on that exact commit on `main`, not just on the pull request.
 2. Create and push a new `v<version>` tag on that commit. The tag must match the root
-   [package.json](../package.json). Do not move or reuse published tags.
-3. The [Quality workflow](../.github/workflows/quality.yml) validates the tag and main CI, then
+   [package.json](../package.json). Do not move or reuse published tags. Keep both successful
+   main-push workflow runs through draft verification; a deleted run cannot satisfy the tag gate.
+3. The [Release workflow](../.github/workflows/release.yml) validates the tag and main CI first, then
    runs Desktop, LAN and accessibility checks. It builds Setup and Portable once, verifies their
    manifests, and runs a smoke test using that Portable build. It creates a **draft** only after
    those checks pass. The draft contains the verified Setup, the complete Portable ZIP, the
@@ -38,9 +42,9 @@ private key. Developer builds, manual packages and the private release remain op
    verifies the exact Setup and signed version with Tauri before upload. A stable draft
    also contains `latest.json`; prereleases never include the stable feed file.
    It does not publish automatically. The draft job explicitly requires a successful tag check
-   and Windows artifact build. Change detection is expected to be skipped on tag runs.
+   and Windows artifact build. Full checks start only after the tag gate passes.
 
-A manual Quality run with `build_tauri_artifacts=true` still builds test artifacts without creating
+A manual run of the Release workflow on a branch builds unsigned test artifacts without creating
 a release. This is useful for a packaging rehearsal. If the hosted screen cannot fit an exact
 native viewport, read the explicit skips and use a dedicated Windows VM for those cases.
 

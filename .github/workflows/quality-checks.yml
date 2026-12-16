@@ -1,0 +1,158 @@
+name: Shared quality checks
+on:
+  workflow_call:
+    inputs:
+      run-windows:
+        description: Run Windows Desktop and LAN jobs
+        required: true
+        type: boolean
+      full-lan:
+        description: Include responsive LAN, axe, and the real Rust TLS lanes
+        required: true
+        type: boolean
+      desktop-axe:
+        description: Enable native Desktop axe coverage
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  docs-quality:
+    name: Documentation quality (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check repository hygiene
+        run: npm run check:repo
+      - name: Check maintained Markdown and local links
+        run: npm run lint:md
+      - name: Verify release asset preparation with fixtures
+        shell: pwsh
+        run: ./scripts/test-prepare-release-assets.ps1
+  tauri-quality:
+    name: Tauri Rust and desktop quality
+    if: inputs.run-windows
+    # WebView2/msedgedriver fails to create DevToolsActivePort on windows-2025; runner-images #14738 documents windows-2022 as the working image.
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Configure native Desktop test display
+        shell: powershell
+        run: |
+          # Hosted Windows can start at 1024x768, too small for real WebView2 viewports.
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop
+          $env:ONESYNC_WDIO_NATIVE_RECT_OP = 'areas'
+          $areas = & ./tauri-ui/wdio/viewport-win32.ps1
+          Write-Host "Native Desktop test work areas: $areas"
+          $usable = $areas | ConvertFrom-Json | Where-Object {
+            $_.width / $_.scale -ge 1900 -and $_.height / $_.scale -ge 900
+          }
+          if (-not $usable) {
+            throw 'No Windows display has a usable work area of at least 1900x900 CSS pixels after setting the resolution.'
+          }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tauri-ui/package-lock.json
+      - name: Install Tauri UI dependencies
+        run: npm ci --prefix tauri-ui
+      - name: Verify the embedded LAN bundle is up to date
+        shell: pwsh
+        run: |
+          npm run build:remote --prefix tauri-ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $changes = git status --porcelain=v1 --untracked-files=all -- tauri-ui/src-tauri/remote-assets
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($changes) {
+            $changes | Write-Host
+            throw 'Rebuild with npm run build:remote --prefix tauri-ui and commit the regenerated LAN assets.'
+          }
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
+      - name: Run Tauri UI tests
+        run: npm test --prefix tauri-ui
+      - name: Check frontend formatting
+        run: npm run format:check --prefix tauri-ui
+      - name: Run Tauri frontend lint
+        run: npm run lint --prefix tauri-ui
+      - name: Typecheck Tauri frontend
+        run: npm run typecheck --prefix tauri-ui
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path tauri-ui/src-tauri/Cargo.toml -- --check
+      - name: Run Clippy
+        run: cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - name: Run Rust unit and integration tests
+        run: cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked
+      - name: Run Tauri WebDriver desktop flows
+        env:
+          ONESYNC_WDIO_AXE: ${{ inputs.desktop-axe && '1' || '0' }}
+        run: npm run test:wdio --prefix tauri-ui
+      - name: Upload frontend test reports and Desktop evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-desktop-test-results
+          path: |
+            dist/test-results/vitest/
+            dist/test-results/tauri-wdio/
+          if-no-files-found: ignore
+          retention-days: 7
+  lan-quality:
+    name: LAN Playwright smoke and integration
+    if: inputs.run-windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tauri-ui/package-lock.json
+      - name: Install frontend and Playwright dependencies
+        run: npm ci --prefix tauri-ui
+      - name: Install Playwright Chromium fallback
+        run: npm exec --prefix tauri-ui -- playwright install chromium
+      - name: Run fast LAN fixture smoke
+        run: npm run test:tauri:remote-ui:smoke
+      - name: Run full responsive LAN fixture suite
+        if: inputs.full-lan
+        run: npm run test:tauri:remote-ui
+      - name: Scan key LAN surfaces with axe
+        if: inputs.full-lan
+        run: npm run test:tauri:remote-ui:a11y
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        if: inputs.full-lan
+        with:
+          toolchain: stable
+          cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
+      - name: Run Playwright LAN smoke against real Rust TLS and API
+        if: inputs.full-lan
+        run: npm run test:tauri:remote-lan
+      - name: Upload LAN reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lan-test-results
+          path: |
+            dist/test-results/remote-shadcn-ui/
+            dist/test-results/remote-lan/
+          if-no-files-found: ignore
+          retention-days: 7

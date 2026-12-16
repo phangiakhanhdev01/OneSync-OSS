@@ -1,27 +1,16 @@
 name: Quality and localization
 on:
   push:
-    branches: ['**']
-    tags: ['v*']
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "35 20 * * 0"
-  workflow_dispatch:
-    inputs:
-      build_tauri_artifacts:
-        description: Build Tauri Setup and Portable artifacts after migration gates are closed
-        required: true
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
     name: Detect Tauri changes
-    if: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,152 +42,18 @@ jobs:
             release:
               - 'config/release-notes.json'
               - 'tauri-ui/src-tauri/tauri.conf.json'
-  docs-quality:
-    name: Documentation quality (ubuntu-latest)
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build_tauri_artifacts }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - name: Check repository hygiene
-        run: npm run check:repo
-      - name: Check maintained Markdown and local links
-        run: npm run lint:md
-      - name: Verify release asset preparation with fixtures
-        shell: pwsh
-        run: ./scripts/test-prepare-release-assets.ps1
-  tauri-quality:
-    name: Tauri Rust and desktop quality
-    needs: changes
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || (needs.changes.result == 'success' && needs.changes.outputs.tauri == 'true')) }}
-    # WebView2/msedgedriver fails to create DevToolsActivePort on windows-2025; runner-images #14738 documents windows-2022 as the working image.
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Configure native Desktop test display
-        shell: powershell
-        run: |
-          # Hosted Windows can start at 1024x768, too small for real WebView2 viewports.
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop
-          $env:ONESYNC_WDIO_NATIVE_RECT_OP = 'areas'
-          $areas = & ./tauri-ui/wdio/viewport-win32.ps1
-          Write-Host "Native Desktop test work areas: $areas"
-          $usable = $areas | ConvertFrom-Json | Where-Object {
-            $_.width / $_.scale -ge 1900 -and $_.height / $_.scale -ge 900
-          }
-          if (-not $usable) {
-            throw 'No Windows display has a usable work area of at least 1900x900 CSS pixels after setting the resolution.'
-          }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tauri-ui/package-lock.json
-      - name: Install Tauri UI dependencies
-        run: npm ci --prefix tauri-ui
-      - name: Verify the embedded LAN bundle is up to date
-        shell: pwsh
-        run: |
-          npm run build:remote --prefix tauri-ui
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $changes = git status --porcelain=v1 --untracked-files=all -- tauri-ui/src-tauri/remote-assets
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ($changes) {
-            $changes | Write-Host
-            throw 'Rebuild with npm run build:remote --prefix tauri-ui and commit the regenerated LAN assets.'
-          }
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-          cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
-      - name: Run Tauri UI tests
-        run: npm test --prefix tauri-ui
-      - name: Check frontend formatting
-        run: npm run format:check --prefix tauri-ui
-      - name: Run Tauri frontend lint
-        run: npm run lint --prefix tauri-ui
-      - name: Typecheck Tauri frontend
-        run: npm run typecheck --prefix tauri-ui
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path tauri-ui/src-tauri/Cargo.toml -- --check
-      - name: Run Clippy
-        run: cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
-      - name: Run Rust unit and integration tests
-        run: cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked
-      - name: Run Tauri WebDriver desktop flows
-        env:
-          ONESYNC_WDIO_AXE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && '1' || '0' }}
-        run: npm run test:wdio --prefix tauri-ui
-      - name: Upload frontend test reports and Desktop evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-desktop-test-results
-          path: |
-            dist/test-results/vitest/
-            dist/test-results/tauri-wdio/
-          if-no-files-found: ignore
-          retention-days: 7
-  lan-quality:
-    name: LAN Playwright smoke and integration
-    needs: changes
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || (needs.changes.result == 'success' && needs.changes.outputs.tauri == 'true')) }}
-    runs-on: windows-2022
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tauri-ui/package-lock.json
-      - name: Install frontend and Playwright dependencies
-        run: npm ci --prefix tauri-ui
-      - name: Install Playwright Chromium fallback
-        run: npm exec --prefix tauri-ui -- playwright install chromium
-      - name: Run fast LAN fixture smoke
-        run: npm run test:tauri:remote-ui:smoke
-      - name: Run full responsive LAN fixture suite
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.changes.outputs.release == 'true'
-        run: npm run test:tauri:remote-ui
-      - name: Scan key LAN surfaces with axe
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || needs.changes.outputs.release == 'true'
-        run: npm run test:tauri:remote-ui:a11y
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || needs.changes.outputs.release == 'true'
-        with:
-          toolchain: stable
-          cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
-      - name: Run Playwright LAN smoke against real Rust TLS and API
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || needs.changes.outputs.release == 'true'
-        run: npm run test:tauri:remote-lan
-      - name: Upload LAN reports and screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lan-test-results
-          path: |
-            dist/test-results/remote-shadcn-ui/
-            dist/test-results/remote-lan/
-          if-no-files-found: ignore
-          retention-days: 7
+  checks:
+    name: Run applicable checks
+    needs: [changes]
+    uses: ./.github/workflows/quality-checks.yml
+    with:
+      run-windows: ${{ needs.changes.outputs.tauri == 'true' }}
+      full-lan: ${{ needs.changes.outputs.release == 'true' }}
+      desktop-axe: false
   quality-gate:
     name: Quality gate
     if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [changes, docs-quality, tauri-quality, lan-quality]
+    needs: [changes, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -206,219 +61,13 @@ jobs:
         shell: bash
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
           TAURI_CHANGED: ${{ needs.changes.outputs.tauri }}
-          DOCS_RESULT: ${{ needs.docs-quality.result }}
-          DESKTOP_RESULT: ${{ needs.tauri-quality.result }}
-          LAN_RESULT: ${{ needs.lan-quality.result }}
         run: |
           set -euo pipefail
-          echo "changes=$CHANGES_RESULT tauri=$TAURI_CHANGED docs=$DOCS_RESULT desktop=$DESKTOP_RESULT lan=$LAN_RESULT"
-          [[ "$CHANGES_RESULT" == success && "$DOCS_RESULT" == success ]]
+          echo "changes=$CHANGES_RESULT checks=$CHECKS_RESULT tauri=$TAURI_CHANGED"
+          [[ "$CHANGES_RESULT" == success && "$CHECKS_RESULT" == success ]]
           case "$TAURI_CHANGED" in
-            true) [[ "$DESKTOP_RESULT" == success && "$LAN_RESULT" == success ]] ;;
-            false) [[ "$DESKTOP_RESULT" == skipped && "$LAN_RESULT" == skipped ]] ;;
+            true|false) ;;
             *) exit 1 ;;
           esac
-  release-tag:
-    name: Verify release tag and main CI
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    permissions:
-      actions: read
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      version: ${{ steps.verify.outputs.version }}
-      commit: ${{ steps.verify.outputs.commit }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Match the version and verified main commit
-        id: verify
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Expected a release tag vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease."
-            exit 1
-          fi
-          version="$(node -p "require('./package.json').version")"
-          test "v$version" = "$tag"
-          commit="$(git rev-parse HEAD)"
-          git merge-base --is-ancestor "$commit" refs/remotes/origin/main
-          for workflow in quality.yml security.yml; do
-            status="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
-              -f head_sha="$commit" -f branch=main -f event=push -F per_page=1 \
-              --jq '.workflow_runs[0].conclusion // "missing"')"
-            if [[ "$status" != success ]]; then
-              echo "::error::$workflow has not passed for $commit on main (latest result: $status)."
-              exit 1
-            fi
-          done
-          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
-  windows-artifacts:
-    name: Build and upload Tauri Windows artifacts
-    if: >-
-      ${{ always() &&
-          needs.tauri-quality.result == 'success' && needs.lan-quality.result == 'success' &&
-          ((github.event_name == 'workflow_dispatch' && inputs.build_tauri_artifacts &&
-            needs.docs-quality.result == 'skipped') ||
-           (github.event_name == 'push' && github.ref_type == 'tag' &&
-            needs.release-tag.result == 'success' && needs.docs-quality.result == 'success')) }}
-    needs: [docs-quality, tauri-quality, lan-quality, release-tag]
-    runs-on: windows-2022
-    timeout-minutes: 60
-    environment: ${{ github.ref_type == 'tag' && 'oss-release-signing' || 'manual-packaging' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '24'
-          cache: npm
-      - name: Install root icon-generation dependencies
-        run: npm ci
-      - name: Install Tauri dependencies
-        run: npm ci --prefix tauri-ui
-      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-          cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
-      - name: Build unsigned manual test artifacts
-        if: github.ref_type != 'tag'
-        run: npm --prefix tauri-ui run build:all
-      - name: Build signed updater-compatible NSIS Setup
-        if: github.ref_type == 'tag'
-        env:
-          ONESYNC_OSS_UPDATE_PACKAGE: setup
-          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm --prefix tauri-ui run build:setup
-      - name: Build public Portable without signing credentials
-        if: github.ref_type == 'tag'
-        env:
-          ONESYNC_OSS_UPDATE_PACKAGE: portable
-          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
-        run: npm --prefix tauri-ui run build:portable
-      - name: Verify Tauri release manifests
-        shell: pwsh
-        run: |
-          $manifests = @(Get-ChildItem -LiteralPath dist/releases -Filter manifest.json -File -Recurse)
-          if ($manifests.Count -lt 2) { throw "Expected Tauri Setup and Portable manifests; found $($manifests.Count)." }
-          $hasSetup = $false
-          $hasPortable = $false
-          $hasPortableMarker = $false
-          foreach ($manifestFile in $manifests) {
-            $manifest = Get-Content -Raw -LiteralPath $manifestFile.FullName | ConvertFrom-Json
-            if (-not $manifest.artifacts) { throw "Manifest has no artifacts: $($manifestFile.FullName)" }
-            foreach ($artifact in $manifest.artifacts) {
-              $artifactPath = Join-Path -Path $manifestFile.DirectoryName -ChildPath $artifact.name
-              if (-not (Test-Path -LiteralPath $artifactPath -PathType Leaf)) { throw "Artifact missing: $artifactPath" }
-              $file = Get-Item -LiteralPath $artifactPath
-              $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifactPath).Hash.ToLowerInvariant()
-              if ([long]$artifact.size -ne [long]$file.Length) { throw "Artifact size mismatch: $artifactPath" }
-              if ($artifact.sha256 -ne $hash) { throw "Artifact hash mismatch: $artifactPath" }
-              if ($artifact.name -match '-setup\.exe$') { $hasSetup = $true }
-              if ($artifact.name -match '-portable\.exe$') { $hasPortable = $true }
-              if ($artifact.name -eq 'OneSyncPortable.flag') { $hasPortableMarker = $true }
-            }
-          }
-          if (-not $hasSetup -or -not $hasPortable -or -not $hasPortableMarker) {
-            throw "Expected verified Setup, Portable, and portable marker artifacts."
-          }
-      - name: Verify the exact tagged Setup using the Tauri updater
-        if: github.ref_type == 'tag'
-        shell: pwsh
-        env:
-          ONESYNC_OSS_UPDATER_PUBLIC_KEY: ${{ vars.ONESYNC_OSS_UPDATER_PUBLIC_KEY }}
-        run: |
-          $setup = @(Get-ChildItem -LiteralPath dist/releases -Filter '*-setup.exe' -File -Recurse)
-          if ($setup.Count -ne 1) { throw 'Expected exactly one signed Setup EXE.' }
-          $env:ONESYNC_VERIFY_SIGNED_SETUP_PATH = $setup[0].FullName
-          cargo test --locked --manifest-path tauri-ui/src-tauri/Cargo.toml --lib software_update::tests::verifies_the_release_setup_artifact -- --exact
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      # Keep this until a WebdriverIO run on the unchanged artifact proves equivalent coverage.
-      - name: Run fallback Playwright smoke on the built Portable artifact
-        shell: pwsh
-        run: |
-          $portable = @(Get-ChildItem -LiteralPath dist/releases -Filter '*-portable.exe' -File -Recurse)
-          if ($portable.Count -ne 1) { throw "Expected exactly one Portable EXE; found $($portable.Count)" }
-          $env:ONESYNC_PORTABLE_EXE_PATH = $portable[0].FullName
-          npm run test:tauri:native-ui -- --shadcn-smoke --prebuilt-remote
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload Portable smoke report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: portable-smoke-results
-          path: dist/test-results/tauri-native-ui/
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload Tauri release artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: OneSync-Tauri-Windows-${{ github.sha }}
-          path: dist/releases/
-          if-no-files-found: error
-          retention-days: 30
-          archive: true
-          compression-level: 0
-  release-draft:
-    name: Prepare GitHub release draft
-    # Tag runs intentionally skip change detection upstream; check the actual prerequisites explicitly.
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
-          needs.release-tag.result == 'success' && needs.windows-artifacts.result == 'success' }}
-    needs: [release-tag, windows-artifacts]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      RELEASE_STAGING: dist/.staging/release-draft-${{ github.run_id }}-${{ github.run_attempt }}
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: OneSync-Tauri-Windows-${{ github.sha }}
-          path: ${{ env.RELEASE_STAGING }}/input
-          digest-mismatch: error
-      - name: Verify and assemble the same tested package bytes
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
-        run: |
-          ./scripts/prepare-release-assets.ps1 -Source (Join-Path $env:RELEASE_STAGING 'input') -Output (Join-Path $env:RELEASE_STAGING 'output') -Version $env:RELEASE_VERSION
-      - name: Create draft only
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
-          RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
-        run: |
-          set -euo pipefail
-          ref="refs/tags/$GITHUB_REF_NAME"
-          remote="$(git ls-remote origin "$ref" "$ref^{}")"
-          commit="$(printf '%s\n' "$remote" | awk '$2 ~ /\^\{\}$/ { print $1; found=1 } { if (!first) first=$1 } END { if (!found) print first }')"
-          test "$commit" = "$RELEASE_COMMIT"
-          flags=(--draft --verify-tag --target "$RELEASE_COMMIT" --title "OneSync $RELEASE_VERSION")
-          if [[ "$RELEASE_VERSION" == *-* ]]; then flags+=(--prerelease); fi
-          notes="$RELEASE_STAGING/draft-notes.md"
-          cat > "$notes" <<EOF
-          Windows x64. Source commit: $RELEASE_COMMIT.
-
-          Setup is signed for the OneSync updater, not with Windows Authenticode.
-          Verify manual downloads against SHA256SUMS.txt.
-          Extract the entire Portable archive and keep OneSyncPortable.flag beside the executable.
-          EOF
-          gh release create "$GITHUB_REF_NAME" "$RELEASE_STAGING/output/"* "${flags[@]}" --notes-file "$notes"
