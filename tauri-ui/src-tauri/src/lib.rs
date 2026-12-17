@@ -1195,8 +1195,8 @@ where
 }
 
 // An imported preference is not local consent to start a network service.
-fn importable_settings_bytes(bytes: Vec<u8>) -> std::io::Result<Vec<u8>> {
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes)
+fn importable_settings_bytes(bytes: &[u8]) -> std::io::Result<std::borrow::Cow<'_, [u8]>> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     if !value.is_object() || value.get("syncs").is_some_and(|v| !v.is_array()) {
         return Err(std::io::Error::new(
@@ -1206,9 +1206,11 @@ fn importable_settings_bytes(bytes: Vec<u8>) -> std::io::Result<Vec<u8>> {
     }
     if value.get("remoteAccessEnabled") == Some(&serde_json::Value::Bool(true)) {
         value["remoteAccessEnabled"] = serde_json::Value::Bool(false);
-        return serde_json::to_vec(&value).map_err(std::io::Error::other);
+        return serde_json::to_vec(&value)
+            .map(std::borrow::Cow::Owned)
+            .map_err(std::io::Error::other);
     }
-    Ok(bytes)
+    Ok(std::borrow::Cow::Borrowed(bytes))
 }
 
 fn import_legacy_settings_file(
@@ -1221,23 +1223,39 @@ fn import_legacy_settings_file(
     let mut settings = serde_json::from_slice::<LegacySettingsFile>(&bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     validate_legacy_settings(&settings)?;
-    let bytes = importable_settings_bytes(bytes)?;
-    settings.remote_access_enabled = Some(false);
-    publish_imported_settings(&bytes, destination_directory)?;
+    let sanitized = importable_settings_bytes(&bytes)?;
+    // Older releases published the exact original, including this preference.
+    // Treat an exact match as a retry, not new consent and not a settings edit.
+    let alternate = (sanitized.as_ref() != bytes).then_some(bytes.as_slice());
+    let matched_original = publish_imported_settings(&sanitized, destination_directory, alternate)?;
+    if !matched_original {
+        settings.remote_access_enabled = Some(false);
+    }
     Ok(settings_snapshot(&settings))
 }
 
-// Caller holds SETTINGS_WRITE_LOCK and has validated these exact bytes.
-fn publish_imported_settings(bytes: &[u8], destination_directory: &Path) -> std::io::Result<()> {
+// Caller holds SETTINGS_WRITE_LOCK and has validated both accepted byte forms.
+// Returns true only if the existing file exactly matches the optional original.
+fn publish_imported_settings(
+    bytes: &[u8],
+    destination_directory: &Path,
+    accepted_original: Option<&[u8]>,
+) -> std::io::Result<bool> {
     let target = settings_file_path_for_dir(destination_directory);
-    match fs::read(&target) {
-        Ok(existing) if existing == bytes => return Ok(()),
-        Ok(_) => {
-            return Err(std::io::Error::new(
+    let check_existing = |existing: &[u8]| {
+        if existing == bytes {
+            Ok(false)
+        } else if accepted_original == Some(existing) {
+            Ok(true)
+        } else {
+            Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 "Tauri settings already exist",
-            ));
+            ))
         }
+    };
+    match fs::read(&target) {
+        Ok(existing) => return check_existing(&existing),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
@@ -1260,15 +1278,12 @@ fn publish_imported_settings(bytes: &[u8], destination_directory: &Path) -> std:
     match publish_new_settings_file(&temporary_path, &target) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if fs::read(&target)? == bytes {
-                return Ok(());
-            }
-            return Err(error);
+            return check_existing(&fs::read(&target)?);
         }
         Err(error) => return Err(error),
     }
     drop(temporary);
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(not(windows))]
@@ -4694,6 +4709,68 @@ mod tests {
         #[cfg(not(windows))]
         assert!(valid);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_import_retry_accepts_exact_previous_settings_without_changing_remote() {
+        let root = temp_settings_dir();
+        let legacy = root.join("legacy");
+        let target = root.join("target");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        let bytes = br#"{
+  "remoteAccessEnabled": true,
+  "theme": "dark",
+  "syncs": [{"id":"saved-profile"}]
+}"#;
+        let source = legacy.join("settings.json");
+        let installed = target.join("settings.json");
+        fs::write(&source, bytes).unwrap();
+        fs::write(&installed, bytes).unwrap();
+        let history = legacy.join("history.json");
+        fs::write(
+            &history,
+            br#"[{"eventId":"first","time":"2026-01-02T03:04:05Z"},null]"#,
+        )
+        .unwrap();
+        let stats_source = legacy.join("sync-stats.json");
+        fs::write(&stats_source, b"{").unwrap();
+
+        let stats = super::SyncStatsStore::open(&target, &super::DashboardStats::default());
+        let first = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        assert!(first.settings.remote_access_enabled);
+        assert!(first.history_import_incomplete);
+        assert_eq!(first.history_events_imported, 1);
+        assert_eq!(first.sync_stats_status, super::LegacyStatsImport::Failed);
+        assert_eq!(fs::read(&installed).unwrap(), bytes);
+
+        fs::write(&history, br#"[{"eventId":"first","time":"2026-01-02T03:04:05Z"},{"eventId":"repaired","time":"2026-01-02T03:04:05Z"}]"#).unwrap();
+        fs::write(
+            &stats_source,
+            br#"{"totalFilesSynced":42,"filesSyncedToday":0,"date":"2026-01-02"}"#,
+        )
+        .unwrap();
+        let replay = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        assert!(replay.settings.remote_access_enabled);
+        assert!(!replay.history_import_incomplete);
+        assert_eq!(replay.history_events_imported, 1);
+        assert_eq!(replay.history_json_rows_already_processed, 1);
+        assert_eq!(replay.sync_stats_status, super::LegacyStatsImport::Imported);
+        assert_eq!(stats.copy_counts().1, 42);
+        assert_eq!(fs::read(&installed).unwrap(), bytes);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+
+        let divergent = br#"{"theme":"light","remoteAccessEnabled":true}"#;
+        fs::write(&installed, divergent).unwrap();
+        assert_eq!(
+            super::import_legacy_bundle(&source, &target, &stats)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&installed).unwrap(), divergent);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

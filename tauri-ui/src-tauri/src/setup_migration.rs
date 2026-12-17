@@ -91,7 +91,8 @@ fn merge_previous_tauri_settings(
     source_settings_file: &Path,
     destination_directory: &Path,
 ) -> std::io::Result<(usize, usize)> {
-    let source_bytes = super::importable_settings_bytes(fs::read(source_settings_file)?)?;
+    let original = fs::read(source_settings_file)?;
+    let source_bytes = super::importable_settings_bytes(&original)?;
     let source_value = serde_json::from_slice::<serde_json::Value>(&source_bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     let source_settings = serde_json::from_value::<LegacySettingsFile>(source_value.clone())
@@ -100,12 +101,12 @@ fn merge_previous_tauri_settings(
 
     let destination_settings_file = settings_file_path_for_dir(destination_directory);
     let destination_bytes = match fs::read(&destination_settings_file) {
-        Ok(bytes) if bytes == source_bytes => {
+        Ok(bytes) if bytes == source_bytes.as_ref() => {
             return Ok((0, 0));
         }
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            publish_imported_settings(&source_bytes, destination_directory)?;
+            publish_imported_settings(&source_bytes, destination_directory, None)?;
             return Ok((
                 source_settings.syncs.map_or(0, |profiles| profiles.len()),
                 0,
