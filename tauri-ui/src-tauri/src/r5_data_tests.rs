@@ -58,6 +58,16 @@ fn mismatched_persisted_volume_stops_profile_before_it_touches_files() {
         volume_binding::bind(&mut cosmetic, Some(previous)).is_err(),
         "cosmetic path edits must not rebind the drive"
     );
+    let alternate = src.join("..").join("dst");
+    assert_eq!(
+        alternate.canonicalize().unwrap(),
+        dst.canonicalize().unwrap()
+    );
+    cosmetic["destination"] = serde_json::json!(alternate);
+    assert!(
+        volume_binding::bind(&mut cosmetic, Some(previous)).is_err(),
+        "an alias of the same existing folder must not rebind the drive"
+    );
     let reg = SyncRunRegistry::default();
     assert_eq!(
         begin_validated_sync_run(&data, "x", &reg).unwrap_err(),

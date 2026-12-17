@@ -64,6 +64,27 @@ pub(super) fn validate(actual: &str, expected: Option<&str>) -> io::Result<()> {
         Ok(())
     }
 }
+fn same_root(old: &Path, next: &Path) -> bool {
+    if super::path_key(old) == super::path_key(next) {
+        return true;
+    }
+    // Edits of existing folders may use "..", a short name, or a drive alias.
+    let (Ok(old), Ok(next)) = (old.canonicalize(), next.canonicalize()) else {
+        return false;
+    };
+    if super::path_key(&old) == super::path_key(&next) {
+        return true;
+    }
+    let physical = |p: &Path| {
+        crate::file_boundary::guard_directory(p, None)
+            .ok()?
+            .volume_relative_path()
+            .ok()
+            .flatten()
+    };
+    matches!((physical(&old),physical(&next)),(Some(a),Some(b)) if super::path_key(&a)==super::path_key(&b))
+}
+
 pub(super) fn bind(
     profile: &mut serde_json::Value,
     previous: Option<&serde_json::Value>,
@@ -78,9 +99,9 @@ pub(super) fn bind(
         let identity = read(Path::new(raw))?;
         // Never rebind an unchanged path just because mode or the other root changed.
         if let Some(prev) = previous.filter(|p| {
-            p[path_key].as_str().is_some_and(|old| {
-                super::path_key(Path::new(old)) == super::path_key(Path::new(raw))
-            })
+            p[path_key]
+                .as_str()
+                .is_some_and(|old| same_root(Path::new(old), Path::new(raw)))
         }) {
             if !prev[id_key].is_null() && !prev[id_key].is_string() {
                 return Err(io::ErrorKind::InvalidData.into());
