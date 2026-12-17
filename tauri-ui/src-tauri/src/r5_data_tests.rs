@@ -51,6 +51,13 @@ fn mismatched_persisted_volume_stops_profile_before_it_touches_files() {
     let mut doc = read_settings_document(&data).unwrap();
     doc["syncs"][0]["destinationVolumeId"] = serde_json::json!("wrong-test-volume");
     write_settings_document(&data, &doc).unwrap();
+    let previous = &doc["syncs"][0];
+    let mut cosmetic = previous.clone();
+    cosmetic["destination"] = serde_json::json!(dst.to_string_lossy().to_ascii_uppercase());
+    assert!(
+        volume_binding::bind(&mut cosmetic, Some(previous)).is_err(),
+        "cosmetic path edits must not rebind the drive"
+    );
     let reg = SyncRunRegistry::default();
     assert_eq!(
         begin_validated_sync_run(&data, "x", &reg).unwrap_err(),

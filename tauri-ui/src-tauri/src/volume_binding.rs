@@ -77,7 +77,11 @@ pub(super) fn bind(
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         let identity = read(Path::new(raw))?;
         // Never rebind an unchanged path just because mode or the other root changed.
-        if let Some(prev) = previous.filter(|p| p[path_key] == profile[path_key]) {
+        if let Some(prev) = previous.filter(|p| {
+            p[path_key].as_str().is_some_and(|old| {
+                super::path_key(Path::new(old)) == super::path_key(Path::new(raw))
+            })
+        }) {
             if !prev[id_key].is_null() && !prev[id_key].is_string() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
