@@ -137,6 +137,16 @@ function newBlockingFindings(current, baseline) {
   );
 }
 
+// A release cannot rely on the last PR or a previous main audit. Unrated
+// runtime RustSec advisories also block: lack of a score is not a clearance.
+function releaseBlockingFindings(current) {
+  return current.filter(
+    (finding) =>
+      isBlocking(finding) ||
+      (finding.scope === "runtime" && finding.severity === "unrated"),
+  );
+}
+
 function collect(repo, development) {
   const findings = [];
   const raw = {};
@@ -185,13 +195,19 @@ function collect(repo, development) {
 
 function main() {
   const { values } = parseArgs({
-    options: { base: { type: "string" }, out: { type: "string" } },
+    options: {
+      base: { type: "string" },
+      out: { type: "string" },
+      release: { type: "boolean", default: false },
+    },
   });
   const repo = run(process.cwd(), "git", [
     "rev-parse",
     "--show-toplevel",
   ]).trim();
   if (!values.out) throw new Error("--out is required");
+  if (values.release && values.base)
+    throw new Error("--release and --base are mutually exclusive");
   if (values.base && !/^[0-9a-f]{40}$/i.test(values.base))
     throw new Error("--base must be a full commit SHA");
   const output = path.resolve(repo, values.out);
@@ -210,13 +226,17 @@ function main() {
       fs.rmdirSync(temp);
     }
   }
-  const failures = baseline
+  const newBlocking = baseline
     ? newBlockingFindings(current.findings, baseline.findings)
     : [];
+  const failures = values.release
+    ? releaseBlockingFindings(current.findings)
+    : newBlocking;
   const summary = {
     base: values.base ?? null,
     findings: current.findings,
-    newBlocking: failures,
+    newBlocking,
+    ...(values.release && { releaseBlocking: failures }),
     rustWarnings: Object.fromEntries(
       Object.entries(current.raw.cargo.warnings ?? {}).map(
         ([kind, entries]) => [kind, entries.length],
@@ -243,11 +263,20 @@ function main() {
       JSON.stringify(summary.rustWarnings),
   );
   for (const failure of failures)
-    console.error("New blocking advisory: " + JSON.stringify(failure));
+    console.error(
+      (values.release
+        ? "Release-blocking advisory: "
+        : "New blocking advisory: ") + JSON.stringify(failure),
+    );
   if (failures.length > 0) process.exitCode = 1;
 }
 
-module.exports = { npmFindings, rustFindings, newBlockingFindings };
+module.exports = {
+  npmFindings,
+  rustFindings,
+  newBlockingFindings,
+  releaseBlockingFindings,
+};
 if (require.main === module) {
   try {
     main();

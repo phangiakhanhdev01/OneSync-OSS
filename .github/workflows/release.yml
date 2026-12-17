@@ -68,11 +68,61 @@ jobs:
       run-windows: true
       full-lan: true
       desktop-axe: true
+  release-audit:
+    name: Audit the tagged lockfiles before signing
+    needs: [release-tag]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_AUDIT_VERSION: '0.23.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-tag.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          cache: false
+      # Only reuse the version-checked tool, never an old advisory database.
+      - id: restore-audit
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/onesync-cargo-audit/bin/cargo-audit
+          key: onesync-cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
+      - if: steps.restore-audit.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked --force --root "$RUNNER_TEMP/onesync-cargo-audit"
+      - name: Scan current RustSec and npm advisories for this candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit_bin="$RUNNER_TEMP/onesync-cargo-audit/bin"
+          test -x "$audit_bin/cargo-audit"
+          export PATH="$audit_bin:$PATH"
+          version="$("$audit_bin/cargo-audit" --version)"
+          test "${version##* }" = "$CARGO_AUDIT_VERSION"
+          node scripts/security-audit.cjs --release --out "$RUNNER_TEMP/onesync-tag-audit"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: release-dependency-audit
+          path: ${{ runner.temp }}/onesync-tag-audit
+          if-no-files-found: ignore
+          retention-days: 14
   windows-artifacts:
     name: Build and upload Tauri Windows artifacts
-    needs: [checks]
-    # Manual runs skip release-tag. Require successful checks rather than all transitive ancestors.
-    if: ${{ !cancelled() && needs.checks.result == 'success' }}
+    needs: [checks, release-audit]
+    # An unsigned manual branch build skips the tag-only audit; signing cannot.
+    if: >-
+      ${{ !cancelled() && needs.checks.result == 'success' &&
+          ((github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') ||
+           (github.event_name == 'push' && github.ref_type == 'tag' && needs.release-audit.result == 'success')) }}
     runs-on: windows-2022
     timeout-minutes: 60
     environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'oss-release-signing' || 'manual-packaging' }}
@@ -148,7 +198,7 @@ jobs:
           $setup = @(Get-ChildItem -LiteralPath dist/releases -Filter '*-setup.exe' -File -Recurse)
           if ($setup.Count -ne 1) { throw 'Expected exactly one signed Setup EXE.' }
           $env:ONESYNC_VERIFY_SIGNED_SETUP_PATH = $setup[0].FullName
-          cargo test --locked --manifest-path tauri-ui/src-tauri/Cargo.toml --lib software_update::tests::verifies_the_release_setup_artifact -- --exact
+          node scripts/verify-release-setup-test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Keep this until a WebdriverIO run on the unchanged artifact proves equivalent coverage.
       - name: Run fallback Playwright smoke on the built Portable artifact

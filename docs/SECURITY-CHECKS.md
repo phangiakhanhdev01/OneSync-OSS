@@ -10,6 +10,12 @@ node scripts/security-audit.cjs --out dist/test-results/security-audit
 
 Add `--base <40-character-commit-SHA>` to run the PR comparison locally. CodeQL is configured for Rust and JavaScript/TypeScript. It runs automatically for public repositories; set `ONESYNC_CODEQL_ENABLED=true` only for a private repository that is eligible and has GitHub Code Security enabled. There is no second static scanner.
 
+### Additional gate before signing a release tag
+
+After verifying the tag and earlier main checks, packaging runs a fresh audit on the exact tagged lockfiles, in parallel with quality checks. It blocks signing and draft creation on **any** high or critical runtime advisory, including known ones. An unrated RustSec runtime vulnerability also blocks pending assessment. A failed fetch, scanner, or unreadable report does not count as a pass. Development-only and other-target findings remain in the report. To run this policy locally, add `--release` to the command above instead of `--base`. This gate does not change PR comparisons or unsigned manual packaging. A tag already exists when this workflow starts; it does not publish a release.
+
+The signed Setup check must execute its named artifact-verification test exactly once and pass. A successful Cargo exit with zero matches is not verification.
+
 ## Temporary npm security overrides
 
 The root and Tauri UI lockfiles are checked separately. The overrides below apply only to transitive development tools, not dependencies shipped with OneSync:
