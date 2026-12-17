@@ -4,7 +4,7 @@ Tauri 2, Rust, React, TypeScript, and shadcn/ui (Radix Rhea with Tailwind CSS v4
 
 ## Development
 
-Install shared brand tooling and Tauri dependencies from the project root on Windows x64 with Node.js 24 and the Rust toolchain:
+Install shared brand tooling and Tauri dependencies from the project root on Windows x64 with Node.js 26 LTS (see the root `.node-version`) and the Rust toolchain:
 
 ```powershell
 npm ci
