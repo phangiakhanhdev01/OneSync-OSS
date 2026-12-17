@@ -1,5 +1,5 @@
-import { act, renderHook } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DashboardStats, SyncStatsSnapshot } from '@/services/desktop'
 import { useOverviewStats } from './useOverviewStats'
 
@@ -12,6 +12,8 @@ vi.mock('@/services/desktop', () => services)
 function readCopyCount(total: number): DashboardStats {
   return { filesToday: total, totalFiles: total, daysStored: 1 }
 }
+
+afterEach(cleanup)
 
 beforeEach(() => {
   services.getDashboardStats.mockReset()
@@ -93,4 +95,61 @@ it('accepts a day rollover from an uncontended snapshot even without a copy even
   expect(result.current.dashboardStats).toEqual(readCopyCount(20))
   await act(async () => result.current.readDashboardStats())
   expect(result.current.dashboardStats).toEqual(nextDay)
+})
+
+it('refreshes today at local midnight and again after sleeping past midnight', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date(2026, 2, 22, 23, 59, 59))
+    services.getDashboardStats.mockResolvedValue(readCopyCount(0))
+    const { unmount } = renderHook(() => useOverviewStats(true, vi.fn()))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100)
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(new Date(2026, 2, 25, 10))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+    unmount()
+    await vi.advanceTimersByTimeAsync(86400000)
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('retries a failed day rollover on focus without overlapping rapid resume events', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date(2026, 2, 22, 23, 59, 59))
+    let finish!: (snapshot: DashboardStats) => void
+    services.getDashboardStats
+      .mockRejectedValueOnce(new Error('temporarily unavailable'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+    const { result, unmount } = renderHook(() => useOverviewStats(true, vi.fn()))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100)
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+    const today = { filesToday: 0, totalFiles: 5, daysStored: 2 }
+    await act(async () => finish(today))
+    expect(result.current.dashboardStats).toEqual(today)
+    window.dispatchEvent(new Event('focus'))
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })

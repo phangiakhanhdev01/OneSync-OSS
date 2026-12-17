@@ -92,6 +92,7 @@ export interface SyncProgressEvent {
   runId: string
   scanId: number
   phase: SyncProgressPhase
+  errorCode?: 'profile_volume_changed'
   scanned: number
   processed?: number
   total?: number

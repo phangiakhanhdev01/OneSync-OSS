@@ -94,6 +94,11 @@ where
         sync::ConflictPolicy::Newest
     };
     let reconcile_plan = ProfileReconcilePlan {
+        #[cfg(windows)]
+        expected_volumes: Some((
+            profile.source_volume_id.as_deref(),
+            profile.destination_volume_id.as_deref(),
+        )),
         data_directory: Some(directory),
         source: &source,
         destination: &destination,
@@ -103,24 +108,55 @@ where
         options: &options,
     };
     reconcile_plan.check_data_boundary()?;
-    let history_store = match HistoryStore::open(
-        directory.join("history.sqlite"),
-        directory.join("history.json"),
-    ) {
+    let open_history = || {
+        HistoryStore::open(
+            directory.join("history.sqlite"),
+            directory.join("history.json"),
+        )
+    };
+    let mut history_store = match open_history() {
         Ok(store) => Some(store),
-        Err(error) => {
-            on_history_error(&error);
+        Err(err) => {
+            on_history_error(&err);
             None
         }
     };
+    let mut delay = Duration::from_secs(1);
+    let mut retry_at = Instant::now() + delay;
+    let mut missed = 0u64;
     let mut on_activity = |activity: sync::FileActivity| {
         if let Some(diagnostic) = &activity.diagnostic {
             log::error!("OneSync file activity failed: {diagnostic}");
         }
-        if let Some(store) = &history_store
-            && let Err(error) = record_file_activity(store, profile_id, &profile_name, &activity)
-        {
-            on_history_error(&error);
+        if history_store.is_none() && Instant::now() >= retry_at {
+            match open_history() {
+                Ok(store) => {
+                    history_store = Some(store);
+                    delay = Duration::from_secs(1);
+                }
+                Err(error) => {
+                    on_history_error(&error);
+                    delay = (delay * 2).min(Duration::from_secs(60));
+                    retry_at = Instant::now() + delay;
+                }
+            }
+        }
+        if let Some(store) = &history_store {
+            match record_file_activity(store, profile_id, &profile_name, &activity) {
+                Ok(()) if missed > 0 => {
+                    log::warn!("History resumed after {missed} unrecorded activities");
+                    missed = 0;
+                }
+                Ok(()) => {}
+                Err(error) => {
+                    on_history_error(&error);
+                    missed = missed.saturating_add(1);
+                    history_store = None;
+                    retry_at = Instant::now() + delay;
+                }
+            }
+        } else {
+            missed = missed.saturating_add(1);
         }
         if is_sync_result(activity.message_key) {
             on_copy_activity(&activity);
@@ -309,6 +345,8 @@ pub(super) fn restart_profile_watcher(
 }
 
 pub(super) struct ProfileReconcilePlan<'a> {
+    #[cfg(windows)]
+    pub(super) expected_volumes: Option<(Option<&'a str>, Option<&'a str>)>,
     pub(super) data_directory: Option<&'a Path>,
     pub(super) source: &'a str,
     pub(super) destination: &'a str,
@@ -349,6 +387,17 @@ impl ProfileReconcilePlan<'_> {
                 ))
             })
             .transpose()?;
+        #[cfg(windows)]
+        if let Some((src, dst)) = self.expected_volumes {
+            for (root, id) in [(self.source, src), (self.destination, dst)] {
+                if let Some(id) = id {
+                    super::volume_binding::validate(
+                        &super::volume_binding::read(Path::new(root))?,
+                        Some(id),
+                    )?;
+                }
+            }
+        }
         self.check_data_boundary()?;
         sync::reconcile_changes(
             Path::new(self.source),

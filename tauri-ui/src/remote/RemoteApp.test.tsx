@@ -1605,6 +1605,37 @@ describe('remote UI user operations', () => {
     ).toBeTruthy()
   })
 
+  it('reads the current registration setting on entering Accounts', async () => {
+    const view = await renderRemote()
+    bootstrap.selfRegistrationEnabled = false
+    await selectRoute(view.container, 'accounts')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: copy.selfRegistration }).getAttribute('aria-checked'),
+      ).toBe('false'),
+    )
+  })
+
+  it('reads back registration after the write response is lost', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'accounts')
+    await waitFor(() => expect(screen.getAllByText('test-reader').length).toBeGreaterThan(0))
+    const fixture = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/accounts/settings/registration') && init?.method === 'PUT') {
+        await fixture(input, init)
+        throw new Error('response lost')
+      }
+      return fixture(input, init)
+    })
+    fireEvent.click(screen.getByRole('switch', { name: copy.selfRegistration }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: copy.selfRegistration }).getAttribute('aria-checked'),
+      ).toBe('false'),
+    )
+  })
+
   it('covers account filters, registration, create/update/reset/revoke/delete, and password changes', async () => {
     const view = await renderRemote()
     await selectRoute(view.container, 'accounts')

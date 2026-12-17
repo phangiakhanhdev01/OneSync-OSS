@@ -43,6 +43,14 @@ Tauri Setup uses `%APPDATA%\OneSync`. On first Setup start, Tauri can import set
 
 Only one app instance should access a shared OneSync data directory at a time; cross-process settings writes are unsupported because the lock is process-local. Unit coverage exercises populated-root merge and profile-path conflicts, but interrupted import and relocation of an existing Portable data folder remain unverified.
 
+### Windows profile root safeguards
+
+Participating Setup and Portable processes reserve their live data directory and running profile roots. Disjoint trees and shared read-only sources can run concurrently. A profile cannot write into another active reader or writer's tree (including a parent or child). The reservation lasts for the active profile session, not the saved configuration. Stopping it lets another instance claim the same tree. Reservations are Windows kernel handles: stopping the profile or exiting the application releases them. These reservations are scoped to the Windows account. They do not coordinate different accounts, third-party writers, older builds, or other machines accessing a share. Do not point those at the same writable trees. The same-account, same-session case has regression coverage; cross-session behavior has not been verified. A Windows access error refuses the operation instead of dropping protection.
+
+Local Windows profile paths are bound to the volume GUID at creation or after a root change. Older profiles without an identifier bind on their first validated start; verify the correct drives are connected before that start. A changed volume is not adopted automatically, even after reconnecting. Restore the original drive, or deliberately configure a new profile for the replacement after checking both roots. Identity is checked before each scan, not a guarantee against forcibly disconnecting hardware during a write. Network shares use their UNC identity, which does not prove the identity of the remote backing disk.
+
+If History becomes temporarily unavailable, sync reports the error and keeps copying. New activity retries the database with bounded backoff. Entries missed while History was unavailable cannot be reconstructed.
+
 ## Implemented feature areas
 
 - Rust profile validation and persistence, one-way/two-way reconciliation, comparison, atomic copy, filesystem watching, cancellation, progress events, a process-wide limit of 32 concurrent file operations, and History SQLite storage.

@@ -34,7 +34,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
-use crate::history_store::{HistoryFilters, HistoryPage, HistoryQueryOptions, HistoryStore};
+use crate::history_store::{
+    HistoryFilters, HistoryPage, HistoryQueryOptions, HistoryStore, file_name_from_path,
+};
 use crate::remote_accounts::{
     AccountRole, AccountStore, AccountStoreError, AccountSummary, CredentialVersion,
 };
@@ -950,17 +952,13 @@ impl PairingState {
             .is_some_and(|attempts| attempts.len() >= MAX_LOGIN_ATTEMPTS)
     }
 
-    fn reserve_login_attempt(&mut self, ip: IpAddr) -> bool {
-        self.remove_expired_sessions();
-        if self
-            .failed_logins
-            .get(&ip)
-            .is_some_and(|attempts| attempts.len() >= MAX_LOGIN_ATTEMPTS)
-        {
-            return false;
+    fn reserve_login_attempt(&mut self, ip: IpAddr) -> Option<Instant> {
+        if self.login_limited(ip) {
+            return None;
         }
-        record_ip_attempt(&mut self.failed_logins, ip, Instant::now());
-        true
+        let time = Instant::now();
+        record_ip_attempt(&mut self.failed_logins, ip, time);
+        Some(time)
     }
 
     fn record_failed_login(&mut self, ip: IpAddr) {
@@ -968,8 +966,17 @@ impl PairingState {
         record_ip_attempt(&mut self.failed_logins, ip, Instant::now());
     }
 
-    fn clear_failed_logins(&mut self, ip: IpAddr) {
-        self.failed_logins.remove(&ip);
+    fn refund_login_attempt(&mut self, ip: IpAddr, time: Instant) {
+        // A successful verification refunds one reservation, never other failures from a shared IP.
+        // Equal timestamps represent interchangeable entries with exactly the same expiry.
+        if let Some(attempts) = self.failed_logins.get_mut(&ip)
+            && let Some(index) = attempts.iter().position(|attempt| *attempt == time)
+        {
+            attempts.remove(index);
+            if attempts.is_empty() {
+                self.failed_logins.remove(&ip);
+            }
+        }
     }
 
     fn registration_limited(&mut self, ip: IpAddr) -> bool {
@@ -1172,42 +1179,53 @@ fn load_or_create_certificate_authority_with_key_protection(
     unprotect_key: fn(&[u8]) -> std::io::Result<Vec<u8>>,
 ) -> Result<LocalCertificateAuthority, String> {
     let certificate_directory = data_directory.join(REMOTE_CA_DIRECTORY);
-    fs::create_dir_all(&certificate_directory)
-        .map_err(|_| "remote_access_certificate_failed".to_string())?;
-    restrict_certificate_directory(&certificate_directory)
-        .map_err(|_| "remote_access_certificate_failed".to_string())?;
+    let ca_error = || "remote_access_certificate_failed".to_string();
+    fs::create_dir_all(data_directory).map_err(|_| ca_error())?;
+    match fs::symlink_metadata(&certificate_directory) {
+        Ok(metadata) if metadata.is_dir() => {
+            restrict_certificate_directory(&certificate_directory).map_err(|_| ca_error())?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err(ca_error()),
+    }
 
     let certificate_path = certificate_directory.join(REMOTE_CA_CERTIFICATE_FILE);
     let private_key_path = certificate_directory.join(REMOTE_CA_PRIVATE_KEY_FILE);
-    if certificate_path.is_file() && private_key_path.is_file() {
-        let certificate_pem = fs::read_to_string(&certificate_path)
-            .map_err(|_| "remote_access_certificate_failed".to_string())?;
-        let encrypted_key = fs::read(&private_key_path)
-            .map_err(|_| "remote_access_certificate_failed".to_string())?;
-        if let Ok(private_key_bytes) = unprotect_key(&encrypted_key)
-            && let Ok(private_key_pem) = String::from_utf8(private_key_bytes)
-            && let Ok(key_pair) = KeyPair::from_pem(&private_key_pem)
-            && local_ca_material_is_valid(&certificate_pem, &key_pair)
-        {
+    let is_present = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err(ca_error()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(ca_error()),
+    };
+    match (
+        is_present(&certificate_path)?,
+        is_present(&private_key_path)?,
+    ) {
+        (true, true) => {
+            let certificate_pem = fs::read_to_string(&certificate_path).map_err(|_| ca_error())?;
+            let encrypted_key = fs::read(&private_key_path).map_err(|_| ca_error())?;
+            let key_bytes = unprotect_key(&encrypted_key).map_err(|_| ca_error())?;
+            let private_key_pem = String::from_utf8(key_bytes).map_err(|_| ca_error())?;
+            let key_pair = KeyPair::from_pem(&private_key_pem).map_err(|_| ca_error())?;
+            if !local_ca_material_is_valid(&certificate_pem, &key_pair) {
+                return Err(ca_error());
+            }
             return Ok(LocalCertificateAuthority {
                 certificate_pem,
                 private_key_pem,
             });
         }
-        log::warn!("OneSync local certificate authority is invalid; creating a new one");
+        (false, false) => {}
+        // An existing trust identity may still be recoverable (e.g. from another Windows account).
+        // Never rotate it implicitly, even if one of the two files is unreadable or missing.
+        _ => return Err(ca_error()),
     }
 
     let (certificate_pem, private_key_pem) = create_local_certificate_authority()?;
     let encrypted_key = protect_key(private_key_pem.as_bytes())
         .map_err(|_| "remote_access_certificate_failed".to_string())?;
-    persist_local_certificate_authority(
-        &certificate_directory,
-        &certificate_path,
-        &private_key_path,
-        certificate_pem.as_bytes(),
-        &encrypted_key,
-    )
-    .map_err(|_| "remote_access_certificate_failed".to_string())?;
+    persist_local_certificate_authority(data_directory, certificate_pem.as_bytes(), &encrypted_key)
+        .map_err(|_| "remote_access_certificate_failed".to_string())?;
 
     Ok(LocalCertificateAuthority {
         certificate_pem,
@@ -1296,36 +1314,40 @@ fn local_ca_material_is_valid(certificate_pem: &str, key_pair: &KeyPair) -> bool
 }
 
 fn persist_local_certificate_authority(
-    directory: &Path,
-    certificate_path: &Path,
-    private_key_path: &Path,
+    data_directory: &Path,
     certificate: &[u8],
     encrypted_key: &[u8],
 ) -> std::io::Result<()> {
-    let certificate_temp_path = directory.join(format!(".ca-{}.tmp", Uuid::new_v4()));
-    let private_key_temp_path = directory.join(format!(".key-{}.tmp", Uuid::new_v4()));
+    let directory = data_directory.join(REMOTE_CA_DIRECTORY);
+    let staged = data_directory.join(format!(".onesync-ca-init-{}", Uuid::new_v4()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&staged)?;
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(&staged)?;
+    let key = staged.join(REMOTE_CA_PRIVATE_KEY_FILE);
+    let cert = staged.join(REMOTE_CA_CERTIFICATE_FILE);
     let result = (|| {
-        write_private_material(&certificate_temp_path, certificate)?;
-        write_private_material(&private_key_temp_path, encrypted_key)?;
-        remove_file_if_present(certificate_path)?;
-        remove_file_if_present(private_key_path)?;
-        fs::rename(&certificate_temp_path, certificate_path)?;
-        fs::rename(&private_key_temp_path, private_key_path)?;
-        Ok(())
+        write_private_material(&key, encrypted_key)?;
+        write_private_material(&cert, certificate)?;
+        // Older versions may leave an empty certificate directory on first-use failure.
+        // Remove ONLY an empty directory; any existing identity or unknown contents win.
+        match fs::symlink_metadata(&directory) {
+            Ok(metadata) if metadata.is_dir() => fs::remove_dir(&directory)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(std::io::ErrorKind::AlreadyExists.into()),
+        }
+        // Publish both files as one directory. Rename cannot replace a populated directory.
+        fs::rename(&staged, &directory)
     })();
     if result.is_err() {
-        let _ = fs::remove_file(&certificate_temp_path);
-        let _ = fs::remove_file(&private_key_temp_path);
+        let _ = fs::remove_file(cert);
+        let _ = fs::remove_file(key);
+        let _ = fs::remove_dir(staged);
     }
     result
-}
-
-fn remove_file_if_present(path: &Path) -> std::io::Result<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    }
 }
 
 fn write_private_material(path: &Path, contents: &[u8]) -> std::io::Result<()> {
@@ -1847,12 +1869,14 @@ async fn login_account(
     else {
         return api_error(StatusCode::TOO_MANY_REQUESTS, "account_login_rate_limited");
     };
-    {
-        let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
-        if !auth.reserve_login_attempt(ip) {
-            return api_error(StatusCode::TOO_MANY_REQUESTS, "account_login_rate_limited");
-        }
-    }
+    let Some(reservation) = state
+        .auth
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .reserve_login_attempt(ip)
+    else {
+        return api_error(StatusCode::TOO_MANY_REQUESTS, "account_login_rate_limited");
+    };
 
     let directory = state.data_directory.clone();
     let result = spawn_password_work(login_permit, move || {
@@ -1873,7 +1897,7 @@ async fn login_account(
 
     let token = {
         let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
-        auth.clear_failed_logins(ip);
+        auth.refund_login_attempt(ip, reservation);
         auth.create_session(
             SessionPrincipal::Account {
                 account_id: account.id,
@@ -1956,11 +1980,6 @@ async fn register_account(
         }
     };
 
-    state
-        .auth
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear_failed_logins(ip);
     let token = slot.finish(
         SessionPrincipal::Account {
             account_id: account.id,
@@ -2625,6 +2644,29 @@ fn valid_history_date(value: &str) -> bool {
     time::Date::from_calendar_date(year, month, day).is_ok()
 }
 
+fn remote_history_file_name(path: &str) -> Option<String> {
+    // Imported history can come from another OS. Exclude drive/UNC roots before taking a leaf:
+    // a share name, a drive label or a parent component is not a displayable file name.
+    let separators = ['/', '\\'];
+    let bytes = path.as_bytes();
+    let path = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &path[2..]
+    } else {
+        path
+    };
+    if path.starts_with(separators) && path[1..].starts_with(separators) {
+        let mut parts = path.split(separators).filter(|part| !part.is_empty());
+        let host = parts.next()?;
+        let share = parts.next()?;
+        if host == "?" && share.eq_ignore_ascii_case("UNC") {
+            parts.next()?;
+            parts.next()?;
+        }
+        parts.next()?;
+    }
+    file_name_from_path(path).filter(|name| name != "." && name != "..")
+}
+
 fn remote_history_response(history: HistoryPage) -> RemoteHistoryResponse {
     let items = history
         .items
@@ -2632,9 +2674,7 @@ fn remote_history_response(history: HistoryPage) -> RemoteHistoryResponse {
         .filter_map(|item| {
             let event_id = item.get("eventId")?.as_str()?.to_string();
             let file_path = item.get("filePath").and_then(Value::as_str);
-            let file_name = file_path
-                .and_then(|path| Path::new(path).file_name())
-                .map(|name| name.to_string_lossy().into_owned());
+            let file_name = file_path.and_then(remote_history_file_name);
             let operation = json_string(&item, "operation");
             let level = json_string(&item, "level");
             let message_key = json_string(&item, "messageKey");
@@ -3004,6 +3044,121 @@ mod tests {
     use super::*;
     use crate::{LocalizedReleaseItems, LocalizedReleaseText, ReleaseNoteInfo};
     use axum::http::header::COOKIE;
+
+    #[test]
+    fn trust_invariants_unreadable_and_partial_identity_kept_intact() {
+        let data = std::env::temp_dir().join(format!("onesync-ca-invariant-{}", Uuid::new_v4()));
+        let directory = data.join(REMOTE_CA_DIRECTORY);
+        fs::create_dir_all(&directory).unwrap();
+        let cert = directory.join(REMOTE_CA_CERTIFICATE_FILE);
+        let key = directory.join(REMOTE_CA_PRIVATE_KEY_FILE);
+        let verify_load = || {
+            let never_protect =
+                |_: &[u8]| -> std::io::Result<Vec<u8>> { panic!("must not re-key") };
+            let unavailable = |_: &[u8]| Err(std::io::Error::other("unavailable"));
+            assert!(
+                load_or_create_certificate_authority_with_key_protection(
+                    &data,
+                    never_protect,
+                    unavailable
+                )
+                .is_err()
+            );
+        };
+        fs::write(&cert, b"certificate fixture").unwrap();
+        verify_load();
+        assert_eq!(fs::read(&cert).unwrap(), b"certificate fixture");
+        assert!(!key.exists());
+        fs::write(&key, b"protected fixture").unwrap();
+        verify_load();
+        assert_eq!(fs::read(&cert).unwrap(), b"certificate fixture");
+        assert_eq!(fs::read(&key).unwrap(), b"protected fixture");
+        fs::remove_file(&cert).unwrap();
+        verify_load();
+        assert!(!cert.exists());
+        assert_eq!(fs::read(&key).unwrap(), b"protected fixture");
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn trust_invariants_history_skips_volume_and_share_labels() {
+        for path in [
+            r"C:\",
+            r"\\studio\media",
+            r"\\?\UNC\studio\media\",
+            ".",
+            "..",
+        ] {
+            assert_eq!(remote_history_file_name(path), None);
+        }
+        for path in [
+            r"C:photo.png",
+            r"\\studio\media\photo.png",
+            "/media/photo.png",
+        ] {
+            assert_eq!(remote_history_file_name(path).as_deref(), Some("photo.png"));
+        }
+    }
+
+    #[test]
+    fn trust_invariants_first_write_never_replaces_files() {
+        let dir = std::env::temp_dir().join(format!("onesync-ca-publish-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let directory = dir.join(REMOTE_CA_DIRECTORY);
+        fs::create_dir(&directory).unwrap();
+        let cert = directory.join(REMOTE_CA_CERTIFICATE_FILE);
+        let key = directory.join(REMOTE_CA_PRIVATE_KEY_FILE);
+        persist_local_certificate_authority(&dir, b"public A", b"protected A").unwrap();
+        assert!(persist_local_certificate_authority(&dir, b"public B", b"protected B").is_err());
+        assert_eq!(fs::read(&cert).unwrap(), b"public A");
+        assert_eq!(fs::read(&key).unwrap(), b"protected A");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn trust_invariants_concurrent_first_use_publishes_one_complete_identity() {
+        let data = std::env::temp_dir().join(format!("onesync-ca-first-use-{}", Uuid::new_v4()));
+        fs::create_dir(&data).unwrap();
+        let ready = std::sync::Barrier::new(2);
+        let publish = |cert, key| {
+            ready.wait();
+            persist_local_certificate_authority(&data, cert, key).is_ok()
+        };
+        let first_won = std::thread::scope(|scope| {
+            let first = scope.spawn(|| publish(b"certificate A", b"key A"));
+            let second = scope.spawn(|| publish(b"certificate B", b"key B"));
+            let result = first.join().unwrap();
+            assert_ne!(result, second.join().unwrap());
+            result
+        });
+        let directory = data.join(REMOTE_CA_DIRECTORY);
+        let cert = fs::read(directory.join(REMOTE_CA_CERTIFICATE_FILE)).unwrap();
+        let key = fs::read(directory.join(REMOTE_CA_PRIVATE_KEY_FILE)).unwrap();
+        assert_eq!(
+            cert,
+            if first_won {
+                b"certificate A"
+            } else {
+                b"certificate B"
+            }
+        );
+        assert_eq!(key, if first_won { b"key A" } else { b"key B" });
+        assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn trust_invariants_refunds_are_scoped_to_one_reservation() {
+        let mut state = PairingState::default();
+        let address = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let pending = state.reserve_login_attempt(address).unwrap();
+        let successful = state.reserve_login_attempt(address).unwrap();
+        state.refund_login_attempt(address, successful);
+        assert_eq!(state.failed_logins[&address], vec![pending]);
+        state.refund_login_attempt(address, pending);
+        assert!(!state.failed_logins.contains_key(&address));
+    }
 
     #[cfg(windows)]
     #[test]
@@ -3894,30 +4049,35 @@ mod tests {
 
     #[test]
     fn remote_history_response_never_returns_absolute_paths() {
-        let page = HistoryPage {
-            items: vec![serde_json::json!({
-                "eventId": "event-id",
-                "time": "2026-11-17T08:00:00Z",
-                "syncName": "Work",
-                "level": "success",
-                "operation": "copy",
-                "messageKey": "copiedFile",
-                "filePath": "C:/Users/test/Documents/secret.txt",
-                "bytes": 12
-            })],
-            summary: Default::default(),
-            page: 1,
-            limit: 20,
-            sort_key: "time".to_string(),
-            sort_direction: "desc".to_string(),
-            total_pages: 1,
-            first_item: 1,
-            last_item: 1,
-        };
-        let serialized = serde_json::to_string(&remote_history_response(page)).unwrap();
-        assert!(serialized.contains("secret.txt"));
-        assert!(!serialized.contains("C:/Users/test/Documents"));
-        assert!(serialized.contains("\"downloadable\":true"));
+        for path in [
+            "C:/Users/test/Documents/secret.txt",
+            r"C:\Users\test/Documents\secret.txt",
+        ] {
+            let page = HistoryPage {
+                items: vec![serde_json::json!({
+                    "eventId": "event-id",
+                    "time": "2026-11-17T08:00:00Z",
+                    "syncName": "Work",
+                    "level": "success",
+                    "operation": "copy",
+                    "messageKey": "copiedFile",
+                    "filePath": path,
+                    "bytes": 12
+                })],
+                summary: Default::default(),
+                page: 1,
+                limit: 20,
+                sort_key: "time".to_string(),
+                sort_direction: "desc".to_string(),
+                total_pages: 1,
+                first_item: 1,
+                last_item: 1,
+            };
+            let serialized = serde_json::to_string(&remote_history_response(page)).unwrap();
+            assert!(serialized.contains(r#""fileName":"secret.txt""#));
+            assert!(!serialized.contains("Documents"));
+            assert!(serialized.contains("\"downloadable\":true"));
+        }
     }
 
     #[test]

@@ -14,6 +14,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'To end all remote sessions from the host, open Remote access in OneSync Desktop Settings and select Revoke sessions.',
     'remote.page_refresh_failed':
       'Could not refresh this page. The information shown may be out of date.',
+    'profile.volume_changed':
+      'This drive does not match the one saved for this profile. Reconnect the original drive, or create a new profile to use a different drive.',
     'profile.path_unverified':
       'Reconnect the unavailable folder or pause the other running profile, then try again.',
     'profile.data_overlap':
@@ -526,6 +528,7 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'general.all_statuses': 'All statuses',
     'general.unassigned': 'Unassigned',
     'general.none': 'None',
+    'about.unknown': 'Unknown',
     'about.version': 'Version {version}',
     'about.install_mode_label': 'Install mode',
     'about.installed': 'Installed mode',
@@ -586,6 +589,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'Để kết thúc tất cả các phiên từ xa, trên máy chủ hãy mở Cài đặt > Truy cập từ xa trong OneSync và chọn Thu hồi phiên.',
     'remote.page_refresh_failed':
       'Không thể cập nhật trang này. Thông tin đang hiển thị có thể đã cũ.',
+    'profile.volume_changed':
+      'Ổ đĩa này không khớp với ổ đã lưu cho hồ sơ. Hãy kết nối lại ổ đĩa ban đầu, hoặc tạo hồ sơ mới nếu bạn muốn dùng ổ đĩa khác.',
     'profile.path_unverified':
       'Hãy kết nối lại thư mục đang ngoại tuyến hoặc tạm dừng hồ sơ khác đang chạy, rồi thử lại.',
     'profile.data_overlap':
@@ -1098,6 +1103,7 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'general.unassigned': 'Chưa gán',
     'general.none': 'Không có',
     'about.version': 'Phiên bản {version}',
+    'about.unknown': 'Không xác định',
     'about.install_mode_label': 'Chế độ cài đặt',
     'about.installed': 'Bản cài đặt',
     'about.portable': 'Bản chạy không cần cài đặt',

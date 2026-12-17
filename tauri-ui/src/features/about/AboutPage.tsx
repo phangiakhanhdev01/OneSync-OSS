@@ -28,8 +28,12 @@ export function AboutPage({
 }) {
   const [helpOpen, setHelpOpen] = useState(false)
   const appName = appInfo?.name ?? 'OneSync'
-  const appVersion = appInfo?.version ?? '0.1.0'
-  const installMode = appInfo?.portable ? t(locale, 'about.portable') : t(locale, 'about.installed')
+  const appVersion = appInfo?.version ?? t(locale, 'about.unknown')
+  const installMode = !appInfo
+    ? t(locale, 'about.unknown')
+    : appInfo.portable
+      ? t(locale, 'about.portable')
+      : t(locale, 'about.installed')
 
   return (
     <section className="about-page" aria-labelledby="about-title">

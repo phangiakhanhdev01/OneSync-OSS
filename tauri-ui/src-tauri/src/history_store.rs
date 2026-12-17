@@ -1228,7 +1228,7 @@ fn digest_hex(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn file_name_from_path(path: &str) -> Option<String> {
+pub(super) fn file_name_from_path(path: &str) -> Option<String> {
     path.rsplit(['/', '\\'])
         .find(|part| !part.is_empty())
         .map(str::to_string)

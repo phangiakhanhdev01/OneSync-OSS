@@ -3,12 +3,16 @@ pub mod history_store;
 mod profile_watcher;
 mod remote_access;
 mod remote_accounts;
+#[cfg(windows)]
+mod root_claim;
 mod setup_migration;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod software_update;
 pub mod sync;
 mod sync_stats;
 mod tray;
+#[cfg(windows)]
+mod volume_binding;
 mod watch_inbox;
 
 use history_store::{
@@ -362,6 +366,8 @@ enum SyncProgressPhase {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct SyncProgressEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error_code: Option<String>,
     profile_id: String,
     run_id: String,
     scan_id: u64,
@@ -470,6 +476,8 @@ struct SyncRunRegistry {
 
 #[derive(Clone)]
 struct ActiveSyncRun {
+    #[cfg(windows)]
+    _claims: Option<Arc<[root_claim::RootClaim; 2]>>,
     cancellation: Arc<AtomicBool>,
     progress: SyncProgressEvent,
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -541,7 +549,20 @@ impl SyncRunRegistry {
                 .unwrap_or_else(|error| error.into_inner());
         }
     }
+    #[cfg(test)]
     fn begin(&self, profile_id: &str) -> Result<Arc<AtomicBool>, ()> {
+        self.begin_with_claims(
+            profile_id,
+            #[cfg(windows)]
+            None,
+        )
+    }
+
+    fn begin_with_claims(
+        &self,
+        profile_id: &str,
+        #[cfg(windows)] claims: Option<Arc<[root_claim::RootClaim; 2]>>,
+    ) -> Result<Arc<AtomicBool>, ()> {
         let mut active = self
             .active
             .lock()
@@ -557,10 +578,13 @@ impl SyncRunRegistry {
         active.insert(
             profile_id.to_string(),
             ActiveSyncRun {
+                #[cfg(windows)]
+                _claims: claims,
                 cancellation: Arc::clone(&cancellation),
                 #[cfg(all(windows, target_arch = "x86_64"))]
                 reconciling: true,
                 progress: SyncProgressEvent {
+                    error_code: None,
                     profile_id: profile_id.to_string(),
                     run_id: uuid::Uuid::new_v4().to_string(),
                     scan_id: 0,
@@ -772,6 +796,10 @@ impl SyncRunRegistry {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LegacyProfile {
+    #[cfg(windows)]
+    source_volume_id: Option<String>,
+    #[cfg(windows)]
+    destination_volume_id: Option<String>,
     id: Option<String>,
     name: Option<String>,
     source: Option<String>,
@@ -1677,6 +1705,13 @@ fn create_profile_in_dir(directory: &Path, draft: ProfileDraft) -> std::io::Resu
     let (source, destination) = validate_profile_root_configuration(&profile)?;
     reject_profile_data_overlap(directory, &source, &destination)?;
     validate_profile_conflicts(&settings, &profile, None)?;
+    #[cfg(windows)]
+    let profile = {
+        let mut bound = profile;
+        volume_binding::bind(&mut bound, None)?;
+        bound
+    };
+
     if settings.get("syncs").is_none() {
         settings["syncs"] = serde_json::json!([]);
     }
@@ -1743,6 +1778,14 @@ fn update_profile_in_dir(
     }
     // Keeping the same paths and mode doesn't make an unavailable root claim
     // a new location. Start still validates the actual roots before reserving.
+    #[cfg(windows)]
+    let replacement = {
+        let mut updated = replacement;
+        if topology_changed {
+            volume_binding::bind(&mut updated, Some(old_profile))?;
+        }
+        updated
+    };
     let mut updated_profile = old_profile.clone();
     let Some(updated_object) = updated_profile.as_object_mut() else {
         return Err(std::io::Error::new(
@@ -2047,6 +2090,28 @@ fn validate_profile_for_start(
                 .unwrap_or_default(),
         ),
     )?;
+    #[cfg(windows)]
+    let validated_profile = {
+        let mut bound = validated_profile;
+        volume_binding::bind(&mut bound, Some(profile))?;
+        if profile["sourceVolumeId"].is_null() || profile["destinationVolumeId"].is_null() {
+            // Legacy profiles have no historical identity. Bind on first verified
+            // start, under the settings write lock retained by the caller.
+            let mut settings = settings;
+            let item = settings["syncs"]
+                .as_array_mut()
+                .and_then(|rows| {
+                    rows.iter_mut()
+                        .find(|p| p["id"].as_str() == Some(profile_id))
+                })
+                .ok_or(std::io::ErrorKind::NotFound)?;
+            for key in ["sourceVolumeId", "destinationVolumeId"] {
+                item[key] = bound[key].clone();
+            }
+            write_settings_document(directory, &settings)?;
+        }
+        bound
+    };
     serde_json::from_value(validated_profile)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
@@ -2071,8 +2136,25 @@ fn begin_validated_sync_run(
     let active_profiles = registry.active_profile_ids();
     let profile = validate_profile_for_start(directory, profile_id, &active_profiles)
         .map_err(profile_command_error)?;
+    #[cfg(windows)]
+    let claims = Arc::new([
+        root_claim::RootClaim::acquire(
+            Path::new(profile.source.as_deref().unwrap_or_default()),
+            normalize_profile_mode(profile.mode.as_deref()) == ProfileMode::TwoWay,
+        )
+        .map_err(profile_command_error)?,
+        root_claim::RootClaim::acquire(
+            Path::new(profile.destination.as_deref().unwrap_or_default()),
+            true,
+        )
+        .map_err(profile_command_error)?,
+    ]);
     let cancellation = registry
-        .begin(profile_id)
+        .begin_with_claims(
+            profile_id,
+            #[cfg(windows)]
+            Some(claims),
+        )
         .map_err(|_| "sync_already_running".to_string())?;
     Ok(StartedProfile {
         cancellation,
@@ -2104,6 +2186,7 @@ fn sync_progress_event(
     summary: sync::TreeReconcileSummary,
 ) -> SyncProgressEvent {
     SyncProgressEvent {
+        error_code: None,
         profile_id: profile_id.to_string(),
         run_id: run_id.to_string(),
         scan_id,
@@ -2229,6 +2312,13 @@ fn run_sync_profile_and_record(
     .map(SyncRunSummary::from)
     .map_err(|error| {
         log::error!("OneSync synchronization failed for profile {profile_id}: {error}");
+        #[cfg(windows)]
+        if error
+            .get_ref()
+            .is_some_and(|e| e.is::<volume_binding::VolumeChanged>())
+        {
+            return "profile_volume_changed".to_string();
+        }
         match error.kind() {
             std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => {
                 "profile_invalid".to_string()
@@ -2267,7 +2357,7 @@ fn run_sync_profile_and_record(
                 cancelled: summary.cancelled,
             },
         ),
-        Err(_) => {
+        Err(code) => {
             let mut event = registry.progress_for(profile_id).unwrap_or_else(|| {
                 sync_progress_event(
                     profile_id,
@@ -2278,6 +2368,7 @@ fn run_sync_profile_and_record(
                 )
             });
             event.phase = SyncProgressPhase::Failed;
+            event.error_code = (code == "profile_volume_changed").then(|| code.clone());
             event
         }
     };
@@ -2437,6 +2528,13 @@ fn open_path_error(error: impl std::fmt::Display) -> String {
 
 fn profile_command_error(error: std::io::Error) -> String {
     log::error!("Unable to update OneSync profile: {error}");
+    #[cfg(windows)]
+    if error
+        .get_ref()
+        .is_some_and(|e| e.is::<volume_binding::VolumeChanged>())
+    {
+        return "profile_volume_changed".to_string();
+    }
     if error
         .get_ref()
         .is_some_and(|cause| cause.is::<ProfileDataOverlap>())
@@ -2839,6 +2937,8 @@ pub fn run() {
                         );
                     }
                 };
+            #[cfg(windows)]
+            app.manage(root_claim::RootClaim::acquire(&data_directory, true)?);
             app.manage(PortableInstall(is_portable));
             #[cfg(all(windows, target_arch = "x86_64"))]
             software_update::clean_cache_after_upgrade(app.handle(), is_portable);
@@ -5420,6 +5520,8 @@ mod tests {
         };
         for (source, destination) in [(&source, &destination), (&destination, &source)] {
             let plan = super::ProfileReconcilePlan {
+                #[cfg(windows)]
+                expected_volumes: None,
                 data_directory: Some(&data),
                 source,
                 destination,
@@ -7091,6 +7193,8 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            #[cfg(windows)]
+            expected_volumes: None,
             data_directory: None,
             source: &source_path,
             destination: &destination_path,
@@ -7133,6 +7237,8 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            #[cfg(windows)]
+            expected_volumes: None,
             data_directory: None,
             source: &source_path,
             destination: &destination_path,
@@ -7218,6 +7324,8 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            #[cfg(windows)]
+            expected_volumes: None,
             data_directory: None,
             source: &source_path,
             destination: &destination_path,
@@ -7642,3 +7750,6 @@ mod uninstall_data_tests {
         fs::remove_dir_all(fixture).unwrap();
     }
 }
+
+#[cfg(test)]
+mod r5_data_tests;

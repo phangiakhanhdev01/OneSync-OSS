@@ -1,3 +1,4 @@
+import { createRefreshQueue } from '@/lib/refresh-queue'
 import {
   renderDataTableCells,
   useServerDataTable,
@@ -266,6 +267,7 @@ function HistoryView({
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
   const [sortDraft, setSortDraft] = useState({ key: 'time', direction: 'desc' as 'asc' | 'desc' })
   const [openTablePanel, setOpenTablePanel] = useState<'filter' | 'sort' | null>(null)
+  const liveRefresh = useRef<ReturnType<typeof createRefreshQueue> | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [result, setResult] = useState<HistoryPage | null>(null)
   const [isLoading, setIsLoading] = useState(isDesktopRuntime())
@@ -638,50 +640,49 @@ function HistoryView({
     }
 
     let active = true
-    const timer = setTimeout(
-      () => {
-        const localizedMessageKeys = historyMessageKeys(locale, filters.query)
-        const localizedActivityMessageKeys = historyMessageKeys(locale, filters.activityQuery)
-        const historyFilters: HistoryFilters = {
-          level: filters.level,
-          syncId: filters.syncId,
-          query: filters.query,
-          from: filters.from,
-          to: filters.to,
-          ...(filters.fileQuery.trim() ? { fileQuery: filters.fileQuery.trim() } : {}),
-          ...(filters.activityQuery.trim() ? { activityQuery: filters.activityQuery.trim() } : {}),
-          ...(minSizeFilter.bytes !== null ? { minBytes: minSizeFilter.bytes } : {}),
-          ...(maxSizeFilter.bytes !== null ? { maxBytes: maxSizeFilter.bytes } : {}),
-          ...(localizedMessageKeys.length ? { localizedMessageKeys } : {}),
-          ...(localizedActivityMessageKeys.length ? { localizedActivityMessageKeys } : {}),
-        }
-        const options: HistoryQueryOptions = {
-          page,
-          limit: pageSize,
-          sortKey,
-          sortDirection,
-          includeUnassigned: filters.includeUnassigned,
-        }
-        void queryHistory(historyFilters, options)
-          .then((nextResult) => {
-            if (active) {
-              setResult(nextResult)
-              setHasError(false)
-            }
-          })
-          .catch(() => {
-            if (active) setHasError(true)
-          })
-          .finally(() => {
-            if (active) setIsLoading(false)
-          })
-      },
-      filters.query || filters.fileQuery || filters.activityQuery ? 180 : 0,
-    )
-
+    const queue = createRefreshQueue(async () => {
+      const localizedMessageKeys = historyMessageKeys(locale, filters.query)
+      const localizedActivityMessageKeys = historyMessageKeys(locale, filters.activityQuery)
+      const historyFilters: HistoryFilters = {
+        level: filters.level,
+        syncId: filters.syncId,
+        query: filters.query,
+        from: filters.from,
+        to: filters.to,
+        ...(filters.fileQuery.trim() ? { fileQuery: filters.fileQuery.trim() } : {}),
+        ...(filters.activityQuery.trim() ? { activityQuery: filters.activityQuery.trim() } : {}),
+        ...(minSizeFilter.bytes !== null ? { minBytes: minSizeFilter.bytes } : {}),
+        ...(maxSizeFilter.bytes !== null ? { maxBytes: maxSizeFilter.bytes } : {}),
+        ...(localizedMessageKeys.length ? { localizedMessageKeys } : {}),
+        ...(localizedActivityMessageKeys.length ? { localizedActivityMessageKeys } : {}),
+      }
+      const options: HistoryQueryOptions = {
+        page,
+        limit: pageSize,
+        sortKey,
+        sortDirection,
+        includeUnassigned: filters.includeUnassigned,
+      }
+      await queryHistory(historyFilters, options)
+        .then((nextResult) => {
+          if (active) {
+            setResult(nextResult)
+            setHasError(false)
+          }
+        })
+        .catch(() => {
+          if (active) setHasError(true)
+        })
+        .finally(() => {
+          if (active) setIsLoading(false)
+        })
+    })
+    liveRefresh.current = queue
+    queue.schedule(filters.query || filters.fileQuery || filters.activityQuery ? 180 : 0)
     return () => {
       active = false
-      clearTimeout(timer)
+      queue.dispose()
+      liveRefresh.current = null
     }
   }, [
     filters,
@@ -703,14 +704,7 @@ function HistoryView({
     let active = true
     let copyUnlisten: (() => void) | undefined
     let progressUnlisten: (() => void) | undefined
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null
-    const scheduleHistoryRefresh = () => {
-      if (refreshTimer) clearTimeout(refreshTimer)
-      refreshTimer = setTimeout(() => {
-        refreshTimer = null
-        setReloadToken((current) => current + 1)
-      }, 250)
-    }
+    const scheduleHistoryRefresh = () => liveRefresh.current?.schedule()
     void Promise.all([
       onCopyActivity(scheduleHistoryRefresh),
       onSyncProgress((event) => {
@@ -739,7 +733,6 @@ function HistoryView({
 
     return () => {
       active = false
-      if (refreshTimer) clearTimeout(refreshTimer)
       copyUnlisten?.()
       progressUnlisten?.()
     }
