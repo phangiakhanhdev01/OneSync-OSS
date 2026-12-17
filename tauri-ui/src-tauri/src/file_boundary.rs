@@ -148,7 +148,7 @@ mod windows {
         // SAFETY: the buffer is aligned for the Win32 header and includes the
         // trailing UTF-16 name and a NUL. The file and its protected directory chain remain live.
         let success = unsafe {
-            (*input).Anonymous.ReplaceIfExists = replace;
+            (*input).Anonymous.ReplaceIfExists = u8::from(replace);
             (*input).RootDirectory = std::ptr::null_mut();
             (*input).FileNameLength = name_bytes;
             let destination = buffer.as_mut_ptr().cast::<u8>().add(offset).cast::<u16>();
@@ -172,7 +172,7 @@ mod windows {
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
         };
-        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
         // SAFETY: file and the fixed-size input structure remain live for the call.
         unsafe {
             SetFileInformationByHandle(

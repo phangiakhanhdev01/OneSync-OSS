@@ -7409,7 +7409,8 @@ pub fn uninstall_setup_data() -> std::io::Result<()> {
     let mut account = [0_u16; 513];
     let mut size = account.len() as u32;
     // SAFETY: account is a writable buffer of the declared capacity.
-    let identity_ok = unsafe { GetUserNameExW(NameSamCompatible, account.as_mut_ptr(), &mut size) };
+    let identity_ok =
+        unsafe { GetUserNameExW(NameSamCompatible, account.as_mut_ptr(), &mut size) } != 0;
     let account = String::from_utf16_lossy(
         &account[..account
             .iter()
