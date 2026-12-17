@@ -57,7 +57,7 @@ Các đường dẫn dưới đây là điểm bắt đầu để thêm test và
 
 ## Môi trường kiểm thử
 
-- Chạy từ `tauri-ui/` trên Windows x64. Dùng Node.js 24 và `npm ci`; không đổi lockfile trong một lượt chỉ kiểm thử.
+- Chạy từ `tauri-ui/` trên Windows x64. Dùng Node.js 26 LTS (`.node-version`) và `npm ci`; không đổi lockfile trong một lượt chỉ kiểm thử.
 - Dùng Rust stable và cài các component `rustfmt`, `clippy`; toolchain phải tương thích `rust-version` trong [`Cargo.toml`](../tauri-ui/src-tauri/Cargo.toml).
 - WDIO dùng WebView2 cùng Tauri driver/EdgeDriver được runner cài theo cấu hình; app debug được biên dịch từ source. Ghi lại phiên bản Windows, Node, Rust và lỗi driver nếu môi trường không khởi động.
 - Fixture test đặt trong thư mục tạm hoặc workspace test; không trỏ test phá hủy tới profile sync cá nhân. Dọn fixture sau khi test, kể cả khi fail.

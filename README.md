@@ -6,7 +6,7 @@ Remote Access provides status and History in a browser on the same trusted LAN. 
 
 ## Build from source
 
-Use Windows x64, Node.js 24 LTS, and Rust 1.94 or newer. Install the Windows C++ build tools and WebView2 as described in the [build guide](docs/BUILDING.md).
+Use Windows x64, Node.js 26 LTS (see `.node-version`), and Rust 1.94 or newer. Install the Windows C++ build tools and WebView2 as described in the [build guide](docs/BUILDING.md).
 
 ```powershell
 npm ci
