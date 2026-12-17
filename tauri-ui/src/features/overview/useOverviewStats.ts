@@ -51,6 +51,34 @@ export function useOverviewStats(
 
   useEffect(() => {
     if (!enabled) return
+    let day = new Date().toDateString()
+    let timer: ReturnType<typeof setTimeout>
+    function checkDate() {
+      const now = new Date()
+      const today = now.toDateString()
+      if (today !== day) {
+        day = today
+        void readDashboardStats()
+      }
+      clearTimeout(timer)
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      timer = setTimeout(checkDate, tomorrow.getTime() - now.getTime())
+    }
+    const onVisible = () => {
+      if (!document.hidden) checkDate()
+    }
+    checkDate()
+    window.addEventListener('focus', checkDate)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', checkDate)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [enabled, readDashboardStats])
+
+  useEffect(() => {
+    if (!enabled) return
     let active = true
     let unsubscribe: (() => void) | undefined
     void onSyncStats((stats) => {

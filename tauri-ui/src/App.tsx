@@ -1,3 +1,4 @@
+import { createRefreshQueue } from '@/lib/refresh-queue'
 import { MaskedNumberInput } from '@/components/MaskedNumberInput'
 import { registrationSchema } from '@/lib/account-validation'
 import {
@@ -474,7 +475,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     syncProgressListenerReady,
     onProfileStopped,
   )
-  const overviewRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const overviewRefreshQueue = useRef<ReturnType<typeof createRefreshQueue> | null>(null)
   const locale = normalizeLocale(settings?.language ?? null)
   useEffect(() => {
     document.documentElement.lang = locale
@@ -660,20 +661,15 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     }
   }, [readDashboardStats])
 
-  const scheduleOverviewRefresh = useCallback(() => {
-    if (overviewRefreshTimer.current) clearTimeout(overviewRefreshTimer.current)
-    overviewRefreshTimer.current = setTimeout(() => {
-      overviewRefreshTimer.current = null
-      void refreshOverviewData()
-    }, 250)
+  const scheduleOverviewRefresh = useCallback(() => overviewRefreshQueue.current?.schedule(), [])
+  useEffect(() => {
+    const queue = createRefreshQueue(refreshOverviewData)
+    overviewRefreshQueue.current = queue
+    return () => {
+      overviewRefreshQueue.current = null
+      queue.dispose()
+    }
   }, [refreshOverviewData])
-
-  useEffect(
-    () => () => {
-      if (overviewRefreshTimer.current) clearTimeout(overviewRefreshTimer.current)
-    },
-    [],
-  )
 
   useEffect(() => {
     document.documentElement.removeAttribute('data-density')
@@ -743,16 +739,12 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
       }
       setSettingsLoadFailed(!settingsResult.ok)
       if (legacyPathResult.ok) setLegacySettingsPath(legacyPathResult.value)
+      // Profiles and settings already expose their own errors and recovery
+      // states. Do not turn a successful retry into a permanent bridge error.
       setBridgeError(
-        [
-          infoResult,
-          profilesResult,
-          statusResult,
-          settingsResult,
-          legacyPathResult,
-          statsResult,
-          syncResult,
-        ].some((result) => !result.ok),
+        [infoResult, statusResult, legacyPathResult, statsResult, syncResult].some(
+          (result) => !result.ok,
+        ),
       )
     }
 

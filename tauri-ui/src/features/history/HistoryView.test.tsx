@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ThemeScope } from '@/components/primitives'
 import type { HistoryPage } from '../../services/desktop'
@@ -6,7 +6,7 @@ import type { HistoryPage } from '../../services/desktop'
 const desktopApi = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(() => true),
   logDiagnostic: vi.fn(),
-  onCopyActivity: vi.fn(async () => () => {}),
+  onCopyActivity: vi.fn<(_callback: () => void) => Promise<() => void>>(async () => () => {}),
   onSyncProgress: vi.fn(async () => () => {}),
   openSyncedFile: vi.fn(),
   queryHistory: vi.fn(),
@@ -44,6 +44,46 @@ describe('HistoryView', () => {
   afterEach(() => {
     cleanup()
     window.localStorage.removeItem('onesync.ui.historyDensity')
+  })
+
+  it('refreshes during uninterrupted copy events without losing a slow response', async () => {
+    await renderHistory()
+    const emit = desktopApi.onCopyActivity.mock.lastCall![0]
+    vi.useFakeTimers()
+    try {
+      desktopApi.queryHistory.mockClear()
+      let finish!: (page: HistoryPage) => void
+      desktopApi.queryHistory.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+      for (let i = 0; i < 9; i++) {
+        act(() => emit())
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100)
+        })
+      }
+      expect(desktopApi.queryHistory).toHaveBeenCalledTimes(1)
+      await act(async () =>
+        finish({
+          ...emptyPage,
+          items: [
+            {
+              eventId: 'slow',
+              time: '2026-12-14T08:00:00Z',
+              level: 'info',
+              filePath: 'C:/Test/Batch.txt',
+              isImported: true,
+            },
+          ],
+        }),
+      )
+      expect(screen.getByText('Batch.txt')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('announces the empty History result using the Empty component', async () => {

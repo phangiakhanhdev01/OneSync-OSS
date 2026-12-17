@@ -950,6 +950,10 @@ function RemoteWorkspace({
   const handleProtectedError = api.handleError
   const pageRequest = useRef<AbortController | null>(null)
   const currentPage = useRef<RemotePage>('overview')
+  const registrationRevision = useRef(0)
+  const registrationWriting = useRef(false)
+  const [registrationKnown, setRegistrationKnown] = useState(false)
+  const [savingRegistration, setSavingRegistration] = useState(false)
   const loadPageRef = useRef<(target: RemotePage, options?: LoadOptions) => Promise<void>>(
     async () => {},
   )
@@ -1302,10 +1306,18 @@ function RemoteWorkspace({
           })
           if (filters.query) params.set('query', filters.query)
           if (filters.role) params.set('role', filters.role)
-          const result = await requestJson<RemoteAccountPage>(`/api/v1/accounts?${params}`, {
-            signal,
-          })
-          if (pageRequest.current === controller) setAccounts(result)
+          const revision = registrationRevision.current
+          const [result, policy] = await Promise.all([
+            requestJson<RemoteAccountPage>(`/api/v1/accounts?${params}`, { signal }),
+            requestJson<RemoteBootstrap>('/api/bootstrap', { signal }).catch(optionalPageData),
+          ])
+          if (pageRequest.current === controller) {
+            setAccounts(result)
+            if (!registrationWriting.current && revision === registrationRevision.current) {
+              setRegistrationKnown(policy !== null && policy !== undefined)
+              if (policy) setBootstrap(policy)
+            }
+          }
         }
         if (pageRequest.current === controller) {
           setRefreshFailedByPage((current) =>
@@ -1334,7 +1346,15 @@ function RemoteWorkspace({
         }
       }
     },
-    [accountFilters, copy, handleProtectedError, historyFilters, historyQuery, setPageReadTimeout],
+    [
+      accountFilters,
+      copy,
+      handleProtectedError,
+      historyFilters,
+      historyQuery,
+      setPageReadTimeout,
+      setBootstrap,
+    ],
   )
 
   useEffect(() => {
@@ -1362,6 +1382,7 @@ function RemoteWorkspace({
   const changePage = (nextPage: RemotePage) => {
     if (identity.mustChangePassword && nextPage !== 'account') return
     if (nextPage === 'accounts' && identity?.role !== 'administrator') return
+    if (nextPage === 'accounts') setRegistrationKnown(false)
     currentPage.current = nextPage
     setPage(nextPage)
     setPageError('')
@@ -1758,7 +1779,8 @@ function RemoteWorkspace({
                 isLoading={isLoading}
                 loadFailed={Boolean(pageError)}
                 accounts={accounts}
-                bootstrap={bootstrap}
+                registrationEnabled={registrationKnown ? bootstrap.selfRegistrationEnabled : null}
+                savingRegistration={savingRegistration}
                 copy={copy}
                 filters={accountFilters}
                 identity={identity}
@@ -1794,6 +1816,11 @@ function RemoteWorkspace({
                   if (currentPage.current === 'accounts') await loadPageRef.current('accounts')
                 }}
                 onRegistrationChange={async (enabled) => {
+                  if (registrationWriting.current) return
+                  registrationWriting.current = true
+                  registrationRevision.current++
+                  setSavingRegistration(true)
+                  let reconcile = false
                   try {
                     const result = await api.request<RemoteBootstrap>(
                       '/api/v1/accounts/settings/registration',
@@ -1803,6 +1830,7 @@ function RemoteWorkspace({
                       },
                     )
                     setBootstrap(result)
+                    setRegistrationKnown(true)
                     setAccountMessage('')
                     setAccountMessageIsError(false)
                     notify(
@@ -1819,7 +1847,16 @@ function RemoteWorkspace({
                       setAccountMessage(message)
                       setAccountMessageIsError(true)
                       notify(message, 'error')
+                      setRegistrationKnown(false)
+                      reconcile = true
                     }
+                  } finally {
+                    registrationRevision.current++
+                    registrationWriting.current = false
+                    setSavingRegistration(false)
+                  }
+                  if (reconcile && currentPage.current === 'accounts') {
+                    await loadPageRef.current('accounts', { silent: true })
                   }
                 }}
                 onToast={notify}
@@ -3665,7 +3702,8 @@ function AccountsView({
   isLoading,
   loadFailed,
   accounts,
-  bootstrap,
+  registrationEnabled,
+  savingRegistration,
   copy,
   filters,
   identity,
@@ -3693,7 +3731,8 @@ function AccountsView({
   isLoading: boolean
   loadFailed: boolean
   accounts: RemoteAccountPage | null
-  bootstrap: RemoteBootstrap
+  registrationEnabled: boolean | null
+  savingRegistration: boolean
   copy: RemoteCopy
   filters: AccountFilters
   identity: RemoteIdentity
@@ -3909,11 +3948,16 @@ function AccountsView({
               <strong>{copy.selfRegistration}</strong>
               <HelpPopover label={copy.help} description={copy.selfRegistrationHelp} />
             </div>
-            <Switch
-              aria-label={copy.selfRegistration}
-              checked={bootstrap.selfRegistrationEnabled}
-              onChange={(_, data) => onRegistrationChange(data.checked)}
-            />
+            {registrationEnabled === null ? (
+              <span role="status">{copy.unknown}</span>
+            ) : (
+              <Switch
+                aria-label={copy.selfRegistration}
+                checked={registrationEnabled}
+                disabled={savingRegistration}
+                onChange={(_, data) => onRegistrationChange(data.checked)}
+              />
+            )}
           </div>
         </section>
         {message && (
