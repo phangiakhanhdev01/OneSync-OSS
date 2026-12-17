@@ -122,11 +122,83 @@ mod windows {
             .open(path)
     }
 
-    pub(crate) fn publish_staged_file(
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    pub(crate) struct FileVersion {
+        volume: u32,
+        index: u64,
+        changed: i64,
+    }
+
+    pub(crate) fn open_for_snapshot(path: &Path) -> io::Result<File> {
+        if !path.file_name().is_some_and(plain_component) {
+            return Err(blocked_path());
+        }
+        // Open the entry itself, including directories so the caller can
+        // consistently reject non-files without following reparse points.
+        OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+    }
+
+    pub(crate) fn file_version(file: &File) -> io::Result<FileVersion> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle,
+            GetFileInformationByHandleEx,
+        };
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        let mut basic = FILE_BASIC_INFO::default();
+        // SAFETY: both calls borrow a live handle and write to their own
+        // correctly sized, aligned Win32 output structures.
+        let success = unsafe {
+            GetFileInformationByHandle(file.as_raw_handle(), &mut info) != 0
+                && GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileBasicInfo,
+                    (&raw mut basic).cast(),
+                    std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+                ) != 0
+        };
+        if !success {
+            return Err(io::Error::last_os_error());
+        }
+        if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(blocked_path());
+        }
+        Ok(FileVersion {
+            volume: info.dwVolumeSerialNumber,
+            index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+            changed: basic.ChangeTime,
+        })
+    }
+
+    pub(crate) fn lock_for_replacement(path: &Path) -> io::Result<File> {
+        use windows_sys::Win32::Storage::FileSystem::DELETE;
+        if !path.file_name().is_some_and(plain_component) {
+            return Err(blocked_path());
+        }
+        // DELETE participates in Windows sharing checks. Deny both writers and
+        // renamers until we have finished with this exact directory entry.
+        let file = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || is_reparse(&metadata) {
+            return Err(blocked_path());
+        }
+        if metadata.permissions().readonly() {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        Ok(file)
+    }
+
+    pub(crate) fn rename_no_replace(
         file: &File,
         _guard: &DirectoryGuard,
         destination: &Path,
-        replace: bool,
     ) -> io::Result<()> {
         use std::mem::{offset_of, size_of};
         use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
@@ -137,7 +209,24 @@ mod windows {
         if !destination.is_absolute() || !destination.file_name().is_some_and(plain_component) {
             return Err(blocked_path());
         }
-        let name = destination.as_os_str().encode_wide().collect::<Vec<_>>();
+        let mut name = destination.as_os_str().encode_wide().collect::<Vec<_>>();
+        // Unlike std::fs, FileRenameInfo doesn't automatically opt in to long
+        // paths. Keep the guarded absolute path, including its original UTF-16.
+        if name.len() >= windows_sys::Win32::Foundation::MAX_PATH as usize {
+            let Some(Component::Prefix(prefix)) = destination.components().next() else {
+                return Err(blocked_path());
+            };
+            match prefix.kind() {
+                Prefix::Disk(_) => {
+                    name.splice(..0, r"\\?\".encode_utf16());
+                }
+                Prefix::UNC(..) => {
+                    name.splice(..2, r"\\?\UNC\".encode_utf16());
+                }
+                Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..) => {}
+                _ => return Err(blocked_path()),
+            }
+        }
         let name_bytes = u32::try_from(name.len() * size_of::<u16>())
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         let offset = offset_of!(FILE_RENAME_INFO, FileName);
@@ -148,7 +237,7 @@ mod windows {
         // SAFETY: the buffer is aligned for the Win32 header and includes the
         // trailing UTF-16 name and a NUL. The file and its protected directory chain remain live.
         let success = unsafe {
-            (*input).Anonymous.ReplaceIfExists = u8::from(replace);
+            (*input).Anonymous.ReplaceIfExists = 0;
             (*input).RootDirectory = std::ptr::null_mut();
             (*input).FileNameLength = name_bytes;
             let destination = buffer.as_mut_ptr().cast::<u8>().add(offset).cast::<u16>();
@@ -167,20 +256,25 @@ mod windows {
         }
     }
 
-    pub(crate) fn discard_staged_file(file: &File) {
+    pub(crate) fn delete_by_handle(file: &File) -> io::Result<()> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
         };
         let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
         // SAFETY: file and the fixed-size input structure remain live for the call.
-        unsafe {
+        let success = unsafe {
             SetFileInformationByHandle(
                 file.as_raw_handle(),
                 FileDispositionInfo,
                 (&raw const disposition).cast(),
                 std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-            );
+            )
+        };
+        if success == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
         }
     }
 
@@ -203,8 +297,8 @@ mod windows {
 }
 #[cfg(windows)]
 pub(crate) use windows::{
-    create_staged_file, discard_staged_file, guard_directory, open_plain_file, plain_component,
-    publish_staged_file,
+    FileVersion, create_staged_file, delete_by_handle, file_version, guard_directory,
+    lock_for_replacement, open_for_snapshot, open_plain_file, plain_component, rename_no_replace,
 };
 
 #[cfg(windows)]

@@ -237,6 +237,12 @@ export interface HistoryDeleteScope {
   types: HistoryEventType[]
 }
 
+export interface HistoryDeletePreview {
+  scope: HistoryDeleteScope
+  count: number
+  throughId: string
+}
+
 export interface HistorySummary {
   events: number
   files: number
@@ -316,12 +322,12 @@ export function queryHistory(
   return invoke<HistoryPage>('query_history', { filters, options })
 }
 
-export function previewHistoryDeletion(scope: HistoryDeleteScope): Promise<number> {
-  return invoke<number>('preview_history_deletion', { scope })
+export function previewHistoryDeletion(scope: HistoryDeleteScope): Promise<HistoryDeletePreview> {
+  return invoke<HistoryDeletePreview>('preview_history_deletion', { scope })
 }
 
-export function deleteHistory(scope: HistoryDeleteScope): Promise<number> {
-  return invoke<number>('delete_history', { scope })
+export function deleteHistory(preview: HistoryDeletePreview): Promise<number> {
+  return invoke<number>('delete_history', { preview })
 }
 
 export function openSyncedFile(filePath: string): Promise<void> {

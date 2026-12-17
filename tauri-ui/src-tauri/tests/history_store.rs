@@ -102,6 +102,172 @@ fn imports_legacy_sqlite_once_without_modifying_the_source_database() {
 }
 
 #[test]
+fn legacy_sqlite_retry_imports_only_new_events_after_the_original_was_deleted() {
+    let fixture = Fixture::new();
+    let legacy = Fixture::new();
+    let source = HistoryStore::open(&legacy.database, &legacy.legacy).unwrap();
+    let original = event("original", "2026-01-02T03:04:05Z");
+    source.insert(&original).unwrap();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    assert_eq!(store.import_legacy_database(&legacy.database).unwrap(), 1);
+    let scope = HistoryDeleteScope {
+        start_ms: None,
+        end_exclusive_ms: None,
+        types: vec![HistoryEventType::Success],
+    };
+    let preview = store.preview_delete(&scope).unwrap();
+    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
+    drop(store);
+
+    let next = event("next", "2026-01-02T04:04:05Z");
+    source.insert(&next).unwrap();
+    let mut reopened = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    assert_eq!(
+        reopened.import_legacy_database(&legacy.database).unwrap(),
+        1
+    );
+    assert_eq!(reopened.recent(10).unwrap(), vec![next.clone()]);
+    assert_eq!(source.recent(10).unwrap(), vec![next, original]);
+    drop(source);
+
+    // A second copy at another path has no cursor; its rows must still stay deleted.
+    let moved = fixture.root.join("old-backup.sqlite");
+    fs::copy(&legacy.database, &moved).unwrap();
+    assert_eq!(reopened.import_legacy_database(&moved).unwrap(), 0);
+    assert_eq!(reopened.recent(10).unwrap().len(), 1);
+}
+
+#[test]
+fn history_delete_remembers_pre_upgrade_imports_before_clearing_their_provenance() {
+    let fixture = Fixture::new();
+    let legacy = Fixture::new();
+    let old = event("pre-upgrade", "2026-01-02T03:04:05Z");
+    let source = HistoryStore::open(&legacy.database, &legacy.legacy).unwrap();
+    source.insert(&old).unwrap();
+    {
+        // Simulate a previous release with live import provenance only.
+        let inserted = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+        inserted.insert(&old).unwrap();
+        rusqlite::Connection::open(&fixture.database)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE processed_legacy_events;
+                 DROP TABLE legacy_sqlite_progress;
+                 INSERT INTO imported_history_events(event_id) VALUES ('pre-upgrade');",
+            )
+            .unwrap();
+    }
+    let mut target = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let preview = target
+        .preview_delete(&HistoryDeleteScope {
+            start_ms: None,
+            end_exclusive_ms: None,
+            types: vec![HistoryEventType::Success],
+        })
+        .unwrap();
+    assert_eq!(target.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(target.import_legacy_database(&legacy.database).unwrap(), 0);
+    assert!(target.recent(10).unwrap().is_empty());
+}
+
+#[test]
+fn legacy_sqlite_failed_import_rolls_back_progress_and_accepts_a_replacement_backup() {
+    let fixture = Fixture::new();
+    let legacy = Fixture::new();
+    let first = event("first", "2026-01-02T03:04:05Z");
+    let recovered = event("recovered", "2026-01-03T03:04:05Z");
+    let replacement = event("replacement", "2026-01-04T03:04:05Z");
+    let source = rusqlite::Connection::open(&legacy.database).unwrap();
+    source
+        .execute_batch(
+            "CREATE TABLE history_events(id INTEGER PRIMARY KEY, payload TEXT);
+             INSERT INTO history_events VALUES (2, '{');",
+        )
+        .unwrap();
+    source
+        .execute(
+            "INSERT INTO history_events VALUES (1, ?1)",
+            [first.to_string()],
+        )
+        .unwrap();
+    let mut target = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    assert!(target.import_legacy_database(&legacy.database).is_err());
+    assert!(target.recent(10).unwrap().is_empty());
+    source
+        .execute(
+            "UPDATE history_events SET payload = ?1 WHERE id = 2",
+            [recovered.to_string()],
+        )
+        .unwrap();
+    assert_eq!(target.import_legacy_database(&legacy.database).unwrap(), 2);
+
+    source.execute("DELETE FROM history_events", []).unwrap();
+    source
+        .execute(
+            "INSERT INTO history_events VALUES (1, ?1)",
+            [replacement.to_string()],
+        )
+        .unwrap();
+    assert_eq!(target.import_legacy_database(&legacy.database).unwrap(), 1);
+    assert_eq!(
+        target.recent(10).unwrap(),
+        vec![replacement, recovered, first]
+    );
+}
+
+#[test]
+fn history_delete_rolls_back_a_stale_preview_when_another_command_removes_some_matches() {
+    let fixture = Fixture::new();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let first = event("first", "2026-01-02T03:04:05Z");
+    let second = event("second", "2026-01-04T03:04:05Z");
+    store.insert(&first).unwrap();
+    store.insert(&second).unwrap();
+    let all = HistoryDeleteScope {
+        start_ms: None,
+        end_exclusive_ms: None,
+        types: vec![HistoryEventType::Success],
+    };
+    let stale = store.preview_delete(&all).unwrap();
+    let mut writer = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let before = HistoryDeleteScope {
+        end_exclusive_ms: Some(
+            OffsetDateTime::parse("2026-01-03T00:00:00Z", &Rfc3339)
+                .unwrap()
+                .unix_timestamp()
+                * 1000,
+        ),
+        ..all
+    };
+    let earlier = writer.preview_delete(&before).unwrap();
+    assert_eq!(writer.delete_scope(&earlier).unwrap(), 1);
+    let later = event("later", "2026-01-05T03:04:05Z");
+    writer.insert(&later).unwrap();
+    assert!(store.delete_scope(&stale).is_err());
+    assert_eq!(store.recent(10).unwrap(), vec![later, second]);
+}
+
+#[test]
+fn history_delete_keeps_later_matching_events_even_when_backdated() {
+    let fixture = Fixture::new();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let scope = HistoryDeleteScope {
+        start_ms: None,
+        end_exclusive_ms: None,
+        types: vec![HistoryEventType::Success],
+    };
+    store
+        .insert(&event("previewed", "2026-02-02T01:04:05Z"))
+        .unwrap();
+    let preview = store.preview_delete(&scope).unwrap();
+    let later = event("late", "2026-01-02T01:04:05Z");
+    let writer = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    writer.insert(&later).unwrap();
+    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(store.recent(10).unwrap(), vec![later]);
+}
+
+#[test]
 fn inserted_events_persist_when_the_database_is_reopened() {
     let fixture = Fixture::new();
     let expected = event("new-1", "2026-04-05T06:07:08Z");
@@ -482,7 +648,7 @@ fn history_delete_preview_resolves_local_day_bounds_and_types() {
         types: vec![HistoryEventType::Success],
     };
 
-    assert_eq!(store.preview_delete(&scope).unwrap(), 1);
+    assert_eq!(store.preview_delete(&scope).unwrap().count, 1);
 }
 
 #[test]
@@ -513,14 +679,15 @@ fn history_delete_preview_handles_custom_and_before_ranges() {
         types: vec![HistoryEventType::Success],
     };
 
-    assert_eq!(store.preview_delete(&scope).unwrap(), 1);
-    assert_eq!(store.delete_scope(&scope).unwrap(), 1);
+    let preview = store.preview_delete(&scope).unwrap();
+    assert_eq!(preview.count, 1);
+    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
     let before_scope = HistoryDeleteScope {
         start_ms: None,
         end_exclusive_ms: Some(end_ms + 1),
         types: vec![HistoryEventType::Success],
     };
-    assert_eq!(store.preview_delete(&before_scope).unwrap(), 1);
+    assert_eq!(store.preview_delete(&before_scope).unwrap().count, 1);
     assert_eq!(
         store
             .recent(10)
@@ -655,8 +822,9 @@ fn history_delete_preserves_imported_electron_sources() {
         ],
     };
 
-    assert_eq!(store.preview_delete(&scope).unwrap(), 2);
-    assert_eq!(store.delete_scope(&scope).unwrap(), 2);
+    let preview = store.preview_delete(&scope).unwrap();
+    assert_eq!(preview.count, 2);
+    assert_eq!(store.delete_scope(&preview).unwrap(), 2);
     assert!(!fixture.legacy.exists());
     assert_eq!(fs::read(&imported_source).unwrap(), imported_bytes);
     assert!(store.recent(10).unwrap().is_empty());

@@ -128,6 +128,14 @@ jobs:
         run: cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - name: Run Rust unit and integration tests
         run: cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked
+      - name: Exercise Windows publication with a long temp directory
+        shell: pwsh
+        run: |
+          $longTemp = Join-Path $env:RUNNER_TEMP ('onesync-long-' + ('x' * 80))
+          New-Item -ItemType Directory -Path $longTemp -Force | Out-Null
+          $env:TEMP = $longTemp
+          $env:TMP = $longTemp
+          cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked --test sync_copy --test sync_reconcile -- publishes_new_and_existing_files_beyond_max_path conflict_filename_truncation_keeps_utf8_boundaries_and_path_limit keep_both_truncates_long_extensions_to_fit_a_valid_filename
       - name: Run Tauri WebDriver desktop flows
         env:
           ONESYNC_WDIO_AXE: ${{ inputs.desktop-axe && '1' || '0' }}

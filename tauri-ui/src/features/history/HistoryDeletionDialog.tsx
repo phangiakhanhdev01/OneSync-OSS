@@ -7,7 +7,7 @@ import {
   localDateAtStart,
 } from '@/lib/input-validation'
 import type { z } from 'zod'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Button,
   Checkbox,
@@ -35,6 +35,7 @@ import { FieldGroup, FieldLegend, FieldSet } from '@/components/ui/field'
 import {
   deleteHistory,
   previewHistoryDeletion,
+  type HistoryDeletePreview,
   type HistoryDeleteScope,
   type HistoryEventType,
 } from '../../services/desktop'
@@ -115,13 +116,29 @@ export default function HistoryDeletionDialog({
   const [to, setTo] = useState('')
   const [before, setBefore] = useState('')
   const [types, setTypes] = useState<HistoryEventType[]>(allHistoryTypes)
-  const [scope, setScope] = useState<HistoryDeleteScope | null>(null)
-  const [previewCount, setPreviewCount] = useState<number | null>(null)
+  const [preview, setPreview] = useState<HistoryDeletePreview | null>(null)
+  const previewCount = preview?.count ?? null
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [failed, setFailed] = useState(false)
   const previewRequestId = useRef(0)
+
+  useEffect(() => {
+    if (open) return
+    // This dialog stays mounted between sessions. Drop both completed and
+    // pending previews, including when the parent closes it after deletion.
+    previewRequestId.current += 1
+    setPeriod(null)
+    setFrom('')
+    setTo('')
+    setBefore('')
+    setTypes(allHistoryTypes)
+    setPreview(null)
+    setIsPreviewing(false)
+    setConfirming(false)
+    setFailed(false)
+  }, [open])
 
   async function refreshPreview(
     nextPeriod: DeletionPeriod | null,
@@ -132,8 +149,7 @@ export default function HistoryDeletionDialog({
   ) {
     const nextScope = scopeForDeletion(nextPeriod, nextFrom, nextTo, nextBefore, nextTypes)
     const requestId = ++previewRequestId.current
-    setScope(nextScope)
-    setPreviewCount(null)
+    setPreview(null)
     setFailed(false)
     if (!nextScope) {
       setIsPreviewing(false)
@@ -142,8 +158,8 @@ export default function HistoryDeletionDialog({
 
     setIsPreviewing(true)
     try {
-      const count = await previewHistoryDeletion(nextScope)
-      if (requestId === previewRequestId.current) setPreviewCount(count)
+      const result = await previewHistoryDeletion(nextScope)
+      if (requestId === previewRequestId.current) setPreview(result)
     } catch {
       if (requestId === previewRequestId.current) setFailed(true)
     } finally {
@@ -181,11 +197,11 @@ export default function HistoryDeletionDialog({
   }
 
   async function confirmDeletion() {
-    if (!scope || previewCount === null || previewCount === 0) return
+    if (!preview || preview.count === 0 || isDeleting) return
     setIsDeleting(true)
     setFailed(false)
     try {
-      const deleted = await deleteHistory(scope)
+      const deleted = await deleteHistory(preview)
       setConfirming(false)
       onDeleted(deleted)
       onClose()

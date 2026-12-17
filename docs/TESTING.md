@@ -55,6 +55,12 @@ cargo fmt --manifest-path tauri-ui/src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
 ~~~
 
+## Sync and History regression fixtures
+
+The Windows quality job repeats long-path publication and conflict-name tests with an extended temporary path. The Rust watcher fixtures simulate an unavailable one-way destination by renaming a temporary directory, then check reattachment and a full recovery pass. A separate deterministic case feeds one changed path after a 64-file scan and checks the number of files reconciled, not elapsed time or the number of directory entries read. Normal notifications select branches of the filtered traversal; unknown paths, queue overflow, recovery and the five-minute safety pass trigger a full scan.
+
+Setup records the completed settings transfer in the destination before retrying History. Imported event fingerprints survive History deletion. SQLite replay resumes after an unchanged checkpoint, assuming immutable rows with increasing IDs. The fixtures cover moved and replaced backups, stale deletion previews and events inserted after preview, including backdated events. A deletion made before the first migration record exists cannot always be distinguished from data that has never been imported.
+
 ## When suites run
 
 - Pull requests and relevant pushes: Vitest, static checks, Cargo, Desktop WDIO and the fast Playwright LAN mock.
@@ -165,6 +171,8 @@ under `dist/test-results/windows-snap-layout/` with no application data from the
 ## Package and environment validation
 
 Use a disposable Windows VM for Setup install, upgrade, and uninstall. Verify that Setup leaves the test profile and History intact after uninstall.
+
+In draft mode the [hosted upgrade check](../.github/workflows/setup-upgrade.yml) also checks that starting the matching Portable build and changing its preferences leave the installed Setup login entry unchanged. Run this only on a disposable hosted Windows runner. Reading the entry is not a test of a real sign-out and sign-in.
 The release CI also runs the existing Playwright smoke on the exact generated Portable executable.
 
 Setup/Portable packaging and VMware install tests are separate from the suite above. After a release-affecting change, build with npm run build:all, verify each manifest and hash, then test the packaged EXEs in a Windows VM. Test Setup install/uninstall and data preservation separately from Portable sidecar relocation/restart. Do not infer screen-reader speech, actual sign-in startup, physical USB reconnect, external network recovery, or visible toast presentation from unit tests or WebView2 smoke.

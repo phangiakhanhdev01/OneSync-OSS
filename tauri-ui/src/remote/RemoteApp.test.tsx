@@ -564,6 +564,43 @@ describe('remote read deadlines', () => {
     expect(screen.getByRole('heading', { name: copy.settings })).toBeTruthy()
     expect(screen.queryByRole('tab', { name: copy.accountSignInShort })).toBeNull()
   })
+
+  it('expires a workspace on a denied companion read without waiting for a hung History response', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      await act(async () => {
+        render(<RemoteApp cspNonce="test-nonce" />)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: copy.history }))
+      })
+      const original = fetchMock.getMockImplementation()!
+      let pending: AbortSignal | null | undefined
+      fetchMock.mockImplementation((input, init) => {
+        if (String(input).startsWith('/api/v1/history?')) {
+          pending = init?.signal
+          return new Promise<Response>(() => {})
+        }
+        return original(input, init)
+      })
+      forcedFailure = {
+        path: '/api/v1/profiles',
+        method: 'GET',
+        status: 401,
+        error: 'authentication_required',
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(pending?.aborted).toBe(true)
+      expect(screen.getByRole('tab', { name: copy.accountSignInShort })).toBeTruthy()
+      expect(document.querySelector('.remote-shell')).toBeNull()
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('remote startup recovery', () => {
@@ -703,6 +740,58 @@ describe('remote UI user operations', () => {
       requests.some((request) => request.path === '/api/logout' && request.method === 'POST'),
     ).toBe(true)
     expect(view.container.querySelector('.remote-nav')).toBeNull()
+  })
+
+  it('starts the next account as a standard user after creating an administrator', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'accounts')
+    const openCreate = async () => {
+      focusAndClick(await screen.findByRole('button', { name: copy.createUser }))
+      return screen.findByRole('dialog', { name: copy.createUser })
+    }
+    const dialog = await openCreate()
+    for (const [name, value] of Object.entries({
+      username: 'next-admin',
+      password: 'CorrectPassword123!',
+      confirmPassword: 'CorrectPassword123!',
+    })) {
+      fireEvent.change(dialog.querySelector(`input[name="${name}"]`)!, { target: { value } })
+    }
+    fireEvent.click(dialog.querySelector('[data-slot=select-trigger]')!)
+    fireEvent.click(await screen.findByRole('option', { name: copy.administrator }))
+    fireEvent.submit(dialog.querySelector('form')!)
+    await waitFor(() => expect(dialog.isConnected).toBe(false))
+    expect(accounts.find((account) => account.username === 'next-admin')?.role).toBe(
+      'administrator',
+    )
+    const next = await openCreate()
+    expect(new FormData(next.querySelector('form')!).get('role')).toBe('standard_user')
+  })
+
+  it('discards unsaved role and status changes when reopening the same account', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'accounts')
+    await screen.findAllByText('test-reader')
+    const openReader = async () => {
+      const row = [...view.container.querySelectorAll('.remote-account-table tbody tr')].find(
+        (candidate) => candidate.textContent?.includes('test-reader'),
+      )
+      focusAndClick(row!.querySelector('button')!)
+      return screen.findByRole('dialog', { name: 'test-reader' })
+    }
+    const dialog = await openReader()
+    fireEvent.click(dialog.querySelector('[data-slot=select-trigger]')!)
+    fireEvent.click(await screen.findByRole('option', { name: copy.administrator }))
+    fireEvent.click(within(dialog).getByRole('switch', { name: copy.accountStatus }))
+    fireEvent.click(dialog.querySelector('.remote-dialog-close')!)
+    await waitFor(() => expect(dialog.isConnected).toBe(false))
+    const next = await openReader()
+    expect(next.querySelector('[data-slot=select-trigger]')?.textContent).toContain(
+      copy.standardUser,
+    )
+    expect(
+      within(next).getByRole('switch', { name: copy.accountStatus }).getAttribute('aria-checked'),
+    ).toBe('true')
   })
 
   it('keeps the account creation dialog open and reports a username conflict', async () => {
@@ -1532,6 +1621,128 @@ describe('remote UI user operations', () => {
         (request) => request.path === '/api/v1/account/password' && request.method === 'PUT',
       ),
     ).toHaveLength(2)
+  })
+
+  it.each([
+    [401, 'authentication_required'],
+    [403, 'password_change_required'],
+  ] as const)(
+    'removes History details and releases focus on download status %i',
+    async (status, error) => {
+      const matchMedia = vi.mocked(window.matchMedia).getMockImplementation()!
+      vi.mocked(window.matchMedia).mockImplementation((media) => ({
+        ...matchMedia(media),
+        matches: media === '(max-width: 760px)',
+      }))
+      const view = await renderRemote()
+      await selectRoute(view.container, 'history')
+      fireEvent.click(view.container.querySelector('.remote-history-row--touch')!)
+      const details = await screen.findByRole('dialog', { name: copy.historyDetails })
+      forcedFailure = {
+        path: '/api/v1/history/history-1/download',
+        method: 'GET',
+        status,
+        error,
+      }
+      await act(async () =>
+        fireEvent.click(within(details).getByRole('button', { name: copy.download })),
+      )
+      expect(details.isConnected).toBe(false)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(view.container.querySelector('.remote-history-page')).toBeNull()
+      if (status === 401) {
+        const username = await screen.findByRole('textbox', { name: copy.username })
+        username.focus()
+        expect(document.activeElement).toBe(username)
+      } else {
+        expect(await screen.findByRole('heading', { name: copy.forcePasswordChange })).toBeTruthy()
+        expect(view.container.querySelector('[data-route="history"]')).toBeNull()
+      }
+    },
+  )
+
+  it('starts a restricted session on the password form without reading protected data', async () => {
+    identity = { role: 'administrator', username: 'audit-admin', mustChangePassword: true }
+    const view = render(<RemoteApp cspNonce="test-nonce" />)
+    await waitFor(() => expect(view.container.querySelector('.remote-shell')).toBeTruthy())
+    expect(requests.map(({ path }) => path)).toEqual(['/api/bootstrap', '/api/v1/session'])
+    expect(screen.getByRole('heading', { name: copy.forcePasswordChange })).toBeTruthy()
+    expect(view.container.querySelector('[data-route="accounts"]')).toBeNull()
+  })
+
+  it.each([200, 401])(
+    'discards a stale %i download and cached History after another account signs in',
+    async (status) => {
+      const view = await renderRemote()
+      await selectRoute(view.container, 'history')
+      const download = screen.getAllByRole('button', { name: `${copy.download}: report-01.txt` })[0]
+      let receive!: (response: Response) => void
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            receive = resolve
+          }),
+      )
+      fireEvent.click(download)
+      fireEvent.click(screen.getByRole('button', { name: copy.signOut }))
+      const username = await screen.findByRole('textbox', { name: copy.username })
+      historyItems = []
+      forcedFailure = {
+        path: '/api/v1/history',
+        method: 'GET',
+        status: 503,
+        error: 'request_failed',
+      }
+      fireEvent.change(username, { target: { value: 'other-admin' } })
+      fireEvent.change(view.container.querySelector('input[name="password"]')!, {
+        target: { value: 'correct-password' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: copy.signIn }))
+      await screen.findByRole('heading', { name: copy.overview })
+      await act(async () =>
+        receive(
+          status === 200
+            ? new Response(new Blob(['previous session']))
+            : jsonResponse({ error: 'authentication_required' }, 401),
+        ),
+      )
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+      expect(screen.queryByRole('tab', { name: copy.accountSignInShort })).toBeNull()
+      expect(view.container.textContent).not.toContain('report-01.txt')
+    },
+  )
+
+  it('keeps the Accounts search focused and applies only the latest query', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'accounts')
+    const search = screen.getByRole('searchbox', { name: copy.accountSearch })
+    search.focus()
+    let receive!: (response: Response) => void
+    let signal: AbortSignal | null | undefined
+    fetchMock.mockImplementationOnce((_, init) => {
+      signal = init?.signal
+      return new Promise<Response>((resolve) => {
+        receive = resolve
+      })
+    })
+    fireEvent.change(search, { target: { value: 't' } })
+    expect(document.activeElement === search).toBe(true)
+    fireEvent.change(search, { target: { value: 'test' } })
+    expect(signal?.aborted).toBe(true)
+    await waitFor(() =>
+      expect(view.container.querySelector('.remote-account-data')?.textContent).toContain(
+        'test-reader',
+      ),
+    )
+    expect(view.container.querySelector('.remote-account-data')?.textContent).not.toContain(
+      'audit-admin',
+    )
+    await act(async () => receive(jsonResponse({ error: 'authentication_required' }, 401)))
+    expect(document.activeElement === search).toBe(true)
+    expect(view.container.querySelector('.remote-account-data')?.textContent).toContain(
+      'test-reader',
+    )
+    expect(requests.some(({ path }) => path.includes('query=test'))).toBe(true)
   })
 
   it('reports download failures and returns to sign-in when the session expires', async () => {

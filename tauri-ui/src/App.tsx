@@ -90,6 +90,7 @@ import HelpPopover from './components/HelpPopover'
 import { PasswordInput } from './components/PasswordInput'
 import { useVisualViewportSafety } from './components/useVisualViewportSafety'
 import { useScrollAwareChrome } from './components/useScrollAwareChrome'
+import { useProfileRuns, type ProfileRun } from './features/profiles/useProfileRuns'
 import { useOverviewStats } from './features/overview/useOverviewStats'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
@@ -115,10 +116,8 @@ import {
   isDesktopRuntime,
   listProfiles,
   queryHistory,
-  runSyncProfile,
   startAllSyncProfiles,
   stopAllSyncProfiles,
-  stopSyncProfile,
   updateLanguage,
   updateProfile,
   updateApplicationPreferences,
@@ -142,7 +141,6 @@ import {
   type ThemePreference,
   type SyncProgressEvent,
   type SyncCopyEvent,
-  type SyncRunSummary,
 } from './services/desktop'
 import { normalizeLocale, t, type SupportedLocale } from './i18n'
 import {
@@ -401,9 +399,6 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [profileToDelete, setProfileToDelete] = useState<ProfileSummary | null>(null)
   const [isDeletingProfile, setIsDeletingProfile] = useState(false)
   const [profileDeleteFailed, setProfileDeleteFailed] = useState(false)
-  const [runningProfileId, setRunningProfileId] = useState<string | null>(null)
-  const [stoppingProfileId, setStoppingProfileId] = useState<string | null>(null)
-  const [pausedProfileIds, setPausedProfileIds] = useState<Set<string>>(() => new Set())
   const [isImportingSettings, setIsImportingSettings] = useState(false)
   const [legacyImportState, setLegacyImportState] = useState<{
     profilesImported?: number
@@ -413,11 +408,6 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     historyJsonRowsAlreadyProcessed?: number
     syncStatsImported?: boolean
     syncStatsStatus?: LegacyImportSummary['syncStatsStatus']
-    failed?: boolean
-  } | null>(null)
-  const [syncRunState, setSyncRunState] = useState<{
-    profileId: string
-    summary?: SyncRunSummary
     failed?: boolean
   } | null>(null)
   const [bridgeError, setBridgeError] = useState(false)
@@ -442,6 +432,27 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     new Map<string, { event: SyncProgressEvent; sequence: number }>(),
   )
   const syncProgressListenerReady = useRef<Promise<void>>(Promise.resolve())
+  const onProfileStopped = useCallback(async (profileId: string) => {
+    setProfiles((current) =>
+      current.map((profile) =>
+        profile.id === profileId ? { ...profile, status: 'idle' } : profile,
+      ),
+    )
+    try {
+      const [nextProfiles, nextRuntimeStatus] = await Promise.all([
+        listProfiles(),
+        getRuntimeStatus(),
+      ])
+      setProfiles(nextProfiles)
+      setRuntimeStatus(nextRuntimeStatus)
+    } catch (error) {
+      recordDiagnostic('refresh_profile_after_stop', error)
+    }
+  }, [])
+  const { runs, run, stop, updateRun, forgetRun, clearResults } = useProfileRuns(
+    syncProgressListenerReady,
+    onProfileStopped,
+  )
   const overviewRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const locale = normalizeLocale(settings?.language ?? null)
   const softwareUpdate = useSoftwareUpdateCheck(appInfo?.updateMode === 'setup')
@@ -816,13 +827,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
           event.phase === 'failed'
         ) {
           terminalRunIds.current.add(event.runId)
-          setStoppingProfileId((current) => (current === event.profileId ? null : current))
-          setPausedProfileIds((current) => {
-            const next = new Set(current)
-            if (event.phase === 'cancelled') next.add(event.profileId)
-            else next.delete(event.profileId)
-            return next
-          })
+          updateRun(event.profileId, { paused: event.phase === 'cancelled' })
           setProfiles((current) =>
             current.map((profile) =>
               profile.id === event.profileId
@@ -852,7 +857,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
       active = false
       unlisten?.()
     }
-  }, [scheduleOverviewRefresh])
+  }, [scheduleOverviewRefresh, updateRun])
 
   useEffect(() => {
     if (!isDesktopRuntime() || page !== 'overview') return
@@ -911,7 +916,9 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         Number(bulkSyncFailed) +
         Number(profileSaveFailed) +
         Number(profileDeleteFailed) +
-        Number(syncRunState?.failed === true || (syncRunState?.summary?.errors ?? 0) > 0),
+        Array.from(runs.values()).filter(
+          ({ result }) => result?.failed || (result?.summary?.errors ?? 0) > 0,
+        ).length,
     },
     {
       id: 'history',
@@ -1085,11 +1092,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     try {
       await deleteProfile(profileToDelete.id)
       setProfiles((current) => current.filter((profile) => profile.id !== profileToDelete.id))
-      setPausedProfileIds((current) => {
-        const next = new Set(current)
-        next.delete(profileToDelete.id)
-        return next
-      })
+      forgetRun(profileToDelete.id)
       setRuntimeStatus((current) =>
         current ? { ...current, profiles: Math.max(0, current.profiles - 1) } : current,
       )
@@ -1100,56 +1103,6 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
       setIsDeletingProfile(false)
     }
   }
-
-  const handleRunProfile = useCallback(async (profileId: string) => {
-    setRunningProfileId(profileId)
-    setSyncRunState(null)
-    try {
-      await syncProgressListenerReady.current
-      const summary = await runSyncProfile(profileId)
-      setSyncRunState({ profileId, summary })
-      setPausedProfileIds((current) => {
-        const next = new Set(current)
-        if (summary.cancelled) next.add(profileId)
-        else next.delete(profileId)
-        return next
-      })
-    } catch {
-      setSyncRunState({ profileId, failed: true })
-    } finally {
-      setRunningProfileId(null)
-      setStoppingProfileId(null)
-    }
-  }, [])
-
-  const handleStopProfile = useCallback(async (profileId: string) => {
-    setStoppingProfileId(profileId)
-    setSyncRunState(null)
-    try {
-      await syncProgressListenerReady.current
-      await stopSyncProfile(profileId)
-      setPausedProfileIds((current) => new Set(current).add(profileId))
-      setProfiles((current) =>
-        current.map((profile) =>
-          profile.id === profileId ? { ...profile, status: 'idle' } : profile,
-        ),
-      )
-      try {
-        const [nextProfiles, nextRuntimeStatus] = await Promise.all([
-          listProfiles(),
-          getRuntimeStatus(),
-        ])
-        setProfiles(nextProfiles)
-        setRuntimeStatus(nextRuntimeStatus)
-      } catch (error) {
-        recordDiagnostic('refresh_profile_after_stop', error)
-      }
-    } catch {
-      setSyncRunState({ profileId, failed: true })
-    } finally {
-      setStoppingProfileId((current) => (current === profileId ? null : current))
-    }
-  }, [])
 
   const refreshSyncStatus = async () => {
     const progressRequestSequence = progressEventSequence.current
@@ -1170,7 +1123,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const handleStartAllProfiles = async () => {
     setBulkSyncAction('start')
     setBulkSyncFailed(false)
-    setSyncRunState(null)
+    clearResults()
     try {
       await syncProgressListenerReady.current
       const results = await startAllSyncProfiles()
@@ -1708,10 +1661,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
                 profiles={profiles}
                 profilesLoadState={profilesLoadState}
                 profilesLoadFailed={profilesLoadFailed}
-                runningProfileId={runningProfileId}
-                stoppingProfileId={stoppingProfileId}
-                pausedProfileIds={pausedProfileIds}
-                syncRunState={syncRunState}
+                runs={runs}
                 syncProgress={syncProgress}
                 locale={locale}
                 formatLocale={settings?.formatLocale ?? undefined}
@@ -1725,8 +1675,8 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
                 onEdit={handleEditProfile}
                 onDelete={handleRequestDeleteProfile}
                 addButtonRef={profileAddButton}
-                onRun={handleRunProfile}
-                onStop={handleStopProfile}
+                onRun={run}
+                onStop={stop}
               />
             )}
             {page === 'history' && (
@@ -2076,10 +2026,7 @@ function ProfilesPage({
   profiles,
   profilesLoadState,
   profilesLoadFailed,
-  runningProfileId,
-  stoppingProfileId,
-  pausedProfileIds,
-  syncRunState,
+  runs,
   syncProgress,
   bulkSyncAction,
   bulkSyncFailed,
@@ -2099,14 +2046,7 @@ function ProfilesPage({
   profiles: ProfileSummary[]
   profilesLoadState: MetricLoadState
   profilesLoadFailed: boolean
-  runningProfileId: string | null
-  stoppingProfileId: string | null
-  pausedProfileIds: Set<string>
-  syncRunState: {
-    profileId: string
-    summary?: SyncRunSummary
-    failed?: boolean
-  } | null
+  runs: ReadonlyMap<string, ProfileRun>
   syncProgress: SyncProgressEvent[]
   bulkSyncAction: 'start' | 'stop' | null
   bulkSyncFailed: boolean
@@ -2380,21 +2320,21 @@ function ProfilesPage({
             <div className="profile-card-grid">
               {visibleProfiles.map((profile) => {
                 const progress = progressByProfile.get(profile.id)
+                const run = runs.get(profile.id)
                 const isRunning =
-                  runningProfileId === profile.id ||
+                  run?.running ||
                   (progress
                     ? ['started', 'scanning', 'copying', 'watching'].includes(progress.phase)
                     : profile.status === 'running')
-                const isPaused = pausedProfileIds.has(profile.id) && !isRunning
+                const isPaused = run?.paused === true && !isRunning
                 return (
                   <ProfileCard
                     key={profile.id}
                     profile={profile}
                     isRunning={isRunning}
                     isPaused={isPaused}
-                    isStopping={stoppingProfileId === profile.id}
-                    runDisabled={runningProfileId !== null}
-                    syncRunState={syncRunState?.profileId === profile.id ? syncRunState : null}
+                    isStopping={run?.stopping === true}
+                    syncRunState={run?.result}
                     progress={progress}
                     locale={locale}
                     formatLocale={formatLocale}
@@ -2418,7 +2358,6 @@ const ProfileCard = memo(function ProfileCard({
   isRunning,
   isPaused,
   isStopping,
-  runDisabled,
   syncRunState,
   progress,
   locale,
@@ -2432,8 +2371,7 @@ const ProfileCard = memo(function ProfileCard({
   isRunning: boolean
   isPaused: boolean
   isStopping: boolean
-  runDisabled: boolean
-  syncRunState: { summary?: SyncRunSummary; failed?: boolean } | null
+  syncRunState: ProfileRun['result']
   progress?: SyncProgressEvent
   locale: 'en' | 'vi'
   formatLocale?: string
@@ -2507,7 +2445,7 @@ const ProfileCard = memo(function ProfileCard({
             aria-label={t(locale, isPaused ? 'profile.resume_aria' : 'profile.run_aria', {
               name: profile.name,
             })}
-            disabled={runDisabled}
+            disabled={isStopping}
             onClick={() => onRun(profile.id)}
           >
             {t(locale, isPaused ? 'button.resume' : 'button.run_now')}

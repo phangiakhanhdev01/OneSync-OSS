@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::compare::{FileMetadata, hash_file};
 
+mod publication;
+
 const RECENT_EMPTY_FILE_MAX_AGE: Duration = Duration::from_secs(5);
 // Capture tools may create a zero-byte placeholder before writing the file contents.
 const EMPTY_FILE_SETTLE_WINDOW: Duration = Duration::from_secs(1);
@@ -32,6 +34,8 @@ pub struct FileSnapshot {
     attributes: u32,
     #[cfg(windows)]
     creation_time: u64,
+    #[cfg(windows)]
+    version: crate::file_boundary::FileVersion,
 }
 
 impl FileSnapshot {
@@ -50,6 +54,28 @@ impl FileSnapshot {
         self.modified
     }
 
+    // Keep the version used to make the comparison decision. Reopening by
+    // name after hashing can accidentally adopt a concurrent save as our own.
+    fn from_open_file(_file: &File, metadata: &fs::Metadata) -> io::Result<Self> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+
+            let modified = metadata.modified()?;
+            Ok(Self {
+                size: metadata.len(),
+                modified,
+                modified_ns: system_time_nanoseconds(modified),
+                attributes: metadata.file_attributes(),
+                creation_time: metadata.creation_time(),
+                version: crate::file_boundary::file_version(_file)?,
+            })
+        }
+        #[cfg(not(windows))]
+        Self::from_metadata(metadata)
+    }
+
+    #[cfg(not(windows))]
     fn from_metadata(metadata: &fs::Metadata) -> io::Result<Self> {
         let modified = metadata.modified()?;
         let modified_ns = system_time_nanoseconds(modified);
@@ -69,20 +95,7 @@ impl FileSnapshot {
             })
         }
 
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-
-            Ok(Self {
-                size: metadata.len(),
-                modified,
-                modified_ns,
-                attributes: metadata.file_attributes(),
-                creation_time: metadata.creation_time(),
-            })
-        }
-
-        #[cfg(not(any(unix, windows)))]
+        #[cfg(not(unix))]
         {
             Ok(Self {
                 size: metadata.len(),
@@ -113,48 +126,41 @@ struct TemporaryFile {
     path: PathBuf,
     #[cfg(windows)]
     file: File,
-    #[cfg(windows)]
     published: bool,
 }
 
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
-        #[cfg(windows)]
-        if !self.published {
-            crate::file_boundary::discard_staged_file(&self.file);
+        if self.published {
+            return;
         }
+        #[cfg(windows)]
+        let _ = crate::file_boundary::delete_by_handle(&self.file);
         #[cfg(not(windows))]
         let _ = fs::remove_file(&self.path);
     }
 }
 
 impl TemporaryFile {
-    fn publish(
-        self,
+    fn publish_new(
+        &mut self,
         resolved: &ResolvedDestination,
         destination: &Path,
-        replace: bool,
     ) -> io::Result<()> {
         #[cfg(windows)]
         {
-            let mut staged = self;
-            crate::file_boundary::publish_staged_file(
-                &staged.file,
-                &resolved._guard,
-                destination,
-                replace,
-            )?;
-            staged.published = true;
+            #[cfg(test)]
+            if let Some(interfere) = tests::BEFORE_RENAME.take() {
+                interfere(destination)?;
+            }
+            crate::file_boundary::rename_no_replace(&self.file, &resolved._guard, destination)?;
+            self.published = true;
             Ok(())
         }
         #[cfg(not(windows))]
         {
             let _ = resolved;
-            if replace {
-                fs::rename(&self.path, destination)
-            } else {
-                fs::hard_link(&self.path, destination)
-            }
+            fs::hard_link(&self.path, destination)
         }
     }
 }
@@ -171,6 +177,15 @@ fn is_regular_file(metadata: &fs::Metadata) -> bool {
 }
 
 pub fn snapshot_file(path: impl AsRef<Path>) -> io::Result<Option<FileSnapshot>> {
+    #[cfg(windows)]
+    let file = match crate::file_boundary::open_for_snapshot(path.as_ref()) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    #[cfg(windows)]
+    let metadata = file.metadata()?;
+    #[cfg(not(windows))]
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -184,6 +199,9 @@ pub fn snapshot_file(path: impl AsRef<Path>) -> io::Result<Option<FileSnapshot>>
         ));
     }
 
+    #[cfg(windows)]
+    return FileSnapshot::from_open_file(&file, &metadata).map(Some);
+    #[cfg(not(windows))]
     FileSnapshot::from_metadata(&metadata).map(Some)
 }
 
@@ -208,7 +226,7 @@ pub fn copy_file_atomically(
 
     let source_file = open_source(source)?;
     let source_metadata = source_file.metadata()?;
-    if FileSnapshot::from_metadata(&source_metadata)? != *expected_source {
+    if FileSnapshot::from_open_file(&source_file, &source_metadata)? != *expected_source {
         return Ok(AtomicCopyOutcome::Changed);
     }
     let (temporary, mut temporary_file) = create_temporary_file(parent)?;
@@ -244,8 +262,11 @@ pub fn copy_file_atomically(
         return Ok(AtomicCopyOutcome::Changed);
     }
 
-    temporary.publish(&resolved, destination, true)?;
-    Ok(AtomicCopyOutcome::Copied)
+    #[cfg(test)]
+    if let Some(interfere) = tests::BEFORE_PUBLISH.take() {
+        interfere(destination);
+    }
+    publication::publish(temporary, &resolved, expected_destination)
 }
 
 fn empty_source_is_stable(source: &Path, expected: &FileSnapshot) -> io::Result<bool> {
@@ -281,8 +302,9 @@ pub(crate) fn align_destination_time(
     let destination_file = open_destination_for_times(destination)?;
     let source_metadata = source_file.metadata()?;
     let destination_metadata = destination_file.metadata()?;
-    if FileSnapshot::from_metadata(&source_metadata)? != *expected_source
-        || FileSnapshot::from_metadata(&destination_metadata)? != *expected_destination
+    if FileSnapshot::from_open_file(&source_file, &source_metadata)? != *expected_source
+        || FileSnapshot::from_open_file(&destination_file, &destination_metadata)?
+            != *expected_destination
     {
         return Ok(AtomicCopyOutcome::Changed);
     }
@@ -362,10 +384,9 @@ pub fn preserve_conflict_copy_with_path(
         let prefix = truncate_utf8(name, max_prefix_bytes.min(120));
         let candidate = parent.join(format!("{prefix}{tail}"));
 
-        match fs::symlink_metadata(&candidate) {
-            Ok(metadata) => {
-                if is_regular_file(&metadata)
-                    && metadata.len() == expected_source.size
+        match snapshot_file(&candidate) {
+            Ok(Some(existing)) => {
+                if existing.size() == expected_source.size
                     && &hash_file(&candidate)? == expected_hash
                 {
                     // A new copy is verified from its staged bytes. On the reuse path,
@@ -379,15 +400,15 @@ pub fn preserve_conflict_copy_with_path(
                     {
                         return Ok(ConflictCopyOutcome::Changed);
                     }
-                    if snapshot_file(&candidate)?.as_ref()
-                        == Some(&FileSnapshot::from_metadata(&metadata)?)
-                    {
+                    if snapshot_file(&candidate)?.as_ref() == Some(&existing) {
                         return Ok(ConflictCopyOutcome::AlreadyPresent);
                     }
                 }
                 continue;
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Ok(None) => {}
+            // An occupied non-file name is not ours to replace.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => continue,
             Err(error) => return Err(error),
         }
 
@@ -395,7 +416,8 @@ pub fn preserve_conflict_copy_with_path(
             let staged = {
                 let source_file = open_source(source)?;
                 let source_metadata = source_file.metadata()?;
-                if FileSnapshot::from_metadata(&source_metadata)? != *expected_source {
+                if FileSnapshot::from_open_file(&source_file, &source_metadata)? != *expected_source
+                {
                     return Ok(ConflictCopyOutcome::Changed);
                 }
 
@@ -428,16 +450,8 @@ pub fn preserve_conflict_copy_with_path(
             let (mut temporary, source_metadata) = staged_copy
                 .take()
                 .expect("copy is staged before publication");
-            match crate::file_boundary::publish_staged_file(
-                &temporary.file,
-                &resolved._guard,
-                &candidate,
-                false,
-            ) {
-                Ok(()) => {
-                    temporary.published = true;
-                    return Ok(ConflictCopyOutcome::CreatedAt(candidate));
-                }
+            match temporary.publish_new(&resolved, &candidate) {
+                Ok(()) => return Ok(ConflictCopyOutcome::CreatedAt(candidate)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     // Keep the unchanged bytes staged for the next name.
                     staged_copy = Some((temporary, source_metadata));
@@ -696,7 +710,15 @@ fn create_temporary_file(parent: &Path) -> io::Result<(TemporaryFile, File)> {
                 return Ok((temporary, writer));
             }
             #[cfg(not(windows))]
-            Ok(file) => return Ok((TemporaryFile { path }, file)),
+            Ok(file) => {
+                return Ok((
+                    TemporaryFile {
+                        path,
+                        published: false,
+                    },
+                    file,
+                ));
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
         }
@@ -706,4 +728,163 @@ fn create_temporary_file(parent: &Path) -> io::Result<(TemporaryFile, File)> {
         io::ErrorKind::AlreadyExists,
         "could not allocate a unique temporary file",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    type Hook = fn(&Path);
+    type RenameHook = fn(&Path) -> io::Result<()>;
+    thread_local! {
+        pub(super) static BEFORE_PUBLISH: Cell<Option<Hook>> = const { Cell::new(None) };
+        pub(super) static BEFORE_RENAME: Cell<Option<RenameHook>> = const { Cell::new(None) };
+    }
+
+    struct Fixture(PathBuf);
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn race(existing: bool, before: Option<Hook>, after: Option<RenameHook>) -> Fixture {
+        let root = std::env::temp_dir().join(format!("onesync-race-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let fixture = Fixture(root.clone());
+        let source = root.join("source.txt");
+        let dest = root.join("dest");
+        fs::create_dir(&dest).unwrap();
+        let target = dest.join("report.txt");
+        fs::write(&source, b"staged data").unwrap();
+        if existing {
+            fs::write(&target, b"original").unwrap();
+        }
+        let old = snapshot_file(&target).unwrap();
+        BEFORE_PUBLISH.set(before);
+        BEFORE_RENAME.set(after);
+        let outcome = copy_file_atomically(
+            &source,
+            &dest,
+            "report.txt",
+            &snapshot_file(&source).unwrap().unwrap(),
+            old.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(outcome, AtomicCopyOutcome::Changed);
+        assert_eq!(fs::read(&source).unwrap(), b"staged data");
+        fixture
+    }
+
+    fn user_edit(target: &Path) {
+        fs::write(target, b"concurrent edit").unwrap();
+    }
+
+    #[test]
+    fn creation_after_the_last_snapshot_wins_publication() {
+        let fixture = race(false, Some(user_edit), None);
+        let dest = fixture.0.join("dest");
+        assert_eq!(
+            fs::read(dest.join("report.txt")).unwrap(),
+            b"concurrent edit"
+        );
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn edit_after_the_last_snapshot_is_not_overwritten() {
+        let fixture = race(true, Some(user_edit), None);
+        let dest = fixture.0.join("dest");
+        assert_eq!(
+            fs::read(dest.join("report.txt")).unwrap(),
+            b"concurrent edit"
+        );
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn replacement_with_the_same_size_and_timestamps_is_not_discarded() {
+        use std::os::windows::fs::FileTimesExt;
+        let fixture = race(
+            true,
+            Some(|target| {
+                let old = fs::metadata(target).unwrap();
+                let new = target.with_file_name("edit.txt");
+                fs::write(&new, b"modified").unwrap();
+                File::options()
+                    .write(true)
+                    .open(&new)
+                    .unwrap()
+                    .set_times(
+                        FileTimes::new()
+                            .set_created(old.created().unwrap())
+                            .set_modified(old.modified().unwrap()),
+                    )
+                    .unwrap();
+                fs::rename(new, target).unwrap();
+            }),
+            None,
+        );
+        let dest = fixture.0.join("dest");
+        assert_eq!(fs::read(dest.join("report.txt")).unwrap(), b"modified");
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn disappearance_after_the_last_snapshot_skips_publication() {
+        let fixture = race(true, Some(|target| fs::remove_file(target).unwrap()), None);
+        assert_eq!(fs::read_dir(fixture.0.join("dest")).unwrap().count(), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rollback_restores_the_original_if_the_competing_name_goes_away() {
+        let fixture = race(
+            true,
+            None,
+            Some(|target| {
+                assert!(!target.exists());
+                // Simulate a collision whose owner leaves before rollback.
+                Err(io::Error::from(io::ErrorKind::AlreadyExists))
+            }),
+        );
+        let dest = fixture.0.join("dest");
+        assert_eq!(fs::read(dest.join("report.txt")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn contested_publication_keeps_the_edit_and_the_displaced_original() {
+        let fixture = race(
+            true,
+            None,
+            Some(|target| {
+                assert!(!target.exists());
+                fs::write(target, b"concurrent edit")
+            }),
+        );
+        let dest = fixture.0.join("dest");
+        assert_eq!(
+            fs::read(dest.join("report.txt")).unwrap(),
+            b"concurrent edit"
+        );
+        let mut others = fs::read_dir(dest)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.file_name().unwrap() != "report.txt");
+        let recovery = others.next().unwrap();
+        assert!(
+            recovery
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".onesync-recovery-")
+        );
+        assert_eq!(fs::read(recovery).unwrap(), b"original");
+        assert!(others.next().is_none());
+    }
 }

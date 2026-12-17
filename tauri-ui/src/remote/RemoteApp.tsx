@@ -33,6 +33,21 @@ import {
 } from '@/components/ui/card'
 import { Field as ShadcnField, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  parseJsonResponse,
+  jsonBody,
+  readStartup,
+  requestJson,
+  optionalPageData,
+  useSessionRequests,
+  type ApiError,
+  type RemoteRole,
+  type RemoteBootstrap,
+  type RemoteIdentity,
+  type RemoteSession,
+  type SessionFailure,
+  type SessionRequests,
+} from './session'
 import { PairingCodeInput } from './PairingCodeInput'
 import type { RemoteApplication, RemoteLocale, RemoteTheme } from './application-types'
 import { HelpPopover } from './components/RemoteHelpPopover'
@@ -145,12 +160,6 @@ type RemotePage =
 
 type AuthMode = 'account' | 'guest' | 'register'
 
-type RemoteRole = 'guest' | 'administrator' | 'standard_user'
-type ApiError = Error & { code: string; status: number }
-
-type RemoteBootstrap = { administratorExists: boolean; selfRegistrationEnabled: boolean }
-type RemoteIdentity = { role: RemoteRole; username: string | null; mustChangePassword: boolean }
-type RemoteSession<T = RemoteIdentity> = { identity: T }
 type RemoteProfileList = { profiles: RemoteProfile[] }
 type RemoteProfile = {
   id: string
@@ -387,75 +396,6 @@ function clearRemoteHistoryColumnWidths(table: HTMLTableElement) {
   table.style.removeProperty('table-layout')
 }
 
-const readDeadlineMs = 10000
-
-async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
-  // Scope deadlines to JSON reads. Never replay an ambiguous mutation.
-  if ((options.method ?? 'GET').toUpperCase() !== 'GET') {
-    return fetchJson<T>(path, options)
-  }
-  const parent = options.signal
-  const controller = new AbortController()
-  const { signal } = controller
-  const cancel = () => controller.abort(parent?.reason)
-  if (parent?.aborted) cancel()
-  if (signal.aborted) throw signal.reason
-  parent?.addEventListener('abort', cancel, { once: true })
-  const deadline = window.setTimeout(() => {
-    controller.abort(new DOMException('LAN read timed out', 'TimeoutError'))
-  }, readDeadlineMs)
-  let reject: () => void = () => {}
-  const aborted = new Promise<never>((_, fail) => {
-    reject = () => fail(signal.reason)
-    signal.addEventListener('abort', reject, { once: true })
-  })
-  try {
-    // The read includes both headers and body; release the caller even if
-    // the transport never settles in response to cancellation.
-    return await Promise.race([fetchJson<T>(path, { ...options, signal }), aborted])
-  } finally {
-    window.clearTimeout(deadline)
-    signal.removeEventListener('abort', reject)
-    parent?.removeEventListener('abort', cancel)
-  }
-}
-
-async function fetchJson<T>(path: string, options: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...options,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'content-type': 'application/json', ...options.headers },
-  })
-  let data: { error?: string } | null = null
-  try {
-    data = (await response.json()) as { error?: string }
-  } catch {
-    data = null
-  }
-  if (!response.ok) {
-    const code = data?.error ?? 'request_failed'
-    throw Object.assign(new Error(code), { code, status: response.status }) as ApiError
-  }
-  return data as T
-}
-
-function readStartup(signal: AbortSignal) {
-  return Promise.all([
-    requestJson<RemoteBootstrap>('/api/bootstrap', { signal }),
-    requestJson<RemoteSession<RemoteIdentity | null>>('/api/v1/session', { signal }).catch(
-      (error: unknown) => {
-        if ((error as Partial<ApiError>).status === 401) return { identity: null }
-        throw error
-      },
-    ),
-  ])
-}
-
-function jsonBody(value: unknown): RequestInit {
-  return { method: 'POST', body: JSON.stringify(value) }
-}
-
 function formatNumber(value: number, locale: string): string {
   return new Intl.NumberFormat(locale).format(Number(value) || 0)
 }
@@ -605,13 +545,6 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [locale, setLocale] = useState<RemoteLocale>(storedLocale)
   const copy = useMemo(() => getRemoteCopy(locale === 'vi'), [locale])
   const themeMedia = useRef<MediaQueryList | null>(null)
-  const pageRequest = useRef<AbortController | null>(null)
-  const currentPage = useRef<RemotePage>('overview')
-  const loadPageRef = useRef<(target: RemotePage, options?: LoadOptions) => Promise<void>>(
-    async () => {},
-  )
-  const navRef = useRef<HTMLElement | null>(null)
-
   const [theme, setTheme] = useState<RemoteTheme>(storedTheme)
   const [isSystemDark, setIsSystemDark] = useState(false)
   const [identity, setIdentity] = useState<RemoteIdentity | null>(null)
@@ -626,7 +559,288 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [authError, setAuthError] = useState('')
   const [authUsername, setAuthUsername] = useState('')
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false)
-  const [page, setPage] = useState<RemotePage>('overview')
+  const isDark = theme === 'dark' || (theme === 'system' && isSystemDark)
+
+  useEffect(() => {
+    document.documentElement.lang = locale
+    themeMedia.current = window.matchMedia('(prefers-color-scheme: dark)')
+    setIsSystemDark(themeMedia.current.matches)
+    const updateSystemTheme = (event: MediaQueryListEvent) => setIsSystemDark(event.matches)
+    themeMedia.current.addEventListener?.('change', updateSystemTheme)
+    return () => themeMedia.current?.removeEventListener?.('change', updateSystemTheme)
+  }, [locale])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('onesync.remote.theme', theme)
+    } catch {
+      /* Keep this browser's active theme. */
+    }
+  }, [theme])
+
+  useEffect(() => {
+    const root = document.documentElement
+    const previousTheme = root.getAttribute('data-theme')
+    const currentTheme = isDark ? 'dark' : 'light'
+    root.setAttribute('data-theme', currentTheme)
+
+    return () => {
+      if (root.getAttribute('data-theme') !== currentTheme) return
+      if (previousTheme === null) root.removeAttribute('data-theme')
+      else root.setAttribute('data-theme', previousTheme)
+    }
+  }, [isDark])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('onesync.remote.language', locale)
+    } catch {
+      /* Keep this browser's active language. */
+    }
+  }, [locale])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void readStartup(signal)
+      .then(([nextBootstrap, session]) => {
+        if (signal.aborted) return
+        setBootstrap(nextBootstrap)
+        setIdentity(session.identity)
+        setAuthOpen(false)
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted)
+          setBootstrapError((error as Partial<ApiError>).code ?? 'request_failed')
+      })
+      .finally(() => {
+        if (!signal.aborted) setIsBootstrapping(false)
+        controller.abort()
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!bootstrapError || identity) return
+    let pending: AbortController | null = null
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || pending) return
+      const controller = new AbortController()
+      pending = controller
+      const { signal } = controller
+      void readStartup(signal)
+        .then(([nextBootstrap, session]) => {
+          if (signal.aborted) return
+          setBootstrap(nextBootstrap)
+          setIdentity(session.identity)
+          setAuthOpen(false)
+          window.clearInterval(timer)
+          setBootstrapError('')
+        })
+        .catch(() => {
+          // Keep the localized error visible and retry while this tab is active.
+        })
+        .finally(() => {
+          controller.abort()
+          pending = null
+        })
+    }, 5000)
+    return () => {
+      pending?.abort()
+      window.clearInterval(timer)
+    }
+  }, [bootstrapError, identity])
+
+  const changeTheme = (value: string) => {
+    if (value === 'system' || value === 'light' || value === 'dark') setTheme(value)
+  }
+
+  const returnToSession = () => {
+    setAuthOpen(false)
+    setAuthError('')
+  }
+
+  const endSession = useCallback((reason: SessionFailure | 'logout') => {
+    if (reason === 'restricted') {
+      setIdentity((current) => current && { ...current, mustChangePassword: true })
+      return
+    }
+    setIdentity(null)
+    setAuthOpen(false)
+    setAuthMode('account')
+    setAuthUsername('')
+    setAuthError(reason === 'expired' ? 'authentication_required' : '')
+  }, [])
+
+  const signOut = async () => {
+    endSession('logout')
+    setIsSubmittingAuth(true)
+    try {
+      await requestJson('/api/logout', { method: 'POST' })
+    } catch {
+      /* The local view still signs out when the host closes. */
+    } finally {
+      setIsSubmittingAuth(false)
+    }
+  }
+
+  const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (isSubmittingAuth) return
+    const values = Object.fromEntries(new FormData(event.currentTarget))
+    setAuthUsername(typeof values.username === 'string' ? values.username : '')
+    setAuthError('')
+    setIsSubmittingAuth(true)
+    try {
+      if (authMode === 'guest') {
+        const parsed = pairingSchema.safeParse(values)
+        if (!parsed.success) return setAuthError('pairing_code_invalid')
+        await requestJson('/api/pair', jsonBody(parsed.data))
+      } else if (authMode === 'register') {
+        const parsed = registrationSchema.safeParse(values)
+        if (!parsed.success) {
+          const fields = parsed.error.issues.map((issue) => issue.path[0])
+          if (fields.includes('username')) return setAuthError('account_username_invalid')
+          if (fields.includes('password')) return setAuthError('account_password_invalid')
+          if (fields.includes('confirmPassword')) {
+            setAuthError('password_confirmation_mismatch')
+            const input = event.currentTarget.elements.namedItem('confirmPassword')
+            if (input instanceof HTMLInputElement) input.focus()
+          }
+          return
+        }
+        const { username, password } = parsed.data
+        await requestJson('/api/register', jsonBody({ username, password }))
+      } else {
+        const parsed = loginSchema.safeParse(values)
+        if (!parsed.success) return setAuthError('account_credentials_invalid')
+        await requestJson('/api/login', jsonBody(parsed.data))
+      }
+      // The server has already changed the cookie. Don't offer to return to
+      // the former account if the session read fails.
+      setIdentity(null)
+      const session = await requestJson<RemoteSession>('/api/v1/session')
+      setIdentity(session.identity)
+      setAuthOpen(false)
+      setAuthError('')
+      setAuthUsername('')
+    } catch (error) {
+      setAuthError((error as Partial<ApiError>).code ?? 'request_failed')
+    } finally {
+      setIsSubmittingAuth(false)
+    }
+  }
+
+  const switchSession = () => {
+    setAuthOpen(true)
+    setAuthMode(identity?.role === 'guest' ? 'guest' : 'account')
+    setAuthError('')
+  }
+
+  return (
+    <ThemeScope className="remote-provider" dark={isDark}>
+      <Notifications dark={isDark} label={copy.notifications} />
+      {isBootstrapping ? (
+        <main className="remote-auth-shell">
+          <BrandMark />
+          <Spinner label={copy.secure} />
+        </main>
+      ) : bootstrapError ? (
+        <main className="remote-auth-shell">
+          <BrandMark />
+          <MessageBar intent="error">
+            <MessageBarBody>
+              {errorMessage(bootstrapError, copy)}
+              <br />
+              {copy.automaticRetry}
+            </MessageBarBody>
+          </MessageBar>
+        </main>
+      ) : !identity || authOpen ? (
+        <AuthenticationView
+          bootstrap={bootstrap}
+          copy={copy}
+          cspNonce={cspNonce}
+          error={authError}
+          identity={identity}
+          isSubmitting={isSubmittingAuth}
+          mode={authMode}
+          onModeChange={(mode) => {
+            setAuthMode(mode)
+            setAuthError('')
+          }}
+          onConfirmationEdit={() =>
+            setAuthError((current) => (current === 'password_confirmation_mismatch' ? '' : current))
+          }
+          onReturn={returnToSession}
+          onSubmit={handleAuthSubmit}
+          onUsernameChange={setAuthUsername}
+          username={authUsername}
+        />
+      ) : (
+        <RemoteWorkspace
+          key={JSON.stringify([identity.username, identity.role, identity.mustChangePassword])}
+          identity={identity}
+          bootstrap={bootstrap}
+          setBootstrap={setBootstrap}
+          onSessionFailure={endSession}
+          setIdentity={setIdentity}
+          switchSession={switchSession}
+          signOut={signOut}
+          cspNonce={cspNonce}
+          copy={copy}
+          locale={locale}
+          setLocale={setLocale}
+          theme={theme}
+          isDark={isDark}
+          changeTheme={changeTheme}
+        />
+      )}
+    </ThemeScope>
+  )
+}
+
+function RemoteWorkspace({
+  identity,
+  bootstrap,
+  setBootstrap,
+  onSessionFailure,
+  setIdentity,
+  switchSession,
+  signOut,
+  cspNonce,
+  copy,
+  locale,
+  setLocale,
+  theme,
+  isDark,
+  changeTheme,
+}: {
+  identity: RemoteIdentity
+  bootstrap: RemoteBootstrap
+  setBootstrap: (bootstrap: RemoteBootstrap) => void
+  onSessionFailure: (failure: SessionFailure) => void
+  setIdentity: (identity: RemoteIdentity) => void
+  switchSession: () => void
+  signOut: () => Promise<void>
+  cspNonce: string
+  copy: RemoteCopy
+  locale: RemoteLocale
+  setLocale: (locale: RemoteLocale) => void
+  theme: RemoteTheme
+  isDark: boolean
+  changeTheme: (value: string) => void
+}) {
+  const api = useSessionRequests(onSessionFailure)
+  const handleProtectedError = api.handleError
+  const pageRequest = useRef<AbortController | null>(null)
+  const currentPage = useRef<RemotePage>('overview')
+  const loadPageRef = useRef<(target: RemotePage, options?: LoadOptions) => Promise<void>>(
+    async () => {},
+  )
+  const navRef = useRef<HTMLElement | null>(null)
+
+  const [page, setPage] = useState<RemotePage>(identity.mustChangePassword ? 'account' : 'overview')
   const isPaginatedPage = page === 'history' || page === 'profiles' || page === 'accounts'
   const isScrollChromeHidden = useScrollAwareChrome('.remote-shell', page, { overlay: true })
   const [chromeHeader, setChromeHeader] = useState<HTMLElement | null>(null)
@@ -738,7 +952,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
       document.removeEventListener('touchcancel', onTouchEnd, true)
     }
   }, [isPaginatedPage, isScrollChromeHidden, isScrollLayoutExpanded, page])
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(!identity.mustChangePassword)
   const [pageError, setPageError] = useState('')
   const [pageReadTimedOut, setPageReadTimedOut] = useState(false)
   const pageReadTimedOutRef = useRef(false)
@@ -777,8 +991,6 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [overviewRefreshError, setOverviewRefreshError] = useState(false)
 
   const navIsCollapsed = navCollapsed && !isHorizontalNavigation
-  const isDark = theme === 'dark' || (theme === 'system' && isSystemDark)
-
   // LAN formatting follows this browser's selected language, not fetched host settings.
   const numberLocale = locale === 'vi' ? 'vi-VN' : 'en-US'
   const currentPageTitle =
@@ -801,50 +1013,12 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const { notify } = useNotifications()
 
   useEffect(() => {
-    document.documentElement.lang = locale
-    themeMedia.current = window.matchMedia('(prefers-color-scheme: dark)')
-    setIsSystemDark(themeMedia.current.matches)
-    const updateSystemTheme = (event: MediaQueryListEvent) => setIsSystemDark(event.matches)
-    themeMedia.current.addEventListener?.('change', updateSystemTheme)
-    return () => themeMedia.current?.removeEventListener?.('change', updateSystemTheme)
-  }, [locale])
-
-  useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)')
     const updateNavigationMode = () => setIsHorizontalNavigation(query.matches)
     updateNavigationMode()
     query.addEventListener?.('change', updateNavigationMode)
     return () => query.removeEventListener?.('change', updateNavigationMode)
   }, [])
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('onesync.remote.theme', theme)
-    } catch {
-      /* Keep this browser's active theme. */
-    }
-  }, [theme])
-
-  useEffect(() => {
-    const root = document.documentElement
-    const previousTheme = root.getAttribute('data-theme')
-    const currentTheme = isDark ? 'dark' : 'light'
-    root.setAttribute('data-theme', currentTheme)
-
-    return () => {
-      if (root.getAttribute('data-theme') !== currentTheme) return
-      if (previousTheme === null) root.removeAttribute('data-theme')
-      else root.setAttribute('data-theme', previousTheme)
-    }
-  }, [isDark])
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('onesync.remote.language', locale)
-    } catch {
-      /* Keep this browser's active language. */
-    }
-  }, [locale])
 
   useEffect(() => {
     try {
@@ -900,46 +1074,11 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
     previous?.abort()
   }, [])
 
-  useEffect(() => cancelPageRead, [cancelPageRead])
+  useLayoutEffect(() => cancelPageRead, [cancelPageRead])
 
   useEffect(() => {
     currentPage.current = page
   }, [page])
-
-  const refreshSession = useCallback(async () => {
-    const response = await requestJson<RemoteSession>('/api/v1/session')
-    setIdentity(response.identity)
-    setAuthOpen(false)
-    return response.identity
-  }, [])
-
-  const handleProtectedError = useCallback(
-    (error: unknown) => {
-      const apiError = error as Partial<ApiError>
-      if (apiError.status === 401) {
-        cancelPageRead()
-        setIsLoading(false)
-        setPageError('')
-        setIdentity(null)
-        setAuthOpen(false)
-        setAuthMode('account')
-        setPage('overview')
-        setAuthError('authentication_required')
-        return true
-      }
-      if (apiError.status === 403 && apiError.code === 'password_change_required') {
-        cancelPageRead()
-        setIsLoading(false)
-        setPageError('')
-        setIdentity((current) => (current ? { ...current, mustChangePassword: true } : current))
-        setPage('account')
-        setAuthOpen(false)
-        return true
-      }
-      return false
-    },
-    [cancelPageRead],
-  )
 
   const historyQuery = useCallback(
     (filters: HistoryFilters) => {
@@ -994,7 +1133,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const loadPage = useCallback(
     async (target: RemotePage, options: LoadOptions = {}) => {
       const silent = options.silent === true
-      if (silent && pageRequest.current && target !== 'history') return
+      if (options.background && pageRequest.current) return
       pageRequest.current?.abort()
       const controller = new AbortController()
       pageRequest.current = controller
@@ -1007,19 +1146,17 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
       }
       try {
         if (target === 'overview') {
-          const [overviewResult, recentResult] = await Promise.allSettled([
+          const [overviewResult, recentResult] = await Promise.all([
             requestJson<RemoteOverview>('/api/v1/overview', { signal }),
             requestJson<RemoteHistoryPage>(
               `/api/v1/history?page=1&limit=${remoteRecentActivityLimit}`,
               { signal },
-            ),
+            ).catch(optionalPageData),
           ])
-          if (overviewResult.status === 'rejected') throw overviewResult.reason
           if (pageRequest.current !== controller) return
-          setOverview(overviewResult.value)
-          if (recentResult.status === 'fulfilled')
-            setRecentHistory(recentResult.value.items.slice(0, remoteRecentActivityLimit))
-          setOverviewRefreshError(recentResult.status === 'rejected')
+          setOverview(overviewResult)
+          if (recentResult) setRecentHistory(recentResult.items.slice(0, remoteRecentActivityLimit))
+          setOverviewRefreshError(!recentResult)
         } else if (target === 'profiles') {
           const result = await requestJson<RemoteProfileList>('/api/v1/profiles', {
             signal,
@@ -1027,15 +1164,14 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           if (pageRequest.current === controller) setProfiles(result.profiles)
         } else if (target === 'history') {
           const filters = { ...historyFilters, ...options.history }
-          const [historyResult, profileResult] = await Promise.allSettled([
+          const [historyResult, profileResult] = await Promise.all([
             requestJson<RemoteHistoryPage>(`/api/v1/history?${historyQuery(filters)}`, { signal }),
-            requestJson<RemoteProfileList>('/api/v1/profiles', { signal }),
+            requestJson<RemoteProfileList>('/api/v1/profiles', { signal }).catch(optionalPageData),
           ])
-          if (historyResult.status === 'rejected') throw historyResult.reason
           if (pageRequest.current !== controller) return
-          setHistory(historyResult.value)
+          setHistory(historyResult)
           setHistoryRefreshError('')
-          if (profileResult.status === 'fulfilled') setProfiles(profileResult.value.profiles)
+          if (profileResult) setProfiles(profileResult.profiles)
         } else if (target === 'settings' || target === 'about') {
           const result = await requestJson<RemoteApplication>('/api/v1/application', { signal })
           if (pageRequest.current === controller) {
@@ -1059,6 +1195,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           setPageError('')
         }
       } catch (error) {
+        controller.abort()
         if (pageRequest.current === controller && !handleProtectedError(error)) {
           const code = (error as Partial<ApiError>).code ?? 'request_failed'
           if (options.background) {
@@ -1084,61 +1221,11 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   }, [loadPage])
 
   useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    void readStartup(signal)
-      .then(([nextBootstrap, session]) => {
-        if (signal.aborted) return
-        setBootstrap(nextBootstrap)
-        setIdentity(session.identity)
-        setAuthOpen(false)
-        if (session.identity) void loadPageRef.current('overview')
-      })
-      .catch((error: unknown) => {
-        if (!signal.aborted)
-          setBootstrapError((error as Partial<ApiError>).code ?? 'request_failed')
-      })
-      .finally(() => {
-        if (!signal.aborted) setIsBootstrapping(false)
-        controller.abort()
-      })
-    return () => controller.abort()
-  }, [])
+    if (!identity.mustChangePassword) void loadPageRef.current('overview')
+  }, [identity.mustChangePassword])
 
   useEffect(() => {
-    if (!bootstrapError || identity) return
-    let pending: AbortController | null = null
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible' || pending) return
-      const controller = new AbortController()
-      pending = controller
-      const { signal } = controller
-      void readStartup(signal)
-        .then(([nextBootstrap, session]) => {
-          if (signal.aborted) return
-          setBootstrap(nextBootstrap)
-          setIdentity(session.identity)
-          setAuthOpen(false)
-          window.clearInterval(timer)
-          setBootstrapError('')
-          if (session.identity) void loadPageRef.current('overview')
-        })
-        .catch(() => {
-          // Keep the localized error visible and retry while this tab is active.
-        })
-        .finally(() => {
-          controller.abort()
-          pending = null
-        })
-    }, 5000)
-    return () => {
-      pending?.abort()
-      window.clearInterval(timer)
-    }
-  }, [bootstrapError, identity])
-
-  useEffect(() => {
-    if (!identity || page === 'account' || identity.mustChangePassword) return
+    if (page === 'account' || identity.mustChangePassword) return
     const timer = window.setInterval(() => {
       if (
         document.visibilityState !== 'visible' ||
@@ -1151,87 +1238,13 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
     return () => window.clearInterval(timer)
   }, [identity, page])
 
-  const changeTheme = (value: string) => {
-    if (value === 'system' || value === 'light' || value === 'dark') setTheme(value)
-  }
-
   const changePage = (nextPage: RemotePage) => {
+    if (identity.mustChangePassword && nextPage !== 'account') return
     if (nextPage === 'accounts' && identity?.role !== 'administrator') return
     currentPage.current = nextPage
     setPage(nextPage)
     setPageError('')
     void loadPage(nextPage)
-  }
-
-  const returnToSession = () => {
-    setAuthOpen(false)
-    setAuthError('')
-    if (identity) void loadPage(page)
-  }
-
-  const signOut = async () => {
-    try {
-      await requestJson('/api/logout', { method: 'POST' })
-    } catch {
-      /* The local view still signs out when the host closes. */
-    }
-    cancelPageRead()
-    setIsLoading(false)
-    setPageError('')
-    setIdentity(null)
-    setAuthOpen(false)
-    setAuthMode('account')
-    setAuthError('')
-    setPage('overview')
-  }
-
-  const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const values = Object.fromEntries(new FormData(event.currentTarget))
-    setAuthUsername(typeof values.username === 'string' ? values.username : '')
-    setAuthError('')
-    setIsSubmittingAuth(true)
-    try {
-      if (authMode === 'guest') {
-        const parsed = pairingSchema.safeParse(values)
-        if (!parsed.success) return setAuthError('pairing_code_invalid')
-        await requestJson('/api/pair', jsonBody(parsed.data))
-      } else if (authMode === 'register') {
-        const parsed = registrationSchema.safeParse(values)
-        if (!parsed.success) {
-          const fields = parsed.error.issues.map((issue) => issue.path[0])
-          if (fields.includes('username')) return setAuthError('account_username_invalid')
-          if (fields.includes('password')) return setAuthError('account_password_invalid')
-          if (fields.includes('confirmPassword')) {
-            setAuthError('password_confirmation_mismatch')
-            const input = event.currentTarget.elements.namedItem('confirmPassword')
-            if (input instanceof HTMLInputElement) input.focus()
-          }
-          return
-        }
-        const { username, password } = parsed.data
-        await requestJson('/api/register', jsonBody({ username, password }))
-      } else {
-        const parsed = loginSchema.safeParse(values)
-        if (!parsed.success) return setAuthError('account_credentials_invalid')
-        await requestJson('/api/login', jsonBody(parsed.data))
-      }
-      const session = await refreshSession()
-      setAuthError('')
-      setPage('overview')
-      await loadPage('overview')
-      void session
-    } catch (error) {
-      setAuthError((error as Partial<ApiError>).code ?? 'request_failed')
-    } finally {
-      setIsSubmittingAuth(false)
-    }
-  }
-
-  const switchSession = () => {
-    setAuthOpen(true)
-    setAuthMode(identity?.role === 'guest' ? 'guest' : 'account')
-    setAuthError('')
   }
 
   const onPageChange = (nextPage: number) => {
@@ -1339,9 +1352,9 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
     },
   ]
 
-  const navigate = (nextPage: RemotePage) => {
-    changePage(nextPage)
-  }
+  const navigation = identity.mustChangePassword
+    ? pageNavigation.filter(({ id }) => id === 'account')
+    : pageNavigation
 
   const pageCount =
     page === 'history'
@@ -1351,6 +1364,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
         : page === 'profiles'
           ? visibleProfiles.count
           : 1
+
   return (
     <>
       <style nonce={cspNonce}>
@@ -1359,452 +1373,406 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
             ? `.remote-shell--overlay-chrome { --remote-measured-header-height: ${chromeHeight}px; }`
             : '')}
       </style>
-      <ThemeScope className="remote-provider" dark={isDark}>
-        <Notifications dark={isDark} label={copy.notifications} />
-        {isBootstrapping ? (
-          <main className="remote-auth-shell">
-            <BrandMark />
-            <Spinner label={copy.secure} />
-          </main>
-        ) : bootstrapError ? (
-          <main className="remote-auth-shell">
-            <BrandMark />
-            <MessageBar intent="error">
-              <MessageBarBody>
-                {errorMessage(bootstrapError, copy)}
-                <br />
-                {copy.automaticRetry}
-              </MessageBarBody>
-            </MessageBar>
-          </main>
-        ) : !identity || authOpen ? (
-          <AuthenticationView
-            bootstrap={bootstrap}
-            copy={copy}
-            cspNonce={cspNonce}
-            error={authError}
-            identity={identity}
-            isSubmitting={isSubmittingAuth}
-            mode={authMode}
-            onModeChange={(mode) => {
-              setAuthMode(mode)
-              setAuthError('')
-            }}
-            onConfirmationEdit={() =>
-              setAuthError((current) =>
-                current === 'password_confirmation_mismatch' ? '' : current,
-              )
-            }
-            onReturn={returnToSession}
-            onSubmit={handleAuthSubmit}
-            onUsernameChange={setAuthUsername}
-            username={authUsername}
-          />
-        ) : (
-          <SidebarProvider
-            open={!navIsCollapsed}
-            keyboardShortcut={false}
-            className={`remote-shell remote-shell--overlay-chrome${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}`}
-            data-theme={isDark ? 'dark' : 'light'}
-            data-scroll-hidden={isScrollChromeHidden}
-            data-scroll-expanded={isScrollLayoutExpanded}
+      <SidebarProvider
+        open={!navIsCollapsed}
+        keyboardShortcut={false}
+        className={`remote-shell remote-shell--overlay-chrome${navIsCollapsed ? ' remote-shell--nav-collapsed' : ''}`}
+        data-theme={isDark ? 'dark' : 'light'}
+        data-scroll-hidden={isScrollChromeHidden}
+        data-scroll-expanded={isScrollLayoutExpanded}
+      >
+        <a className="remote-skip-link" href="#remote-content">
+          {copy.skipToContent}
+        </a>
+        <Sidebar
+          collapsible="none"
+          className="onesync-nav-surface remote-sidebar w-full"
+          inert={isScrollChromeHidden}
+          role="complementary"
+          aria-label={copy.workspace}
+          data-state={navIsCollapsed ? 'collapsed' : 'expanded'}
+        >
+          <SidebarHeader className="remote-sidebar__brand">
+            <BrandMark compact={navIsCollapsed} />
+            <Button
+              appearance="subtle"
+              icon={navIsCollapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />}
+              aria-label={navIsCollapsed ? copy.expandNavigation : copy.collapseNavigation}
+              aria-expanded={!navIsCollapsed}
+              onClick={() => setNavCollapsed((current) => !current)}
+            />
+          </SidebarHeader>
+          <div
+            className="remote-primary-nav-viewport"
+            data-scroll-before={navCanScrollStart}
+            data-scroll-after={navCanScrollEnd}
           >
-            <a className="remote-skip-link" href="#remote-content">
-              {copy.skipToContent}
-            </a>
-            <Sidebar
-              collapsible="none"
-              className="onesync-nav-surface remote-sidebar w-full"
-              inert={isScrollChromeHidden}
-              role="complementary"
-              aria-label={copy.workspace}
-              data-state={navIsCollapsed ? 'collapsed' : 'expanded'}
-            >
-              <SidebarHeader className="remote-sidebar__brand">
-                <BrandMark compact={navIsCollapsed} />
-                <Button
-                  appearance="subtle"
-                  icon={navIsCollapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />}
-                  aria-label={navIsCollapsed ? copy.expandNavigation : copy.collapseNavigation}
-                  aria-expanded={!navIsCollapsed}
-                  onClick={() => setNavCollapsed((current) => !current)}
-                />
-              </SidebarHeader>
-              <div
-                className="remote-primary-nav-viewport"
-                data-scroll-before={navCanScrollStart}
-                data-scroll-after={navCanScrollEnd}
-              >
-                <nav ref={navRef} className="remote-primary-nav" aria-label={copy.workspace}>
-                  <SidebarMenu className="remote-nav-menu" role="list">
-                    {pageNavigation.map((item) => {
-                      const active = item.id === page
-                      return (
-                        <SidebarMenuItem key={item.id} className="remote-nav-menu__item">
-                          <SidebarMenuButton
-                            type="button"
-                            className="onesync-nav-item remote-nav-item"
-                            data-route={item.id}
-                            isActive={active}
-                            aria-current={active ? 'page' : undefined}
-                            aria-label={navIsCollapsed ? item.label : undefined}
-                            onFocus={({ currentTarget: button }) => {
-                              window.requestAnimationFrame(() => {
-                                const navigation = navRef.current
-                                if (
-                                  navigation &&
-                                  document.activeElement === button &&
-                                  button.matches(':focus-visible')
-                                ) {
-                                  revealNavigationItem(navigation, button)
-                                }
-                              })
-                            }}
-                            onClick={() => navigate(item.id)}
-                          >
-                            <span className="onesync-nav-icon" aria-hidden="true">
-                              {active ? item.selectedIcon : item.icon}
-                            </span>
-                            <span className="remote-nav-item__label">
-                              {navIsCollapsed ? '' : item.label}
-                            </span>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )
-                    })}
-                  </SidebarMenu>
-                </nav>
-                <span className="remote-nav-cue remote-nav-cue--start" aria-hidden="true">
-                  <ChevronLeft />
-                </span>
-                <span className="remote-nav-cue remote-nav-cue--end" aria-hidden="true">
-                  <ChevronRight />
-                </span>
-              </div>
-              <SidebarFooter className="remote-sidebar__footer">
-                <span className="remote-status-dot" aria-hidden="true" />
-                {!navCollapsed && <span>{copy.online}</span>}
-              </SidebarFooter>
-            </Sidebar>
-            <main className="remote-main">
-              <header ref={setChromeHeader} className="remote-header" inert={isScrollChromeHidden}>
-                <div className="remote-header__title">
-                  <h1 tabIndex={-1}>{currentPageTitle}</h1>
-                </div>
-                <div className="remote-header__actions">
-                  <div className="remote-user">
-                    <Avatar name={identity.username ?? copy.guest} size={32} />
-                    {identity.role !== 'guest' && <span>{identity.username}</span>}
-                  </div>
-                  <Badge
-                    appearance="tint"
-                    color={identity.role === 'administrator' ? 'brand' : 'informative'}
-                  >
-                    {roleLabel(identity.role, copy)}
-                  </Badge>
-                  <div className="remote-account-actions">
-                    <Button appearance="subtle" onClick={switchSession}>
-                      {identity.role === 'guest' ? copy.pairAnother : copy.switchAccount}
-                    </Button>
-                    <Button appearance="subtle" onClick={() => void signOut()}>
-                      {copy.signOut}
-                    </Button>
-                  </div>
-                  <Menu>
-                    <MenuTrigger disableButtonEnhancement>
-                      <Button
-                        appearance="subtle"
-                        className="remote-account-menu-trigger"
-                        aria-label={copy.accountActions}
+            <nav ref={navRef} className="remote-primary-nav" aria-label={copy.workspace}>
+              <SidebarMenu className="remote-nav-menu" role="list">
+                {navigation.map((item) => {
+                  const active = item.id === page
+                  return (
+                    <SidebarMenuItem key={item.id} className="remote-nav-menu__item">
+                      <SidebarMenuButton
+                        type="button"
+                        className="onesync-nav-item remote-nav-item"
+                        data-route={item.id}
+                        isActive={active}
+                        aria-current={active ? 'page' : undefined}
+                        aria-label={navIsCollapsed ? item.label : undefined}
+                        onFocus={({ currentTarget: button }) => {
+                          window.requestAnimationFrame(() => {
+                            const navigation = navRef.current
+                            if (
+                              navigation &&
+                              document.activeElement === button &&
+                              button.matches(':focus-visible')
+                            ) {
+                              revealNavigationItem(navigation, button)
+                            }
+                          })
+                        }}
+                        onClick={() => changePage(item.id)}
                       >
-                        <Avatar name={identity.username ?? copy.guest} size={32} />
-                        <ChevronDownRegular aria-hidden="true" />
-                      </Button>
-                    </MenuTrigger>
-                    <MenuPopover className="remote-account-menu-popover">
-                      <div className="remote-account-menu-identity flex min-w-0 items-center gap-2.5 p-3 [border-bottom:1px_solid_var(--border)]">
-                        <Avatar name={identity.username ?? copy.guest} size={32} />
-                        <div>
-                          <Text weight="semibold">{identity.username ?? copy.guest}</Text>
-                          <Badge
-                            appearance="tint"
-                            color={identity.role === 'administrator' ? 'brand' : 'informative'}
-                          >
-                            {roleLabel(identity.role, copy)}
-                          </Badge>
-                        </div>
-                      </div>
-                      <MenuList>
-                        <MenuItem onClick={switchSession}>
-                          {identity.role === 'guest' ? copy.pairAnother : copy.switchAccount}
-                        </MenuItem>
-                        <MenuItem onClick={() => void signOut()}>{copy.signOut}</MenuItem>
-                      </MenuList>
-                    </MenuPopover>
-                  </Menu>
-                </div>
-              </header>
-              <section
-                id="remote-content"
-                className={`remote-content${isPaginatedPage ? ' remote-content--paginated' : ''}`}
-                aria-live="polite"
+                        <span className="onesync-nav-icon" aria-hidden="true">
+                          {active ? item.selectedIcon : item.icon}
+                        </span>
+                        <span className="remote-nav-item__label">
+                          {navIsCollapsed ? '' : item.label}
+                        </span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )
+                })}
+              </SidebarMenu>
+            </nav>
+            <span className="remote-nav-cue remote-nav-cue--start" aria-hidden="true">
+              <ChevronLeft />
+            </span>
+            <span className="remote-nav-cue remote-nav-cue--end" aria-hidden="true">
+              <ChevronRight />
+            </span>
+          </div>
+          <SidebarFooter className="remote-sidebar__footer">
+            <span className="remote-status-dot" aria-hidden="true" />
+            {!navCollapsed && <span>{copy.online}</span>}
+          </SidebarFooter>
+        </Sidebar>
+        <main className="remote-main">
+          <header ref={setChromeHeader} className="remote-header" inert={isScrollChromeHidden}>
+            <div className="remote-header__title">
+              <h1 tabIndex={-1}>{currentPageTitle}</h1>
+            </div>
+            <div className="remote-header__actions">
+              <div className="remote-user">
+                <Avatar name={identity.username ?? copy.guest} size={32} />
+                {identity.role !== 'guest' && <span>{identity.username}</span>}
+              </div>
+              <Badge
+                appearance="tint"
+                color={identity.role === 'administrator' ? 'brand' : 'informative'}
               >
-                {pageError && (
-                  <MessageBar intent="error" className="remote-page-error">
-                    <MessageBarBody>
-                      {pageError}{' '}
-                      {pageReadTimedOut && (
-                        <Button appearance="secondary" onClick={() => void loadPage(page)}>
-                          {copy.retry}
-                        </Button>
-                      )}
-                    </MessageBarBody>
-                  </MessageBar>
-                )}
-                {page === 'history' && historyRefreshError && !pageError && (
-                  <MessageBar intent="warning" className="remote-page-error">
-                    <MessageBarBody>{errorMessage(historyRefreshError, copy)}</MessageBarBody>
-                  </MessageBar>
-                )}
-                {isLoading ? (
-                  <div className="remote-loading">
-                    <Spinner label={copy.loading} />
-                  </div>
-                ) : null}
-                {!isLoading && !pageError && page === 'overview' && (
-                  <OverviewView
-                    copy={copy}
-                    data={overview}
-                    locale={numberLocale}
-                    onViewHistory={() => navigate('history')}
-                    recent={recentHistory}
-                    refreshFailed={overviewRefreshError}
-                  />
-                )}
-                {!isLoading && !pageError && page === 'profiles' && (
-                  <ProfilesView
-                    copy={copy}
-                    data={visibleProfiles.items}
-                    emptyFiltered={Boolean(profileQuery.trim())}
-                    locale={numberLocale}
-                    page={visibleProfiles.activePage}
-                    pageCount={visibleProfiles.count}
-                    query={profileQuery}
-                    sort={profileSort}
-                    total={visibleProfiles.matching.length}
-                    onDetails={setProfileDetails}
-                    onPageChange={setProfilePage}
-                    onQueryChange={(value) => {
-                      setProfileQuery(value)
-                      setProfilePage(1)
-                    }}
-                    onSortChange={(value) => {
-                      setProfileSort(value)
-                      setProfilePage(1)
-                    }}
-                  />
-                )}
-                {!isLoading && !pageError && page === 'history' && (
-                  <HistoryView
-                    copy={copy}
-                    data={history}
-                    filters={historyFilters}
-                    locale={numberLocale}
-                    profiles={profiles}
-                    onColumnResize={(nextWidths) => {
-                      setHistoryColumnWidths(nextWidths)
-                      try {
-                        window.localStorage.setItem(
-                          historyWidthStorageKey,
-                          JSON.stringify(nextWidths),
-                        )
-                      } catch {
-                        /* Keep sizing active in this view. */
-                      }
-                    }}
-                    onDownload={(item) =>
-                      void downloadHistoryItem(item, copy, handleProtectedError, notify)
-                    }
-                    onDetails={setHistoryDetails}
-                    onFilterChange={async (nextFilters) => {
-                      setHistoryFilters(nextFilters)
-                      await loadPage('history', { history: nextFilters, silent: true })
-                    }}
-                    onPageChange={(nextPage) => onPageChange(nextPage)}
-                    onPageSizeChange={async (limit) => {
-                      const nextFilters = { ...historyFilters, limit, page: 1 }
-                      setHistoryFilters(nextFilters)
-                      await loadPage('history', { history: nextFilters, silent: true })
-                    }}
-                    onSortChange={async (sortKey, sortDirection) => {
-                      const nextFilters: HistoryFilters = {
-                        ...historyFilters,
-                        sortKey,
-                        sortDirection,
-                        page: 1,
-                      }
-                      setHistoryFilters(nextFilters)
-                      await loadPage('history', { history: nextFilters, silent: true })
-                    }}
-                    page={historyFilters.page}
-                    pageCount={pageCount}
-                    widths={historyColumnWidths}
-                  />
-                )}
-                {!isLoading && !pageError && page === 'settings' && (
-                  <SettingsView
-                    application={application}
-                    copy={copy}
-                    locale={locale}
-                    onLanguageChange={setLocale}
-                    onThemeChange={changeTheme}
-                    theme={theme}
-                  />
-                )}
-                {!isLoading && !pageError && page === 'about' && (
-                  <AboutView application={application} copy={copy} locale={numberLocale} />
-                )}
-                {!isLoading &&
-                  !pageError &&
-                  page === 'accounts' &&
-                  identity.role === 'administrator' && (
-                    <AccountsView
-                      accounts={accounts}
-                      bootstrap={bootstrap}
-                      copy={copy}
-                      filters={accountFilters}
-                      identity={identity}
-                      locale={numberLocale}
-                      manageAccount={manageAccount}
-                      createAccountOpen={createAccountOpen}
-                      deleteAccountConfirm={deleteAccountConfirm}
-                      message={accountMessage}
-                      messageIsError={accountMessageIsError}
-                      onCloseCreate={() => setCreateAccountOpen(false)}
-                      onCloseManage={() => setManageAccount(null)}
-                      onCreateOpen={() => {
-                        setAccountMessage('')
-                        setAccountMessageIsError(false)
-                        setCreateAccountOpen(true)
-                      }}
-                      onDeleteConfirm={setDeleteAccountConfirm}
-                      onFilterChange={async (nextFilters) => {
-                        setAccountFilters(nextFilters)
-                        await loadPage('accounts', { accounts: nextFilters })
-                      }}
-                      onManage={(account) => {
-                        setAccountMessage('')
-                        setAccountMessageIsError(false)
-                        setManageAccount(account)
-                      }}
-                      onMessage={(message, isError = false) => {
-                        setAccountMessage(message)
-                        setAccountMessageIsError(isError)
-                      }}
-                      onPageChange={onPageChange}
-                      onReload={async () => {
-                        if (currentPage.current === 'accounts')
-                          await loadPageRef.current('accounts')
-                      }}
-                      onRegistrationChange={async (enabled) => {
-                        try {
-                          const result = await requestJson<RemoteBootstrap>(
-                            '/api/v1/accounts/settings/registration',
-                            {
-                              method: 'PUT',
-                              body: JSON.stringify({ enabled }),
-                            },
-                          )
-                          setBootstrap(result)
-                          setAccountMessage('')
-                          setAccountMessageIsError(false)
-                          notify(
-                            result.selfRegistrationEnabled
-                              ? copy.registrationOpened
-                              : copy.registrationClosed,
-                          )
-                        } catch (error) {
-                          if (!handleProtectedError(error)) {
-                            const message = errorMessage(
-                              (error as Partial<ApiError>).code ?? 'request_failed',
-                              copy,
-                            )
-                            setAccountMessage(message)
-                            setAccountMessageIsError(true)
-                            notify(message, 'error')
-                          }
-                        }
-                      }}
-                      onToast={notify}
-                      pageCount={pageCount}
-                      page={accountFilters.page}
-                    />
-                  )}
-                {!isLoading && !pageError && page === 'account' && (
-                  <AccountView
-                    copy={copy}
-                    identity={identity}
-                    message={passwordMessage}
-                    onMessage={setPasswordMessage}
-                    onPasswordChanged={refreshSession}
-                  />
-                )}
-              </section>
-            </main>
-          </SidebarProvider>
-        )}
-        <RemoteDialog
-          open={profileDetails !== null}
-          onOpenChange={(open) => {
-            if (!open) setProfileDetails(null)
-          }}
-          title={profileDetails?.name ?? copy.profileDetails}
-          className="profile-details-dialog"
-          closeLabel={copy.close}
-        >
-          {profileDetails && (
-            <ProfileDetails profile={profileDetails} copy={copy} locale={numberLocale} />
-          )}
-        </RemoteDialog>
-        <RemoteDialog
-          open={historyDetails !== null}
-          onOpenChange={(open) => {
-            if (!open) setHistoryDetails(null)
-          }}
-          title={copy.historyDetails}
-          className="remote-history-details-dialog"
-          closeLabel={copy.close}
-          actions={
-            historyDetails && (
-              <>
-                {historyDetails.downloadable && (
-                  <Button
-                    appearance="primary"
-                    className="onesync-touch-target"
-                    icon={<ArrowDownloadRegular />}
-                    onClick={() =>
-                      void downloadHistoryItem(historyDetails, copy, handleProtectedError, notify)
-                    }
-                  >
-                    {copy.download}
-                  </Button>
-                )}
-                <Button
-                  appearance={historyDetails.downloadable ? 'secondary' : 'primary'}
-                  className="onesync-touch-target"
-                  onClick={() => setHistoryDetails(null)}
-                >
-                  {copy.close}
+                {roleLabel(identity.role, copy)}
+              </Badge>
+              <div className="remote-account-actions">
+                <Button appearance="subtle" onClick={switchSession}>
+                  {identity.role === 'guest' ? copy.pairAnother : copy.switchAccount}
                 </Button>
-              </>
-            )
-          }
-        >
-          {historyDetails && (
-            <RemoteHistoryDetails item={historyDetails} copy={copy} locale={numberLocale} />
-          )}
-        </RemoteDialog>
-      </ThemeScope>
+                <Button appearance="subtle" onClick={() => void signOut()}>
+                  {copy.signOut}
+                </Button>
+              </div>
+              <Menu>
+                <MenuTrigger disableButtonEnhancement>
+                  <Button
+                    appearance="subtle"
+                    className="remote-account-menu-trigger"
+                    aria-label={copy.accountActions}
+                  >
+                    <Avatar name={identity.username ?? copy.guest} size={32} />
+                    <ChevronDownRegular aria-hidden="true" />
+                  </Button>
+                </MenuTrigger>
+                <MenuPopover className="remote-account-menu-popover">
+                  <div className="remote-account-menu-identity flex min-w-0 items-center gap-2.5 p-3 [border-bottom:1px_solid_var(--border)]">
+                    <Avatar name={identity.username ?? copy.guest} size={32} />
+                    <div>
+                      <Text weight="semibold">{identity.username ?? copy.guest}</Text>
+                      <Badge
+                        appearance="tint"
+                        color={identity.role === 'administrator' ? 'brand' : 'informative'}
+                      >
+                        {roleLabel(identity.role, copy)}
+                      </Badge>
+                    </div>
+                  </div>
+                  <MenuList>
+                    <MenuItem onClick={switchSession}>
+                      {identity.role === 'guest' ? copy.pairAnother : copy.switchAccount}
+                    </MenuItem>
+                    <MenuItem onClick={() => void signOut()}>{copy.signOut}</MenuItem>
+                  </MenuList>
+                </MenuPopover>
+              </Menu>
+            </div>
+          </header>
+          <section
+            id="remote-content"
+            className={`remote-content${isPaginatedPage ? ' remote-content--paginated' : ''}`}
+            aria-live="polite"
+          >
+            {pageError && (
+              <MessageBar intent="error" className="remote-page-error">
+                <MessageBarBody>
+                  {pageError}{' '}
+                  {pageReadTimedOut && (
+                    <Button appearance="secondary" onClick={() => void loadPage(page)}>
+                      {copy.retry}
+                    </Button>
+                  )}
+                </MessageBarBody>
+              </MessageBar>
+            )}
+            {page === 'history' && historyRefreshError && !pageError && (
+              <MessageBar intent="warning" className="remote-page-error">
+                <MessageBarBody>{errorMessage(historyRefreshError, copy)}</MessageBarBody>
+              </MessageBar>
+            )}
+            {isLoading && page !== 'accounts' ? (
+              <div className="remote-loading">
+                <Spinner label={copy.loading} />
+              </div>
+            ) : null}
+            {!isLoading && !pageError && page === 'overview' && (
+              <OverviewView
+                copy={copy}
+                data={overview}
+                locale={numberLocale}
+                onViewHistory={() => changePage('history')}
+                recent={recentHistory}
+                refreshFailed={overviewRefreshError}
+              />
+            )}
+            {!isLoading && !pageError && page === 'profiles' && (
+              <ProfilesView
+                copy={copy}
+                data={visibleProfiles.items}
+                emptyFiltered={Boolean(profileQuery.trim())}
+                locale={numberLocale}
+                page={visibleProfiles.activePage}
+                pageCount={visibleProfiles.count}
+                query={profileQuery}
+                sort={profileSort}
+                total={visibleProfiles.matching.length}
+                onDetails={setProfileDetails}
+                onPageChange={setProfilePage}
+                onQueryChange={(value) => {
+                  setProfileQuery(value)
+                  setProfilePage(1)
+                }}
+                onSortChange={(value) => {
+                  setProfileSort(value)
+                  setProfilePage(1)
+                }}
+              />
+            )}
+            {!isLoading && !pageError && page === 'history' && (
+              <HistoryView
+                copy={copy}
+                data={history}
+                filters={historyFilters}
+                locale={numberLocale}
+                profiles={profiles}
+                onColumnResize={(nextWidths) => {
+                  setHistoryColumnWidths(nextWidths)
+                  try {
+                    window.localStorage.setItem(historyWidthStorageKey, JSON.stringify(nextWidths))
+                  } catch {
+                    /* Keep sizing active in this view. */
+                  }
+                }}
+                onDownload={(item) => void downloadHistoryItem(item, copy, api, notify)}
+                onDetails={setHistoryDetails}
+                onFilterChange={async (nextFilters) => {
+                  setHistoryFilters(nextFilters)
+                  await loadPage('history', { history: nextFilters, silent: true })
+                }}
+                onPageChange={(nextPage) => onPageChange(nextPage)}
+                onPageSizeChange={async (limit) => {
+                  const nextFilters = { ...historyFilters, limit, page: 1 }
+                  setHistoryFilters(nextFilters)
+                  await loadPage('history', { history: nextFilters, silent: true })
+                }}
+                onSortChange={async (sortKey, sortDirection) => {
+                  const nextFilters: HistoryFilters = {
+                    ...historyFilters,
+                    sortKey,
+                    sortDirection,
+                    page: 1,
+                  }
+                  setHistoryFilters(nextFilters)
+                  await loadPage('history', { history: nextFilters, silent: true })
+                }}
+                page={historyFilters.page}
+                pageCount={pageCount}
+                widths={historyColumnWidths}
+              />
+            )}
+            {!isLoading && !pageError && page === 'settings' && (
+              <SettingsView
+                application={application}
+                copy={copy}
+                locale={locale}
+                onLanguageChange={setLocale}
+                onThemeChange={changeTheme}
+                theme={theme}
+              />
+            )}
+            {!isLoading && !pageError && page === 'about' && (
+              <AboutView application={application} copy={copy} locale={numberLocale} />
+            )}
+            {page === 'accounts' && identity.role === 'administrator' && (
+              <AccountsView
+                api={api}
+                isLoading={isLoading}
+                loadFailed={Boolean(pageError)}
+                accounts={accounts}
+                bootstrap={bootstrap}
+                copy={copy}
+                filters={accountFilters}
+                identity={identity}
+                locale={numberLocale}
+                manageAccount={manageAccount}
+                createAccountOpen={createAccountOpen}
+                deleteAccountConfirm={deleteAccountConfirm}
+                message={accountMessage}
+                messageIsError={accountMessageIsError}
+                onCloseCreate={() => setCreateAccountOpen(false)}
+                onCloseManage={() => setManageAccount(null)}
+                onCreateOpen={() => {
+                  setAccountMessage('')
+                  setAccountMessageIsError(false)
+                  setCreateAccountOpen(true)
+                }}
+                onDeleteConfirm={setDeleteAccountConfirm}
+                onFilterChange={async (nextFilters) => {
+                  setAccountFilters(nextFilters)
+                  await loadPage('accounts', { accounts: nextFilters })
+                }}
+                onManage={(account) => {
+                  setAccountMessage('')
+                  setAccountMessageIsError(false)
+                  setManageAccount(account)
+                }}
+                onMessage={(message, isError = false) => {
+                  setAccountMessage(message)
+                  setAccountMessageIsError(isError)
+                }}
+                onPageChange={onPageChange}
+                onReload={async () => {
+                  if (currentPage.current === 'accounts') await loadPageRef.current('accounts')
+                }}
+                onRegistrationChange={async (enabled) => {
+                  try {
+                    const result = await api.request<RemoteBootstrap>(
+                      '/api/v1/accounts/settings/registration',
+                      {
+                        method: 'PUT',
+                        body: JSON.stringify({ enabled }),
+                      },
+                    )
+                    setBootstrap(result)
+                    setAccountMessage('')
+                    setAccountMessageIsError(false)
+                    notify(
+                      result.selfRegistrationEnabled
+                        ? copy.registrationOpened
+                        : copy.registrationClosed,
+                    )
+                  } catch (error) {
+                    if (!handleProtectedError(error)) {
+                      const message = errorMessage(
+                        (error as Partial<ApiError>).code ?? 'request_failed',
+                        copy,
+                      )
+                      setAccountMessage(message)
+                      setAccountMessageIsError(true)
+                      notify(message, 'error')
+                    }
+                  }
+                }}
+                onToast={notify}
+                pageCount={pageCount}
+                page={accountFilters.page}
+              />
+            )}
+            {!isLoading && !pageError && page === 'account' && (
+              <AccountView
+                copy={copy}
+                identity={identity}
+                message={passwordMessage}
+                onMessage={setPasswordMessage}
+                api={api}
+                onPasswordChanged={async () => {
+                  const session = await api.request<RemoteSession>('/api/v1/session')
+                  setIdentity(session.identity)
+                  if (identity.mustChangePassword && !session.identity.mustChangePassword)
+                    notify(copy.accountPasswordChanged)
+                }}
+              />
+            )}
+          </section>
+        </main>
+      </SidebarProvider>
+      <RemoteDialog
+        open={profileDetails !== null}
+        onOpenChange={(open) => {
+          if (!open) setProfileDetails(null)
+        }}
+        title={profileDetails?.name ?? copy.profileDetails}
+        className="profile-details-dialog"
+        closeLabel={copy.close}
+      >
+        {profileDetails && (
+          <ProfileDetails profile={profileDetails} copy={copy} locale={numberLocale} />
+        )}
+      </RemoteDialog>
+      <RemoteDialog
+        open={historyDetails !== null}
+        onOpenChange={(open) => {
+          if (!open) setHistoryDetails(null)
+        }}
+        title={copy.historyDetails}
+        className="remote-history-details-dialog"
+        closeLabel={copy.close}
+        actions={
+          historyDetails && (
+            <>
+              {historyDetails.downloadable && (
+                <Button
+                  appearance="primary"
+                  className="onesync-touch-target"
+                  icon={<ArrowDownloadRegular />}
+                  onClick={() => void downloadHistoryItem(historyDetails, copy, api, notify)}
+                >
+                  {copy.download}
+                </Button>
+              )}
+              <Button
+                appearance={historyDetails.downloadable ? 'secondary' : 'primary'}
+                className="onesync-touch-target"
+                onClick={() => setHistoryDetails(null)}
+              >
+                {copy.close}
+              </Button>
+            </>
+          )
+        }
+      >
+        {historyDetails && (
+          <RemoteHistoryDetails item={historyDetails} copy={copy} locale={numberLocale} />
+        )}
+      </RemoteDialog>
     </>
   )
 }
@@ -2004,7 +1972,7 @@ function AuthenticationView({
               <Text size={200}>{copy.guestAccess}</Text>
             )}
             {identity && (
-              <Button appearance="subtle" onClick={onReturn}>
+              <Button appearance="subtle" onClick={onReturn} disabled={isSubmitting}>
                 {copy.returnSession}
               </Button>
             )}
@@ -3541,6 +3509,9 @@ function HistoryView({
 }
 
 function AccountsView({
+  api,
+  isLoading,
+  loadFailed,
   accounts,
   bootstrap,
   copy,
@@ -3566,6 +3537,9 @@ function AccountsView({
   page,
   pageCount,
 }: {
+  api: SessionRequests
+  isLoading: boolean
+  loadFailed: boolean
   accounts: RemoteAccountPage | null
   bootstrap: RemoteBootstrap
   copy: RemoteCopy
@@ -3635,23 +3609,25 @@ function AccountsView({
     mediaQuery.addListener(updateLayout)
     return () => mediaQuery.removeListener(updateLayout)
   }, [])
-  const manageId = manageAccount?.id ?? ''
-  const [accountEditState, setAccountEditState] = useState({
-    id: '',
-    role: 'standard_user' as RemoteAccount['role'],
-    enabled: true,
-  })
-  const roleDraft =
-    accountEditState.id === manageId
-      ? accountEditState.role
-      : (manageAccount?.role ?? 'standard_user')
-  const enabledDraft =
-    accountEditState.id === manageId ? accountEditState.enabled : (manageAccount?.enabled ?? true)
+  const [roleDraft, setRoleDraft] = useState<RemoteAccount['role']>(
+    manageAccount?.role ?? 'standard_user',
+  )
+  const [enabledDraft, setEnabledDraft] = useState(manageAccount?.enabled ?? true)
   const [createRole, setCreateRole] = useState<RemoteAccount['role']>('standard_user')
   const [busy, setBusy] = useState(false)
   const first = accounts?.firstItem ?? 0
   const last = accounts?.lastItem ?? 0
   const total = accounts?.total ?? 0
+
+  const openCreate = () => {
+    setCreateRole('standard_user')
+    onCreateOpen()
+  }
+  const openManage = (account: RemoteAccount) => {
+    setRoleDraft(account.role)
+    setEnabledDraft(account.enabled)
+    onManage(account)
+  }
 
   const submitFilter = (event: FormEvent<HTMLFormElement>, close?: () => void) => {
     event.preventDefault()
@@ -3668,6 +3644,20 @@ function AccountsView({
     close()
   }
 
+  const submitAccountChange = async (submit: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await submit()
+    } catch (error) {
+      if (api.handleError(error)) return
+      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
+      onMessage(message, true)
+      onToast(message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const createAccount = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const parsed = accountCreationSchema.safeParse(
@@ -3678,20 +3668,13 @@ function AccountsView({
       return
     }
     const { username, password, role } = parsed.data
-    setBusy(true)
-    try {
-      await requestJson('/api/v1/accounts', jsonBody({ username, password, role }))
+    await submitAccountChange(async () => {
+      await api.request('/api/v1/accounts', jsonBody({ username, password, role }))
       onCloseCreate()
       onMessage('')
       onToast(copy.accountCreated)
       await onFilterChange({ ...filters, page: 1 })
-    } catch (error) {
-      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
-      onMessage(message, true)
-      onToast(message, 'error')
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const updateAccount = async (event: FormEvent<HTMLFormElement>) => {
@@ -3702,9 +3685,8 @@ function AccountsView({
       onMessage(copy.accountInvalid, true)
       return
     }
-    setBusy(true)
-    try {
-      await requestJson(`/api/v1/accounts/${encodeURIComponent(manageAccount.id)}`, {
+    await submitAccountChange(async () => {
+      await api.request(`/api/v1/accounts/${encodeURIComponent(manageAccount.id)}`, {
         method: 'PATCH',
         body: JSON.stringify(parsed.data),
       })
@@ -3712,13 +3694,7 @@ function AccountsView({
       onMessage('')
       onToast(copy.accountUpdated)
       await onReload()
-    } catch (error) {
-      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
-      onMessage(message, true)
-      onToast(message, 'error')
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const resetPassword = async (event: FormEvent<HTMLFormElement>) => {
@@ -3732,9 +3708,8 @@ function AccountsView({
       return
     }
     const { password } = parsed.data
-    setBusy(true)
-    try {
-      await requestJson(
+    await submitAccountChange(async () => {
+      await api.request(
         `/api/v1/accounts/${encodeURIComponent(manageAccount.id)}/password`,
         jsonBody({ password }),
       )
@@ -3742,20 +3717,13 @@ function AccountsView({
       onToast(copy.accountPasswordChanged)
       onCloseManage()
       await onReload()
-    } catch (error) {
-      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
-      onMessage(message, true)
-      onToast(message, 'error')
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const revokeSessions = async () => {
     if (!manageAccount) return
-    setBusy(true)
-    try {
-      await requestJson(
+    await submitAccountChange(async () => {
+      await api.request(
         `/api/v1/accounts/${encodeURIComponent(manageAccount.id)}/sessions/revoke`,
         { method: 'POST' },
       )
@@ -3763,20 +3731,13 @@ function AccountsView({
       onToast(copy.sessionsRevoked)
       onCloseManage()
       await onReload()
-    } catch (error) {
-      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
-      onMessage(message, true)
-      onToast(message, 'error')
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const deleteAccount = async () => {
     if (!manageAccount) return
-    setBusy(true)
-    try {
-      await requestJson(`/api/v1/accounts/${encodeURIComponent(manageAccount.id)}`, {
+    await submitAccountChange(async () => {
+      await api.request(`/api/v1/accounts/${encodeURIComponent(manageAccount.id)}`, {
         method: 'DELETE',
       })
       onDeleteConfirm(false)
@@ -3784,13 +3745,7 @@ function AccountsView({
       onMessage('')
       onToast(copy.accountDeleted)
       await onReload()
-    } catch (error) {
-      const message = errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy)
-      onMessage(message, true)
-      onToast(message, 'error')
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -3891,11 +3846,15 @@ function AccountsView({
               </form>
             )}
           </TableActionPanel>
-          <Button appearance="primary" icon={<AddRegular />} onClick={onCreateOpen}>
+          <Button appearance="primary" icon={<AddRegular />} onClick={openCreate}>
             {copy.createUser}
           </Button>
         </div>
-        {!accounts || accounts.items.length === 0 ? (
+        {isLoading ? (
+          <div className="remote-loading">
+            <Spinner label={copy.loading} />
+          </div>
+        ) : loadFailed ? null : !accounts || accounts.items.length === 0 ? (
           <EmptyState
             title={filters.query || filters.role ? copy.noAccountMatches : copy.noAccounts}
             icon={<InfoRegular />}
@@ -3972,7 +3931,7 @@ function AccountsView({
                               {account.username === identity.username ? (
                                 <Text className="remote-secondary-copy">{copy.currentAccount}</Text>
                               ) : (
-                                <Button appearance="secondary" onClick={() => onManage(account)}>
+                                <Button appearance="secondary" onClick={() => openManage(account)}>
                                   {copy.manage}
                                 </Button>
                               )}
@@ -4031,7 +3990,7 @@ function AccountsView({
                     {account.username === identity.username ? (
                       <Text className="remote-secondary-copy">{copy.currentAccount}</Text>
                     ) : (
-                      <Button appearance="secondary" onClick={() => onManage(account)}>
+                      <Button appearance="secondary" onClick={() => openManage(account)}>
                         {copy.manage}
                       </Button>
                     )}
@@ -4179,11 +4138,7 @@ function AccountsView({
                       value={roleLabel(roleDraft, copy)}
                       selectedOptions={[roleDraft]}
                       onOptionSelect={(_, option) =>
-                        setAccountEditState({
-                          id: manageId,
-                          role: option.optionValue as RemoteAccount['role'],
-                          enabled: enabledDraft,
-                        })
+                        setRoleDraft(option.optionValue as RemoteAccount['role'])
                       }
                     >
                       <Option value="administrator">{copy.administrator}</Option>
@@ -4193,9 +4148,7 @@ function AccountsView({
                   <Switch
                     label={copy.accountStatus}
                     checked={enabledDraft}
-                    onChange={(_, data) =>
-                      setAccountEditState({ id: manageId, role: roleDraft, enabled: data.checked })
-                    }
+                    onChange={(_, data) => setEnabledDraft(data.checked)}
                   />
                   <Button type="submit" appearance="primary" disabled={busy}>
                     {copy.saveChanges}
@@ -4272,6 +4225,7 @@ function AccountsView({
 }
 
 function AccountView({
+  api,
   copy,
   identity,
   message,
@@ -4282,7 +4236,8 @@ function AccountView({
   identity: RemoteIdentity
   message: string
   onMessage: (message: string) => void
-  onPasswordChanged: () => Promise<RemoteIdentity>
+  api: SessionRequests
+  onPasswordChanged: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [newPasswordDraft, setNewPasswordDraft] = useState('')
@@ -4304,18 +4259,18 @@ function AccountView({
     setBusy(true)
     onMessage('')
     try {
-      await requestJson('/api/v1/account/password', {
+      await api.request('/api/v1/account/password', {
         method: 'PUT',
         body: JSON.stringify({ currentPassword, newPassword }),
       })
       onMessage(copy.accountPasswordChanged)
       await onPasswordChanged()
     } catch (error) {
-      onMessage(
-        (error as Partial<ApiError>).code === 'account_credentials_invalid'
-          ? copy.currentPasswordInvalid
-          : errorMessage((error as Partial<ApiError>).code ?? 'request_failed', copy),
-      )
+      const code = (error as Partial<ApiError>).code
+      if (code === 'account_credentials_invalid') onMessage(copy.currentPasswordInvalid)
+      else if (code === 'password_change_required' && identity.mustChangePassword)
+        onMessage(copy.passwordChangeRequired)
+      else if (!api.handleError(error)) onMessage(errorMessage(code ?? 'request_failed', copy))
     } finally {
       setBusy(false)
     }
@@ -4412,20 +4367,20 @@ function AccountView({
 async function downloadHistoryItem(
   item: RemoteHistoryItem,
   copy: RemoteCopy,
-  handleProtectedError: (error: unknown) => boolean,
+  api: SessionRequests,
   notify: (message: string, intent?: 'success' | 'error') => void,
 ) {
   try {
+    const signal = api.signal()
     const response = await fetch(`/api/v1/history/${encodeURIComponent(item.eventId)}/download`, {
       credentials: 'same-origin',
       cache: 'no-store',
+      signal,
     })
-    if (response.status === 401) {
-      handleProtectedError(Object.assign(new Error('authentication_required'), { status: 401 }))
-      return
-    }
-    if (!response.ok) throw new Error('download_failed')
+    signal.throwIfAborted()
+    if (!response.ok) await parseJsonResponse(response)
     const blob = await response.blob()
+    signal.throwIfAborted()
     const disposition = response.headers.get('content-disposition') ?? ''
     const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
     const plainName = disposition.match(/filename="([^"]*)"/i)?.[1]
@@ -4441,7 +4396,7 @@ async function downloadHistoryItem(
     anchor.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     notify(copy.downloadStarted)
-  } catch {
-    notify(copy.downloadFailed, 'error')
+  } catch (error) {
+    if (!api.handleError(error)) notify(copy.downloadFailed, 'error')
   }
 }

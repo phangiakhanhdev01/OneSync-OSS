@@ -1,7 +1,9 @@
 mod file_boundary;
 pub mod history_store;
+mod profile_watcher;
 mod remote_access;
 mod remote_accounts;
+mod setup_migration;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod software_update;
 pub mod sync;
@@ -10,10 +12,15 @@ mod tray;
 mod watch_inbox;
 
 use history_store::{
-    DashboardStats, HistoryDeleteScope, HistoryFilters, HistoryPage, HistoryQueryOptions,
-    HistoryStore,
+    DashboardStats, HistoryDeletePreview, HistoryDeleteScope, HistoryFilters, HistoryPage,
+    HistoryQueryOptions, HistoryStore,
 };
-use notify::{RecursiveMode, Watcher};
+use profile_watcher::run_profile_with_phases;
+#[cfg(test)]
+use profile_watcher::{
+    ProfileReconcilePlan, collect_event_burst, restart_profile_watcher, watch_profile_roots,
+};
+use setup_migration::migrate_previous_tauri_setup_data;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -25,6 +32,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sync_stats::{LegacyStatsImport, SyncStatsStore};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+#[cfg(test)]
 use watch_inbox::{WatchInbox, WatchSignal};
 
 static NEXT_SETTINGS_IMPORT: AtomicU64 = AtomicU64::new(0);
@@ -1004,16 +1012,18 @@ where
     let previous = read_settings_snapshot_from_dir(directory)
         .map_err(|error| settings_read_error_code(&error))?;
     let launch_at_login = effective_launch_at_login(launch_at_login, is_portable);
-    apply_autostart(launch_at_login)?;
+    // The Run value belongs to Setup. Disabling it is not a no-op for Portable.
+    if !is_portable {
+        apply_autostart(launch_at_login)?;
+    }
 
     let updated_settings =
         match update_application_preferences_in_dir(directory, launch_at_login, start_in_tray) {
             Ok(settings) => settings,
             Err(error) => {
-                let _ = apply_autostart(effective_launch_at_login(
-                    previous.launch_at_login,
-                    is_portable,
-                ));
+                if !is_portable {
+                    let _ = apply_autostart(previous.launch_at_login);
+                }
                 log::error!("Unable to persist OneSync application preferences: {error}");
                 return Err(match error.kind() {
                     std::io::ErrorKind::InvalidData => "settings_invalid".to_string(),
@@ -1036,9 +1046,15 @@ fn import_legacy_settings_file(
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     validate_legacy_settings(&settings)?;
 
+    publish_imported_settings(&bytes, destination_directory)?;
+    Ok(settings_snapshot(&settings))
+}
+
+// Caller holds SETTINGS_WRITE_LOCK and has validated these exact bytes.
+fn publish_imported_settings(bytes: &[u8], destination_directory: &Path) -> std::io::Result<()> {
     let target = settings_file_path_for_dir(destination_directory);
     match fs::read(&target) {
-        Ok(existing) if existing == bytes => return Ok(settings_snapshot(&settings)),
+        Ok(existing) if existing == bytes => return Ok(()),
         Ok(_) => {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
@@ -1060,7 +1076,7 @@ fn import_legacy_settings_file(
         .write(true)
         .create_new(true)
         .open(&temporary_path)?;
-    file.write_all(&bytes)?;
+    file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
 
@@ -1068,14 +1084,14 @@ fn import_legacy_settings_file(
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             if fs::read(&target)? == bytes {
-                return Ok(settings_snapshot(&settings));
+                return Ok(());
             }
             return Err(error);
         }
         Err(error) => return Err(error),
     }
     drop(temporary);
-    Ok(settings_snapshot(&settings))
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -1909,7 +1925,6 @@ fn run_sync_profile_and_record(
     .map_err(|error| {
         log::error!("OneSync synchronization failed for profile {profile_id}: {error}");
         match error.kind() {
-            std::io::ErrorKind::NotFound => "profile_not_found".to_string(),
             std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => {
                 "profile_invalid".to_string()
             }
@@ -2235,190 +2250,6 @@ where
     failures
 }
 
-fn import_legacy_history_directory(
-    source_directory: &Path,
-    destination_directory: &Path,
-) -> rusqlite::Result<usize> {
-    let source_json = source_directory.join("history.json");
-    let source_database = source_directory.join("history.sqlite");
-    if !source_json.is_file() && !source_database.is_file() {
-        return Ok(0);
-    }
-    let mut store = HistoryStore::open(
-        destination_directory.join("history.sqlite"),
-        destination_directory.join("history.json"),
-    )?;
-    let imported_json = store.import_legacy_json_file(source_json)?;
-    let imported_database = store.import_legacy_database(source_database)?;
-    Ok(imported_json + imported_database)
-}
-
-#[derive(Default)]
-struct PreviousTauriMigrationSummary {
-    profiles_imported: usize,
-    profiles_skipped_conflict: usize,
-    history_events_imported: usize,
-}
-
-fn merge_previous_tauri_settings(
-    source_settings_file: &Path,
-    destination_directory: &Path,
-) -> std::io::Result<(usize, usize)> {
-    let source_bytes = fs::read(source_settings_file)?;
-    let source_value = serde_json::from_slice::<serde_json::Value>(&source_bytes)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    let source_settings = serde_json::from_value::<LegacySettingsFile>(source_value.clone())
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    validate_legacy_settings(&source_settings)?;
-
-    let destination_settings_file = settings_file_path_for_dir(destination_directory);
-    let destination_bytes = match fs::read(&destination_settings_file) {
-        Ok(bytes) if bytes == source_bytes => {
-            return Ok((0, 0));
-        }
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            import_legacy_settings_file(source_settings_file, destination_directory)?;
-            return Ok((
-                source_settings.syncs.map_or(0, |profiles| profiles.len()),
-                0,
-            ));
-        }
-        Err(error) => return Err(error),
-    };
-
-    let _settings_write_guard = lock_settings_for_write();
-    let mut destination_value = serde_json::from_slice::<serde_json::Value>(&destination_bytes)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    if !destination_value.is_object()
-        || destination_value
-            .get("syncs")
-            .is_some_and(|profiles| !profiles.is_array())
-    {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "destination settings are not a valid object",
-        ));
-    }
-    let destination_settings =
-        serde_json::from_value::<LegacySettingsFile>(destination_value.clone())
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    validate_legacy_settings(&destination_settings)?;
-
-    let source_object = source_value.as_object().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "source settings are not an object",
-        )
-    })?;
-    let destination_object = destination_value.as_object_mut().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "destination settings are not an object",
-        )
-    })?;
-    let mut changed = false;
-    for (key, value) in source_object {
-        if key != "syncs" && !destination_object.contains_key(key) {
-            destination_object.insert(key.clone(), value.clone());
-            changed = true;
-        }
-    }
-
-    let source_profiles = source_value
-        .get("syncs")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut destination_profile_ids = destination_value
-        .get("syncs")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|profile| profile.get("id").and_then(serde_json::Value::as_str))
-        .map(str::to_string)
-        .collect::<HashSet<_>>();
-    let mut profiles_imported = 0;
-    let mut profiles_skipped_conflict = 0;
-
-    for profile in source_profiles {
-        let profile_id = profile
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .expect("validated source profile has an id")
-            .to_string();
-        if destination_profile_ids.contains(&profile_id) {
-            continue;
-        }
-
-        let has_paths = ["source", "destination"].into_iter().all(|field| {
-            profile
-                .get(field)
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|value| !value.trim().is_empty())
-        });
-        if has_paths {
-            match validate_profile_conflicts(&destination_value, &profile, None) {
-                Ok(()) => {}
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidInput
-                    ) =>
-                {
-                    profiles_skipped_conflict += 1;
-                    continue;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-
-        let profiles = destination_value
-            .as_object_mut()
-            .expect("destination settings remain an object")
-            .entry("syncs")
-            .or_insert_with(|| serde_json::json!([]))
-            .as_array_mut()
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "destination profile list is not an array",
-                )
-            })?;
-        profiles.push(profile);
-        destination_profile_ids.insert(profile_id);
-        profiles_imported += 1;
-        changed = true;
-    }
-
-    if changed {
-        write_settings_document(destination_directory, &destination_value)?;
-    }
-    Ok((profiles_imported, profiles_skipped_conflict))
-}
-
-fn migrate_previous_tauri_setup_data(
-    previous_directory: &Path,
-    destination_directory: &Path,
-) -> std::io::Result<PreviousTauriMigrationSummary> {
-    let mut summary = PreviousTauriMigrationSummary::default();
-    if !previous_directory.is_dir() || same_directory(previous_directory, destination_directory) {
-        return Ok(summary);
-    }
-
-    let previous_settings_file = settings_file_path_for_dir(previous_directory);
-    if previous_settings_file.is_file() {
-        let (profiles_imported, profiles_skipped_conflict) =
-            merge_previous_tauri_settings(&previous_settings_file, destination_directory)?;
-        summary.profiles_imported = profiles_imported;
-        summary.profiles_skipped_conflict = profiles_skipped_conflict;
-    }
-    summary.history_events_imported =
-        import_legacy_history_directory(previous_directory, destination_directory)
-            .map_err(std::io::Error::other)?;
-    Ok(summary)
-}
-
 fn profile_summary_from_value(value: &serde_json::Value) -> std::io::Result<ProfileSummary> {
     let profile = serde_json::from_value::<LegacyProfile>(value.clone())
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
@@ -2531,356 +2362,6 @@ where
             || true,
         ),
     )
-}
-
-fn run_profile_with_phases<P, W, A, H, B>(
-    directory: &Path,
-    profile_id: &str,
-    profile: LegacyProfile,
-    cancellation: Arc<AtomicBool>,
-    (
-        mut on_progress,
-        mut on_watching,
-        mut on_copy_activity,
-        mut on_history_error,
-        mut before_watch_work,
-    ): (P, W, A, H, B),
-) -> std::io::Result<sync::TreeReconcileSummary>
-where
-    P: FnMut(u64, sync::TreeReconcileSummary),
-    W: FnMut(u64, sync::TreeReconcileSummary),
-    A: FnMut(&sync::FileActivity),
-    H: FnMut(&rusqlite::Error),
-    B: FnMut() -> bool,
-{
-    let profile_name = profile
-        .name
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or(profile_id)
-        .to_string();
-    let source = profile
-        .source
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "source required"))?;
-    let destination = profile
-        .destination
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "destination required")
-        })?;
-    let max_file_size_bytes = profile
-        .max_file_size_mb
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .map(|value| (value * 1024.0 * 1024.0) as u64);
-    let options = sync::TreeReconcileOptions {
-        include_subfolders: profile.include_subfolders != Some(false),
-        include_hidden: profile.include_hidden == Some(true),
-        max_file_size_bytes,
-        batch_size: 512,
-        max_concurrent_files: profile
-            .max_concurrent_files
-            .filter(|value| [2, 4, 8, 16].contains(value))
-            .unwrap_or(8),
-        exclusions: profile
-            .exclusions
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|pattern| !pattern.is_empty())
-            .map(str::to_string)
-            .collect(),
-        include_patterns: profile
-            .include_patterns
-            .unwrap_or_default()
-            .split(',')
-            .map(str::to_string)
-            .collect(),
-        cancellation: Some(Arc::clone(&cancellation)),
-    };
-    let comparison_mode = if profile.compare_mode.as_deref() == Some("content") {
-        sync::ComparisonMode::Content
-    } else {
-        sync::ComparisonMode::Fast
-    };
-    let mode = normalize_profile_mode(profile.mode.as_deref());
-    let conflict_policy = if profile.conflict_policy.as_deref() == Some("keep-both") {
-        sync::ConflictPolicy::KeepBoth
-    } else {
-        sync::ConflictPolicy::Newest
-    };
-    let reconcile_plan = ProfileReconcilePlan {
-        source: &source,
-        destination: &destination,
-        mode,
-        comparison_mode,
-        conflict_policy,
-        options: &options,
-    };
-    let history_store = match HistoryStore::open(
-        directory.join("history.sqlite"),
-        directory.join("history.json"),
-    ) {
-        Ok(store) => Some(store),
-        Err(error) => {
-            on_history_error(&error);
-            None
-        }
-    };
-    let mut on_activity = |activity: sync::FileActivity| {
-        if let Some(diagnostic) = &activity.diagnostic {
-            log::error!("OneSync file activity failed: {diagnostic}");
-        }
-        if let Some(store) = &history_store
-            && let Err(error) = record_file_activity(store, profile_id, &profile_name, &activity)
-        {
-            on_history_error(&error);
-        }
-        if is_sync_result(activity.message_key) {
-            on_copy_activity(&activity);
-        }
-    };
-    let watcher_status = Arc::new(AtomicUsize::new(0));
-    let progress_scan_id = std::cell::Cell::new(0u64);
-    let progress_watcher_status = Arc::clone(&watcher_status);
-    let mut publish_progress = |mut progress: sync::TreeReconcileSummary| {
-        progress.watchers_degraded = progress_watcher_status.load(Ordering::Acquire);
-        on_progress(progress_scan_id.get(), progress);
-    };
-    let watching_watcher_status = Arc::clone(&watcher_status);
-    let mut publish_watching = |mut progress: sync::TreeReconcileSummary| {
-        progress.watchers_degraded = watching_watcher_status.load(Ordering::Acquire);
-        on_watching(progress_scan_id.get(), progress);
-    };
-    let inbox = WatchInbox::default();
-    let mut watcher = watch_profile_roots(
-        &source,
-        &destination,
-        mode,
-        options.include_subfolders,
-        inbox.clone(),
-    )
-    .map_err(notify_io_error)?;
-
-    let mut summary = sync::TreeReconcileSummary::default();
-    progress_scan_id.set(progress_scan_id.get().saturating_add(1));
-    let mut scan_summary = reconcile_profile_tree_with_progress(
-        &reconcile_plan,
-        &mut on_activity,
-        &mut publish_progress,
-    )?;
-    add_sync_summary(&mut summary, scan_summary);
-    if scan_summary.cancelled {
-        return Ok(summary);
-    }
-    publish_watching(scan_summary);
-
-    let mut next_safety_scan = Instant::now() + Duration::from_secs(5 * 60);
-    loop {
-        if cancellation.load(Ordering::Acquire) {
-            summary.cancelled = true;
-            break;
-        }
-
-        let remaining = next_safety_scan
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(250));
-        let event_result = match inbox.recv_timeout(remaining) {
-            Some(WatchSignal::Changed) => collect_event_burst(&inbox, &cancellation),
-            Some(WatchSignal::Error(error)) => Err(error),
-            None if Instant::now() >= next_safety_scan => Ok(true),
-            None => continue,
-        };
-        if !matches!(event_result, Ok(false)) && !before_watch_work() {
-            summary.cancelled = true;
-            break;
-        }
-        match event_result {
-            Ok(false) => continue,
-            Ok(true) => {}
-            Err(error) => {
-                record_watcher_loss(
-                    &mut scan_summary,
-                    &watcher_status,
-                    &format!("filesystem watcher error: {:?}", error.kind),
-                    &mut on_activity,
-                    &mut publish_progress,
-                );
-                let Some(restarted) = restart_profile_watcher(
-                    watcher,
-                    &source,
-                    &destination,
-                    mode,
-                    options.include_subfolders,
-                    inbox.clone(),
-                    &cancellation,
-                ) else {
-                    summary.cancelled = true;
-                    break;
-                };
-                watcher = restarted;
-                watcher_status.store(0, Ordering::Release);
-                summary.watchers_degraded = 0;
-                scan_summary.watchers_degraded = 0;
-                publish_progress(scan_summary);
-            }
-        }
-        progress_scan_id.set(progress_scan_id.get().saturating_add(1));
-        let next = reconcile_profile_tree_with_progress(
-            &reconcile_plan,
-            &mut on_activity,
-            &mut publish_progress,
-        )?;
-        scan_summary = next;
-        add_sync_summary(&mut summary, next);
-        if !scan_summary.cancelled {
-            publish_watching(scan_summary);
-        }
-        next_safety_scan = Instant::now() + Duration::from_secs(5 * 60);
-    }
-
-    summary.watchers_degraded = watcher_status.load(Ordering::Acquire);
-    Ok(summary)
-}
-
-fn watch_profile_roots(
-    source: &str,
-    destination: &str,
-    mode: ProfileMode,
-    include_subfolders: bool,
-    inbox: WatchInbox,
-) -> notify::Result<notify::RecommendedWatcher> {
-    let mut watcher = notify::recommended_watcher(move |event| inbox.observe(event))?;
-    let recursive_mode = if include_subfolders {
-        RecursiveMode::Recursive
-    } else {
-        RecursiveMode::NonRecursive
-    };
-    watcher.watch(Path::new(source), recursive_mode)?;
-    if mode == ProfileMode::TwoWay {
-        watcher.watch(Path::new(destination), recursive_mode)?;
-    }
-    Ok(watcher)
-}
-
-fn restart_profile_watcher(
-    current: notify::RecommendedWatcher,
-    source: &str,
-    destination: &str,
-    mode: ProfileMode,
-    include_subfolders: bool,
-    inbox: WatchInbox,
-    cancellation: &AtomicBool,
-) -> Option<notify::RecommendedWatcher> {
-    drop(current);
-    // A successful reattach is followed immediately by a full scan.
-    inbox.clear();
-    let mut retry_delay = Duration::from_secs(1);
-    loop {
-        if cancellation.load(Ordering::Acquire) {
-            return None;
-        }
-        match watch_profile_roots(source, destination, mode, include_subfolders, inbox.clone()) {
-            Ok(watcher) => return Some(watcher),
-            Err(_) => {
-                let deadline = Instant::now() + retry_delay;
-                while Instant::now() < deadline {
-                    if cancellation.load(Ordering::Acquire) {
-                        return None;
-                    }
-                    thread::sleep(
-                        Duration::from_millis(100)
-                            .min(deadline.saturating_duration_since(Instant::now())),
-                    );
-                }
-                retry_delay = (retry_delay * 2).min(Duration::from_secs(60));
-            }
-        }
-    }
-}
-
-struct ProfileReconcilePlan<'a> {
-    source: &'a str,
-    destination: &'a str,
-    mode: ProfileMode,
-    comparison_mode: sync::ComparisonMode,
-    conflict_policy: sync::ConflictPolicy,
-    options: &'a sync::TreeReconcileOptions,
-}
-
-fn reconcile_profile_tree(
-    plan: &ProfileReconcilePlan<'_>,
-    on_activity: &mut impl FnMut(sync::FileActivity),
-    on_progress: &mut impl FnMut(sync::TreeReconcileSummary),
-) -> std::io::Result<sync::TreeReconcileSummary> {
-    if plan.mode == ProfileMode::TwoWay {
-        sync::reconcile_two_way_tree_with_activity_and_progress(
-            plan.source,
-            plan.destination,
-            plan.comparison_mode,
-            plan.conflict_policy,
-            plan.options.clone(),
-            on_activity,
-            on_progress,
-        )
-    } else {
-        sync::reconcile_one_way_tree_with_activity_and_progress(
-            plan.source,
-            plan.destination,
-            plan.comparison_mode,
-            plan.options.clone(),
-            on_activity,
-            on_progress,
-        )
-    }
-}
-
-fn reconcile_profile_tree_with_progress(
-    plan: &ProfileReconcilePlan<'_>,
-    on_activity: &mut impl FnMut(sync::FileActivity),
-    on_progress: &mut impl FnMut(sync::TreeReconcileSummary),
-) -> std::io::Result<sync::TreeReconcileSummary> {
-    reconcile_profile_tree(plan, on_activity, on_progress)
-}
-
-fn add_sync_summary(total: &mut sync::TreeReconcileSummary, next: sync::TreeReconcileSummary) {
-    total.total += next.total;
-    total.scanned += next.scanned;
-    total.entries_scanned += next.entries_scanned;
-    total.copied += next.copied;
-    total.unchanged += next.unchanged;
-    total.timestamp_updated += next.timestamp_updated;
-    total.skipped += next.skipped;
-    total.filtered += next.filtered;
-    total.oversized += next.oversized;
-    total.errors += next.errors;
-    total.bytes_copied += next.bytes_copied;
-    total.watchers_degraded = total.watchers_degraded.max(next.watchers_degraded);
-    total.cancelled |= next.cancelled;
-}
-
-fn collect_event_burst(inbox: &WatchInbox, cancellation: &AtomicBool) -> notify::Result<bool> {
-    let quiet_period = Duration::from_millis(100);
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        if cancellation.load(Ordering::Acquire) {
-            return Ok(false);
-        }
-        // A busy tree may never become quiet. Reconcile after a bounded burst.
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Ok(true);
-        }
-        match inbox.recv_timeout(quiet_period.min(remaining)) {
-            Some(WatchSignal::Changed) => {}
-            Some(WatchSignal::Error(error)) => return Err(error),
-            None => return Ok(true),
-        }
-    }
-}
-
-fn notify_io_error(error: notify::Error) -> std::io::Error {
-    std::io::Error::other(error.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -3023,11 +2504,8 @@ pub fn run() {
             app.state::<LifecyclePreferences>()
                 .start_in_tray
                 .store(settings.start_in_tray, Ordering::Release);
-            if settings_are_valid
-                && let Err(error) = set_os_autostart(
-                    app.handle(),
-                    effective_launch_at_login(settings.launch_at_login, is_portable),
-                )
+            if settings_are_valid && !is_portable
+                && let Err(error) = set_os_autostart(app.handle(), settings.launch_at_login)
             {
                 log::error!("Unable to apply launch-at-login preference: {error}");
             }
@@ -3633,7 +3111,7 @@ async fn stop_all_sync_profiles(
 async fn preview_history_deletion(
     data_directory: tauri::State<'_, ApplicationDataDirectory>,
     scope: HistoryDeleteScope,
-) -> Result<usize, String> {
+) -> Result<HistoryDeletePreview, String> {
     let directory = data_directory.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let store = HistoryStore::open(
@@ -3650,7 +3128,7 @@ async fn preview_history_deletion(
 #[tauri::command]
 async fn delete_history(
     data_directory: tauri::State<'_, ApplicationDataDirectory>,
-    scope: HistoryDeleteScope,
+    preview: HistoryDeletePreview,
 ) -> Result<usize, String> {
     let directory = data_directory.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -3658,7 +3136,7 @@ async fn delete_history(
             directory.join("history.sqlite"),
             directory.join("history.json"),
         )?;
-        store.delete_scope(&scope)
+        store.delete_scope(&preview)
     })
     .await
     .map_err(|_| "history_delete_failed".to_string())?;
@@ -3998,8 +3476,7 @@ async fn stop_sync_profile(
 mod tests {
     use super::history_store::{HistoryDeleteScope, HistoryEventType};
     use super::{
-        HistoryStore, SyncRunRegistry, import_legacy_history_directory,
-        import_legacy_settings_file, migrate_previous_tauri_setup_data, read_profiles_from_dir,
+        HistoryStore, SyncRunRegistry, import_legacy_settings_file, read_profiles_from_dir,
         read_runtime_status_from_dir, read_settings_from_dir, run_sync_profile_from_dir,
         run_sync_profile_from_dir_with_progress, setup_data_directory, watch_profile_roots,
     };
@@ -4011,7 +3488,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    fn temp_settings_dir() -> PathBuf {
+    pub(super) fn temp_settings_dir() -> PathBuf {
         let unique = uuid::Uuid::new_v4();
         let dir = std::env::temp_dir().join(format!("onesync-tauri-test-{unique}"));
         fs::create_dir_all(&dir).unwrap();
@@ -4061,21 +3538,19 @@ mod tests {
         assert_eq!(overview_before.days_stored, 1);
 
         let mut history = HistoryStore::open(&history_path, &legacy_path).unwrap();
-        assert_eq!(
-            history
-                .delete_scope(&HistoryDeleteScope {
-                    start_ms: None,
-                    end_exclusive_ms: None,
-                    types: vec![
-                        HistoryEventType::Success,
-                        HistoryEventType::Warning,
-                        HistoryEventType::Error,
-                        HistoryEventType::Info,
-                    ],
-                })
-                .unwrap(),
-            1
-        );
+        let preview = history
+            .preview_delete(&HistoryDeleteScope {
+                start_ms: None,
+                end_exclusive_ms: None,
+                types: vec![
+                    HistoryEventType::Success,
+                    HistoryEventType::Warning,
+                    HistoryEventType::Error,
+                    HistoryEventType::Info,
+                ],
+            })
+            .unwrap();
+        assert_eq!(history.delete_scope(&preview).unwrap(), 1);
         drop(history);
 
         let after_delete = super::dashboard_stats_from_history_directory(&directory).unwrap();
@@ -4201,6 +3676,23 @@ mod tests {
         assert!(!super::effective_launch_at_login(true, true));
         assert!(!super::effective_launch_at_login(false, true));
         assert!(super::effective_launch_at_login(true, false));
+    }
+
+    #[test]
+    fn portable_preferences_never_mutate_the_setup_login_entry() {
+        let dir = temp_settings_dir();
+        fs::write(dir.join("settings.json"), r#"{"launchAtLogin":true}"#).unwrap();
+        let saved = super::update_application_preferences_transaction(
+            &dir,
+            true,
+            true,
+            true,
+            |_| panic!("Portable must not touch Windows autostart"),
+            |tray| assert!(tray),
+        )
+        .unwrap();
+        assert!(!saved.launch_at_login);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -6101,223 +5593,6 @@ mod tests {
     }
 
     #[test]
-    fn previous_tauri_setup_data_migrates_into_shared_folder_and_keeps_source() {
-        let root = temp_settings_dir();
-        let previous_directory = root.join("com.onesync.desktop");
-        let destination_directory = root.join("OneSync");
-        fs::create_dir_all(&previous_directory).unwrap();
-        fs::create_dir_all(&destination_directory).unwrap();
-        let settings_bytes = br#"{"theme":"dark","language":"vi","syncs":[{"id":"tauri-profile","name":"Previous profile"}]}"#;
-        let previous_settings = previous_directory.join("settings.json");
-        fs::write(&previous_settings, settings_bytes).unwrap();
-        let history_json = previous_directory.join("history.json");
-        let json_event = serde_json::json!({
-            "eventId": "previous-tauri-json-event",
-            "time": "2026-11-12T03:04:05Z",
-            "level": "info",
-            "messageKey": "legacyNotice"
-        });
-        let json_history_bytes = serde_json::to_vec(&vec![json_event]).unwrap();
-        fs::write(&history_json, &json_history_bytes).unwrap();
-        let previous_database = previous_directory.join("history.sqlite");
-        let database_event = serde_json::json!({
-            "eventId": "previous-tauri-database-event",
-            "time": "2026-11-12T04:04:05Z",
-            "level": "info",
-            "messageKey": "legacyNotice"
-        });
-        {
-            let source = HistoryStore::open(
-                &previous_database,
-                previous_directory.join("unused-history.json"),
-            )
-            .unwrap();
-            source.insert(&database_event).unwrap();
-        }
-        let previous_database_bytes = fs::read(&previous_database).unwrap();
-
-        let first =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let repeated =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let imported_history = HistoryStore::open(
-            destination_directory.join("history.sqlite"),
-            destination_directory.join("history.json"),
-        )
-        .unwrap()
-        .recent(10)
-        .unwrap();
-
-        assert_eq!(first.profiles_imported, 1);
-        assert_eq!(first.profiles_skipped_conflict, 0);
-        assert_eq!(first.history_events_imported, 2);
-        assert_eq!(repeated.profiles_imported, 0);
-        assert_eq!(repeated.history_events_imported, 0);
-        assert_eq!(read_profiles_from_dir(&destination_directory).len(), 1);
-        assert_eq!(imported_history.len(), 2);
-        assert_eq!(fs::read(&previous_settings).unwrap(), settings_bytes);
-        assert_eq!(fs::read(&history_json).unwrap(), json_history_bytes);
-        assert_eq!(
-            fs::read(&previous_database).unwrap(),
-            previous_database_bytes
-        );
-
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn previous_tauri_migration_retries_history_after_an_interrupted_import() {
-        let root = temp_settings_dir();
-        let previous_directory = root.join("com.onesync.desktop");
-        let destination_directory = root.join("OneSync");
-        fs::create_dir_all(&previous_directory).unwrap();
-        fs::create_dir_all(&destination_directory).unwrap();
-
-        let settings_bytes = br#"{"theme":"dark","language":"vi","syncs":[{"id":"tauri-profile","name":"Previous profile"}]}"#;
-        let previous_settings = previous_directory.join("settings.json");
-        fs::write(&previous_settings, settings_bytes).unwrap();
-        let previous_history = previous_directory.join("history.json");
-        let interrupted_history_bytes = b"[{\"eventId\":\"truncated";
-        fs::write(&previous_history, interrupted_history_bytes).unwrap();
-
-        assert!(
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).is_err()
-        );
-        assert_eq!(
-            fs::read(super::settings_file_path_for_dir(&destination_directory)).unwrap(),
-            settings_bytes
-        );
-        assert_eq!(fs::read(&previous_settings).unwrap(), settings_bytes);
-        assert_eq!(
-            fs::read(&previous_history).unwrap(),
-            interrupted_history_bytes
-        );
-
-        let repaired_history = serde_json::to_vec(&vec![serde_json::json!({
-            "eventId": "recovered-history-event",
-            "time": "2026-11-16T03:04:05Z",
-            "level": "info",
-            "messageKey": "legacyNotice"
-        })])
-        .unwrap();
-        fs::write(&previous_history, &repaired_history).unwrap();
-
-        let recovered =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let repeated =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let imported_history = HistoryStore::open(
-            destination_directory.join("history.sqlite"),
-            destination_directory.join("history.json"),
-        )
-        .unwrap()
-        .recent(10)
-        .unwrap();
-
-        assert_eq!(recovered.profiles_imported, 0);
-        assert_eq!(recovered.history_events_imported, 1);
-        assert_eq!(repeated.profiles_imported, 0);
-        assert_eq!(repeated.history_events_imported, 0);
-        assert_eq!(read_profiles_from_dir(&destination_directory).len(), 1);
-        assert_eq!(imported_history.len(), 1);
-        assert_eq!(imported_history[0]["eventId"], "recovered-history-event");
-        assert_eq!(fs::read(&previous_settings).unwrap(), settings_bytes);
-        assert_eq!(fs::read(&previous_history).unwrap(), repaired_history);
-
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn previous_tauri_settings_merge_only_missing_profiles_and_preferences() {
-        let root = temp_settings_dir();
-        let previous_directory = root.join("com.onesync.desktop");
-        let destination_directory = root.join("OneSync");
-        fs::create_dir_all(&previous_directory).unwrap();
-        fs::create_dir_all(&destination_directory).unwrap();
-        let previous_settings = previous_directory.join("settings.json");
-        let previous_bytes = br#"{"theme":"dark","language":"vi","legacyPreference":"keep","syncs":[{"id":"same-id","name":"Previous version"},{"id":"tauri-only","name":"Tauri profile"}]}"#;
-        fs::write(&previous_settings, previous_bytes).unwrap();
-        fs::write(
-            destination_directory.join("settings.json"),
-            br#"{"theme":"light","customElectronPreference":"keep","syncs":[{"id":"same-id","name":"Electron profile"}]}"#,
-        )
-        .unwrap();
-
-        let summary =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let saved: serde_json::Value =
-            serde_json::from_slice(&fs::read(destination_directory.join("settings.json")).unwrap())
-                .unwrap();
-
-        assert_eq!(summary.profiles_imported, 1);
-        assert_eq!(summary.profiles_skipped_conflict, 0);
-        assert_eq!(saved["theme"], "light");
-        assert_eq!(saved["language"], "vi");
-        assert_eq!(saved["legacyPreference"], "keep");
-        assert_eq!(saved["customElectronPreference"], "keep");
-        assert_eq!(saved["syncs"].as_array().unwrap().len(), 2);
-        assert_eq!(saved["syncs"][0]["name"], "Electron profile");
-        assert_eq!(saved["syncs"][1]["id"], "tauri-only");
-        assert_eq!(fs::read(&previous_settings).unwrap(), previous_bytes);
-
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn previous_tauri_migration_skips_a_new_profile_with_conflicting_paths() {
-        let root = temp_settings_dir();
-        let previous_directory = root.join("com.onesync.desktop");
-        let destination_directory = root.join("OneSync");
-        let electron_source = root.join("electron-source");
-        let previous_source = root.join("tauri-source");
-        let shared_destination = root.join("shared-destination");
-        fs::create_dir_all(&previous_directory).unwrap();
-        fs::create_dir_all(&destination_directory).unwrap();
-        fs::create_dir_all(&electron_source).unwrap();
-        fs::create_dir_all(&previous_source).unwrap();
-        fs::create_dir_all(&shared_destination).unwrap();
-
-        fs::write(
-            destination_directory.join("settings.json"),
-            serde_json::json!({
-                "syncs": [{
-                    "id": "electron-profile",
-                    "name": "Electron profile",
-                    "source": electron_source,
-                    "destination": shared_destination
-                }]
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let previous_settings = previous_directory.join("settings.json");
-        let previous_bytes = serde_json::to_vec(&serde_json::json!({
-            "syncs": [{
-                "id": "tauri-profile",
-                "name": "Previous Tauri profile",
-                "source": previous_source,
-                "destination": shared_destination
-            }]
-        }))
-        .unwrap();
-        fs::write(&previous_settings, &previous_bytes).unwrap();
-
-        let summary =
-            migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).unwrap();
-        let saved: serde_json::Value =
-            serde_json::from_slice(&fs::read(destination_directory.join("settings.json")).unwrap())
-                .unwrap();
-
-        assert_eq!(summary.profiles_imported, 0);
-        assert_eq!(summary.profiles_skipped_conflict, 1);
-        assert_eq!(saved["syncs"].as_array().unwrap().len(), 1);
-        assert_eq!(saved["syncs"][0]["id"], "electron-profile");
-        assert_eq!(fs::read(&previous_settings).unwrap(), previous_bytes);
-
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
     fn repaired_legacy_history_retries_report_bad_rows_without_duplicating_good_rows() {
         let root = temp_settings_dir();
         let legacy = root.join("legacy");
@@ -6404,61 +5679,6 @@ mod tests {
         assert_eq!(third.history_events_imported, 0);
         assert!(!third.history_import_incomplete);
         fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn legacy_settings_import_migrates_sibling_history_files_idempotently() {
-        let dir = temp_settings_dir();
-        let legacy_dir = dir.join("legacy");
-        let target_dir = dir.join("tauri-data");
-        fs::create_dir_all(&legacy_dir).unwrap();
-        fs::create_dir_all(&target_dir).unwrap();
-        let legacy_settings = legacy_dir.join("settings.json");
-        fs::write(&legacy_settings, br#"{"theme":"light","syncs":[]}"#).unwrap();
-        let json_event = serde_json::json!({
-            "eventId": "history-json-1",
-            "time": "2026-01-02T03:04:05Z",
-            "level": "info",
-            "messageKey": "legacyNotice"
-        });
-        let legacy_json_bytes = serde_json::to_vec(&vec![json_event]).unwrap();
-        let legacy_json = legacy_dir.join("history.json");
-        fs::write(&legacy_json, &legacy_json_bytes).unwrap();
-        let legacy_database = legacy_dir.join("history.sqlite");
-        let sqlite_event = serde_json::json!({
-            "eventId": "history-sqlite-1",
-            "time": "2026-01-03T03:04:05Z",
-            "level": "info",
-            "messageKey": "legacyNotice"
-        });
-        {
-            let source =
-                HistoryStore::open(&legacy_database, legacy_dir.join("unused.json")).unwrap();
-            source.insert(&sqlite_event).unwrap();
-        }
-        let legacy_database_bytes = fs::read(&legacy_database).unwrap();
-
-        import_legacy_settings_file(&legacy_settings, &target_dir).unwrap();
-        assert_eq!(
-            import_legacy_history_directory(&legacy_dir, &target_dir).unwrap(),
-            2
-        );
-        assert_eq!(
-            import_legacy_history_directory(&legacy_dir, &target_dir).unwrap(),
-            0
-        );
-
-        let imported = HistoryStore::open(
-            target_dir.join("history.sqlite"),
-            target_dir.join("history.json"),
-        )
-        .unwrap()
-        .recent(10)
-        .unwrap();
-        assert_eq!(imported.len(), 2);
-        assert_eq!(fs::read(&legacy_json).unwrap(), legacy_json_bytes);
-        assert_eq!(fs::read(&legacy_database).unwrap(), legacy_database_bytes);
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -6895,7 +6115,11 @@ mod tests {
         });
         assert!(inbox.recv_timeout(Duration::from_secs(1)).is_some());
         let start = Instant::now();
-        let result = super::collect_event_burst(&inbox, &AtomicBool::new(false));
+        let result = super::collect_event_burst(
+            &inbox,
+            &AtomicBool::new(false),
+            &mut super::watch_inbox::Changes::All,
+        );
         let elapsed = start.elapsed();
         producing.store(false, Ordering::Release);
         producer.join().unwrap();
@@ -6904,6 +6128,153 @@ mod tests {
             elapsed < Duration::from_secs(2),
             "unbounded event burst: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn watcher_checks_only_changed_branches_after_initial_scan() {
+        let dir = temp_settings_dir();
+        let source = dir.join("source");
+        let destination = dir.join("destination");
+        for root in [&source, &destination] {
+            fs::create_dir_all(root.join("unrelated")).unwrap();
+            fs::create_dir_all(root.join("active")).unwrap();
+            for i in 0..64 {
+                fs::write(root.join("unrelated").join(i.to_string()), b"same").unwrap();
+            }
+        }
+        // Inject one notification explicitly: the Windows backend can also report
+        // delayed directory metadata writes from creating the fixture itself.
+        use super::sync::{ComparisonMode, ConflictPolicy, ScanScope, TreeReconcileOptions};
+        let options = TreeReconcileOptions {
+            include_subfolders: true,
+            include_hidden: false,
+            max_file_size_bytes: None,
+            batch_size: 64,
+            max_concurrent_files: 4,
+            exclusions: vec!["ignored".into()],
+            include_patterns: vec![],
+            cancellation: None,
+        };
+        let scan = |scope: &ScanScope, policy| {
+            super::sync::reconcile_changes(
+                &source,
+                &destination,
+                ComparisonMode::Content,
+                policy,
+                (&options, scope),
+                &mut |_| {},
+                &mut |_| {},
+            )
+            .unwrap()
+        };
+        assert_eq!(scan(&ScanScope::All, None).scanned, 64);
+        let changed = source.join("active/change.txt");
+        fs::write(&changed, b"new").unwrap();
+        let scope = ScanScope::for_paths(&source, &destination, [changed]);
+        assert_eq!(scan(&scope, None).scanned, 1);
+        assert_eq!(
+            fs::read(destination.join("active/change.txt")).unwrap(),
+            b"new"
+        );
+
+        let moved = destination.join("moved");
+        fs::create_dir_all(moved.join("ignored")).unwrap();
+        fs::write(moved.join("ignored/skip"), b"excluded").unwrap();
+        fs::write(moved.join("from-peer"), b"reverse").unwrap();
+        let scope = ScanScope::for_paths(&source, &destination, [moved]);
+        let reverse = scan(&scope, Some(ConflictPolicy::Newest));
+        assert_eq!((reverse.scanned, reverse.copied), (1, 1));
+        assert_eq!(
+            fs::read(source.join("moved/from-peer")).unwrap(),
+            b"reverse"
+        );
+        assert!(!source.join("moved/ignored/skip").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn watcher_recovers_after_a_one_way_destination_is_temporarily_missing() {
+        let dir = temp_settings_dir();
+        let source = dir.join("source");
+        let destination = dir.join("destination");
+        let offline = dir.join("offline");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        let settings = serde_json::json!({"syncs":[{"id":"p","source":source,"destination":destination,"mode":"one-way"}]});
+        fs::write(dir.join("settings.json"), settings.to_string()).unwrap();
+        let cancellation = Arc::new(AtomicBool::new(false));
+        let stop = cancellation.clone();
+        let (tx, rx) = mpsc::channel();
+        let (lost_tx, lost_rx) = mpsc::channel();
+        let worker_dir = dir.clone();
+        let worker = thread::spawn(move || {
+            super::run_sync_profile_from_dir_with_phases(
+                &worker_dir,
+                "p",
+                stop,
+                |_, summary| {
+                    if summary.watchers_degraded > 0 {
+                        let _ = lost_tx.send(());
+                    }
+                },
+                |_, summary| {
+                    let _ = tx.send(summary);
+                },
+                |_| {},
+                |_| {},
+            )
+        });
+        let timeout = Duration::from_secs(10);
+        rx.recv_timeout(timeout).unwrap();
+        fs::rename(&destination, &offline).unwrap();
+        fs::write(source.join("first"), b"queued").unwrap();
+        let degraded = lost_rx.recv_timeout(timeout).is_ok();
+        fs::write(source.join("second"), b"also queued").unwrap();
+        fs::rename(&offline, &destination).unwrap();
+        let recovered = rx.recv_timeout(timeout);
+        cancellation.store(true, Ordering::Release);
+        let result = worker.join().unwrap();
+        assert!(
+            degraded,
+            "missing destination ended the watcher: {result:?}"
+        );
+        assert_eq!(recovered.unwrap().watchers_degraded, 0);
+        assert!(result.unwrap().cancelled);
+        assert_eq!(fs::read(destination.join("first")).unwrap(), b"queued");
+        assert_eq!(
+            fs::read(destination.join("second")).unwrap(),
+            b"also queued"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn watcher_can_stop_while_a_root_remains_offline() {
+        let directory = temp_settings_dir();
+        let source = directory.join("source");
+        let missing = directory.join("missing");
+        fs::create_dir(&source).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = stop.clone();
+        let (ready, started) = mpsc::channel();
+        let (finished, stopped) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let inbox = super::WatchInbox::default();
+            let source = source.to_str().unwrap();
+            let missing = missing.to_str().unwrap();
+            let mode = super::ProfileMode::OneWay;
+            let watcher = watch_profile_roots(source, missing, mode, true, inbox.clone()).unwrap();
+            ready.send(()).unwrap();
+            let result = super::restart_profile_watcher(
+                watcher, source, missing, mode, true, inbox, &cancel,
+            );
+            finished.send(result.is_none()).unwrap();
+        });
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        stop.store(true, Ordering::Release);
+        assert!(stopped.recv_timeout(Duration::from_secs(3)).unwrap());
+        worker.join().unwrap();
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -6923,7 +6294,14 @@ mod tests {
         )
         .unwrap();
         inbox.observe(Err(notify::Error::generic("simulated watcher failure")));
-        assert!(super::collect_event_burst(&inbox, &AtomicBool::new(false)).is_err());
+        assert!(
+            super::collect_event_burst(
+                &inbox,
+                &AtomicBool::new(false),
+                &mut super::watch_inbox::Changes::All
+            )
+            .is_err()
+        );
 
         fs::write(source.join("missed-event.txt"), b"recovered from scan").unwrap();
         let cancellation = AtomicBool::new(false);
@@ -6958,7 +6336,9 @@ mod tests {
             conflict_policy: super::sync::ConflictPolicy::Newest,
             options: &options,
         };
-        let summary = super::reconcile_profile_tree(&plan, &mut |_| {}, &mut |_| {}).unwrap();
+        let summary = plan
+            .reconcile(&super::sync::ScanScope::All, &mut |_| {}, &mut |_| {})
+            .unwrap();
         drop(restarted);
 
         assert_eq!(summary.copied, 1);
@@ -6998,14 +6378,14 @@ mod tests {
             options: &options,
         };
         let mut first_scan_updates = Vec::new();
-        let first_scan =
-            super::reconcile_profile_tree_with_progress(&plan, &mut |_| {}, &mut |progress| {
+        let first_scan = plan
+            .reconcile(&super::sync::ScanScope::All, &mut |_| {}, &mut |progress| {
                 first_scan_updates.push(progress)
             })
             .unwrap();
         let mut second_scan_updates = Vec::new();
-        let second_scan =
-            super::reconcile_profile_tree_with_progress(&plan, &mut |_| {}, &mut |progress| {
+        let second_scan = plan
+            .reconcile(&super::sync::ScanScope::All, &mut |_| {}, &mut |progress| {
                 second_scan_updates.push(progress)
             })
             .unwrap();
@@ -7018,8 +6398,8 @@ mod tests {
         }));
         assert_eq!(first_scan.entries_scanned, second_scan.entries_scanned);
         let mut cumulative = super::sync::TreeReconcileSummary::default();
-        super::add_sync_summary(&mut cumulative, first_scan);
-        super::add_sync_summary(&mut cumulative, second_scan);
+        super::sync::add_tree_summary(&mut cumulative, first_scan);
+        super::sync::add_tree_summary(&mut cumulative, second_scan);
         assert_eq!(cumulative.entries_scanned, first_scan.entries_scanned * 2);
 
         fs::remove_dir_all(directory).unwrap();
@@ -7051,7 +6431,14 @@ mod tests {
             notify::event::CreateKind::File,
         ))
         .add_path(recovered_file.clone())));
-        assert!(super::collect_event_burst(&inbox, &AtomicBool::new(false)).unwrap());
+        assert!(
+            super::collect_event_burst(
+                &inbox,
+                &AtomicBool::new(false),
+                &mut super::watch_inbox::Changes::All
+            )
+            .unwrap()
+        );
 
         fs::write(&recovered_file, b"current tree is authoritative").unwrap();
         let options = super::sync::TreeReconcileOptions {
@@ -7074,7 +6461,9 @@ mod tests {
             conflict_policy: super::sync::ConflictPolicy::Newest,
             options: &options,
         };
-        let summary = super::reconcile_profile_tree(&plan, &mut |_| {}, &mut |_| {}).unwrap();
+        let summary = plan
+            .reconcile(&super::sync::ScanScope::All, &mut |_| {}, &mut |_| {})
+            .unwrap();
 
         assert_eq!(summary.copied, 1);
         assert_eq!(
@@ -7327,7 +6716,7 @@ mod tests {
         fs::write(source.join("after-restart.txt"), b"observed").unwrap();
         let event_received = matches!(
             inbox.recv_timeout(Duration::from_secs(10)),
-            Some(super::WatchSignal::Changed)
+            Some(super::WatchSignal::Changed(_))
         );
         drop(restarted);
         fs::remove_dir_all(&dir).unwrap();
