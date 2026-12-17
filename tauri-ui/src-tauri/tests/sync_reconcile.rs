@@ -736,7 +736,13 @@ fn one_way_tree_honors_exclusion_and_include_patterns_recursively() {
         b"excluded folder",
     )
     .unwrap();
-    fs::write(fixture.source_root.join(".onesync-temp.txt"), b"internal").unwrap();
+    fs::write(
+        fixture
+            .source_root
+            .join(".onesync-recovery-a33fd5dc-1acd-4b2d-8081-faffc123c79a-saved.txt"),
+        b"internal",
+    )
+    .unwrap();
 
     let summary = reconcile_one_way_tree(
         &fixture.source_root,
@@ -768,7 +774,12 @@ fn one_way_tree_honors_exclusion_and_include_patterns_recursively() {
     assert!(!fixture.destination_root.join("skip.tmp").exists());
     assert!(!fixture.destination_root.join("notes.md").exists());
     assert!(!fixture.destination_root.join("cache/ignored.txt").exists());
-    assert!(!fixture.destination_root.join(".onesync-temp.txt").exists());
+    assert!(
+        !fixture
+            .destination_root
+            .join(".onesync-recovery-a33fd5dc-1acd-4b2d-8081-faffc123c79a-saved.txt")
+            .exists()
+    );
 }
 
 #[test]
@@ -1108,5 +1119,171 @@ fn keep_both_truncates_long_extensions_to_fit_a_valid_filename() {
         )),)
         .unwrap(),
         b"source version",
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn preservation_source_catalog_stream_is_not_silently_dropped() {
+    let f = Fixture::new();
+    fs::write(&f.source, b"image content").unwrap();
+    let catalog = f.source.with_file_name("report.txt:catalog");
+    fs::write(&catalog, b"photo 12").unwrap();
+    let result = reconcile_one_way_file(
+        &f.source,
+        &f.destination_root,
+        "nested/report.txt",
+        ComparisonMode::Fast,
+    );
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+    assert!(!f.destination.exists());
+    assert_eq!(fs::read(catalog).unwrap(), b"photo 12");
+}
+
+#[cfg(windows)]
+#[test]
+fn preservation_existing_peer_catalog_stream_is_not_replaced() {
+    let f = Fixture::new();
+    fs::write(&f.source, b"new image content").unwrap();
+    fs::write(&f.destination, b"previous image").unwrap();
+    let catalog = f.destination.with_file_name("report.txt:catalog");
+    fs::write(&catalog, b"photo 12").unwrap();
+    let result = reconcile_one_way_file(
+        &f.source,
+        &f.destination_root,
+        "nested/report.txt",
+        ComparisonMode::Fast,
+    );
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+    assert_eq!(fs::read(&f.destination).unwrap(), b"previous image");
+    assert_eq!(fs::read(catalog).unwrap(), b"photo 12");
+}
+
+#[cfg(windows)]
+#[test]
+fn preservation_hidden_peers_and_their_children_are_out_of_scope() {
+    let f = Fixture::new();
+    fs::write(&f.source, b"revision").unwrap();
+    fs::write(&f.destination, b"draft").unwrap();
+    let albums = f.destination_root.join("albums");
+    fs::create_dir(&albums).unwrap();
+    fs::create_dir_all(f.source_root.join("albums/new")).unwrap();
+    fs::write(f.source_root.join("albums/new/img.txt"), b"photo").unwrap();
+    for path in [&f.destination, &albums] {
+        assert!(
+            std::process::Command::new("attrib.exe")
+                .arg("+h")
+                .arg(path)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    for policy in [
+        None,
+        Some(ConflictPolicy::KeepBoth),
+        Some(ConflictPolicy::Newest),
+    ] {
+        let options = limited_options();
+        let result = match policy {
+            None => reconcile_one_way_tree(
+                &f.source_root,
+                &f.destination_root,
+                ComparisonMode::Content,
+                options,
+            ),
+            Some(policy) => reconcile_two_way_tree(
+                &f.source_root,
+                &f.destination_root,
+                ComparisonMode::Content,
+                policy,
+                options,
+            ),
+        }
+        .unwrap();
+        assert_eq!(result.copied, 0);
+        assert_eq!(result.errors, 0);
+        assert_eq!(fs::read(&f.destination).unwrap(), b"draft");
+        assert!(!albums.join("new").exists());
+    }
+}
+
+#[test]
+fn preservation_ordinary_onesync_names_remain_user_files() {
+    let f = Fixture::new();
+    let id = "a33fd5dc-1acd-4b2d-8081-faffc123c79a";
+    let staging = format!(".onesync-{id}.tmp");
+    let recovery = format!(".onesync-recovery-{id}-report.txt");
+    for name in [
+        ".onesync-notes.txt",
+        ".onesync-recovery-notes.txt",
+        &staging,
+        &recovery,
+    ] {
+        fs::write(f.source_root.join(name), b"notes").unwrap();
+    }
+    let folder = ".onesync-albums";
+    fs::create_dir(f.source_root.join(folder)).unwrap();
+    fs::write(f.source_root.join(folder).join("list"), b"album").unwrap();
+    let mut options = limited_options();
+    options.include_hidden = true;
+    let result = reconcile_one_way_tree(
+        &f.source_root,
+        &f.destination_root,
+        ComparisonMode::Fast,
+        options,
+    )
+    .unwrap();
+    assert_eq!(result.errors, 0);
+    for name in [
+        ".onesync-notes.txt",
+        ".onesync-recovery-notes.txt",
+        ".onesync-albums/list",
+    ] {
+        assert!(
+            f.destination_root.join(name).is_file(),
+            "user file {name} was filtered"
+        );
+    }
+    for name in [staging, recovery] {
+        assert!(!f.destination_root.join(name).exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn preservation_queued_copy_respects_a_newly_hidden_peer_parent() {
+    let f = Fixture::new();
+    let folder = f.source_root.join("nested");
+    fs::write(folder.join("a"), b"one").unwrap();
+    fs::write(folder.join("b"), b"two").unwrap();
+    let mut copied = 0;
+    let result = reconcile_one_way_tree_with_activity(
+        &f.source_root,
+        &f.destination_root,
+        ComparisonMode::Fast,
+        limited_options(),
+        |event| {
+            if event.message_key == "copiedFile" {
+                copied += 1;
+                assert!(
+                    std::process::Command::new("attrib.exe")
+                        .arg("+h")
+                        .arg(f.destination_root.join("nested"))
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(copied, 1);
+    assert_eq!(result.errors, 0);
+    assert_eq!(
+        fs::read_dir(f.destination_root.join("nested"))
+            .unwrap()
+            .count(),
+        1
     );
 }

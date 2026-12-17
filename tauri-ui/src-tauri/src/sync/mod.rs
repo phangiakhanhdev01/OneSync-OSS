@@ -8,6 +8,8 @@ pub(crate) use selection::ScanScope;
 mod windows_hash;
 #[cfg(windows)]
 mod windows_storage;
+#[cfg(windows)]
+mod windows_streams;
 
 pub use compare::{
     ComparisonDecision, ComparisonMode, ComparisonResult, ConflictPolicy, FileMetadata,
