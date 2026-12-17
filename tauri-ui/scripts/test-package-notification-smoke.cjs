@@ -1,9 +1,25 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
+const fs = require('node:fs/promises')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
-const { chromium } = require('playwright')
+const { randomUUID } = require('node:crypto')
+
+function fixtureId(profiles, expected) {
+  assert.equal(profiles.length, 1, 'Expected only the newly created fixture')
+  const [profile] = profiles
+  for (const key of ['name', 'source', 'destination']) assert.equal(profile[key], expected[key])
+  assert.ok(typeof profile.id === 'string' && profile.id.length > 0, 'Missing fixture profile ID')
+  return profile.id
+}
+
+async function withFixtureWatcher(id, start, work, stop) {
+  try {
+    await start()
+    return await work()
+  } finally {
+    // A click can reach the app even when the driver times out waiting for it.
+    await stop(id)
+  }
+}
 
 async function waitForCopy(page, profileId, fileName) {
   const deadline = Date.now() + 30_000
@@ -36,205 +52,90 @@ async function waitForCopy(page, profileId, fileName) {
   )
 }
 
-async function run() {
-  const [cdpUrl, profileName, sourceDirectory, fileName] = process.argv.slice(2)
-  if (!cdpUrl || !profileName || !sourceDirectory || !fileName) {
-    throw new Error(
-      'Usage: node scripts/test-package-notification-smoke.cjs <cdp-url> <profile-name> <source-directory> <file-name>',
-    )
+// Only the hosted harness calls this: it launched and verified the PID/loopback
+// WebView, created the profile and both directories, and owns the watcher.
+async function notificationSmoke(page, profileId, source) {
+  const settings = () => page.evaluate(() => globalThis.__TAURI_INTERNALS__.invoke('get_settings'))
+  const openSettings = () =>
+    page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
+  const toggle = page.getByRole('switch', { name: 'Copy notifications', exact: true })
+  const wasEnabled = (await settings()).notificationsEnabled
+  const fileName = 'notification-' + randomUUID() + '.txt'
+  let probeInstalled = false
+  const errors = []
+  const onError = (error) => errors.push(error.message)
+  const onConsole = (message) => {
+    if (message.type() === 'error') errors.push(message.text())
   }
-
-  const result = { result: 'failed', profileName, fileName, pageErrors: [], consoleErrors: [] }
-  const browser = await chromium.connectOverCDP(cdpUrl)
-  const sourceFile = path.join(os.tmpdir(), `onesync-notification-${process.pid}-${Date.now()}.txt`)
-  let notificationsWereEnabled = false
-  let page
-
+  page.on('pageerror', onError)
+  page.on('console', onConsole)
   try {
-    const pages = browser.contexts().flatMap((context) => context.pages())
-    page = pages.find((candidate) => candidate.url().includes('tauri.localhost')) || pages[0]
-    assert.ok(page, 'The packaged OneSync WebView was not found.')
-    page.on('pageerror', (error) => result.pageErrors.push(error.message))
-    page.on('console', (message) => {
-      if (message.type() === 'error') result.consoleErrors.push(message.text())
-    })
-
-    const profile = (
-      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('list_profiles'))
-    ).find((item) => item.name === profileName)
-    assert.ok(profile, `The test profile was not found: ${profileName}`)
-    result.profileId = profile.id
-    result.initialSettings = await page.evaluate(() =>
-      window.__TAURI_INTERNALS__.invoke('get_settings'),
-    )
-
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    const notificationSwitch = page.getByRole('switch', { name: 'Copy notifications', exact: true })
-    if (!(await notificationSwitch.isChecked())) {
-      await notificationSwitch.click()
-      await page
-        .waitForFunction(
-          async () => {
-            const settings = await window.__TAURI_INTERNALS__.invoke('get_settings')
-            return settings.notificationsEnabled === true
-          },
-          null,
-          { timeout: 10_000 },
-        )
-        .catch(async (error) => {
-          const alert = await page
-            .getByRole('alert')
-            .allTextContents()
-            .catch(() => [])
-          throw new Error(
-            `Windows did not grant copy-notification permission: ${alert.join(' | ') || error.message}`,
-          )
-        })
-      notificationsWereEnabled = true
-    }
-    result.notificationsEnabled = (
-      await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_settings'))
-    ).notificationsEnabled
-    result.permissionGranted = await page
-      .evaluate(() =>
-        window.__TAURI_INTERNALS__.invoke('plugin:notification|is_permission_granted'),
+    if (!wasEnabled) {
+      await openSettings()
+      await toggle.click()
+      await page.waitForFunction(
+        async () =>
+          (await globalThis.__TAURI_INTERNALS__.invoke('get_settings')).notificationsEnabled,
       )
-      .catch(() => null)
-
-    result.notificationConstructorAvailable = await page.evaluate(() => {
-      const NativeNotification = window.__onesyncOriginalNotification ?? window.Notification
-      if (typeof NativeNotification !== 'function') return false
-      window.__onesyncOriginalNotification = NativeNotification
-      window.__onesyncNotificationCount = 0
-      window.__onesyncNotificationShowEvents = 0
-      window.__onesyncNotificationErrorEvents = 0
+    }
+    await page.evaluate((expected) => {
+      const original = window.Notification
+      if (typeof original !== 'function' || window.__onesyncNotificationProbe) {
+        throw new Error('Expected a clean native notification API in the fixture')
+      }
+      const state = {
+        descriptor: Object.getOwnPropertyDescriptor(window, 'Notification'),
+        calls: 0,
+      }
       Object.defineProperty(window, 'Notification', {
         configurable: true,
-        value: new Proxy(NativeNotification, {
+        value: new Proxy(original, {
           construct(target, args) {
-            window.__onesyncNotificationCount += 1
             const notification = Reflect.construct(target, args, target)
-            notification.addEventListener('show', () => {
-              window.__onesyncNotificationShowEvents += 1
-            })
-            notification.addEventListener('error', () => {
-              window.__onesyncNotificationErrorEvents += 1
-            })
+            if (args[1]?.body?.includes(expected)) state.calls++
             return notification
           },
         }),
       })
-      return true
-    })
-
-    await page.getByRole('button', { name: 'Profiles', exact: true }).click()
-    const resumeButton = page.getByRole('button', {
-      name: `Resume sync for ${profileName}`,
-      exact: true,
-    })
-    if (await resumeButton.count()) {
-      await resumeButton.click()
-    } else {
-      await page.getByRole('button', { name: `Run sync for ${profileName}`, exact: true }).click()
-    }
-    await page.getByText('Monitoring', { exact: true }).waitFor({ timeout: 15_000 })
-
-    fs.writeFileSync(sourceFile, 'OneSync Windows notification smoke fixture')
-    const transfer = spawnSync(
-      'scp.exe',
-      [
-        '-o',
-        'BatchMode=yes',
-        '-q',
-        sourceFile,
-        `onesync-vmware:${sourceDirectory.replaceAll('\\', '/')}/${fileName}`,
-      ],
-      { encoding: 'utf8', windowsHide: true, maxBuffer: 1024 * 1024 },
-    )
-    if (transfer.error || transfer.status !== 0) {
-      throw new Error(
-        `Unable to place notification fixture in the monitored source: ${transfer.error?.message ?? transfer.stderr ?? transfer.stdout}`,
-      )
-    }
-
-    await page.getByRole('button', { name: 'History', exact: true }).click()
-    result.history = await waitForCopy(page, profile.id, fileName)
-    await page.waitForTimeout(1500)
-    result.notificationConstructorCalls = await page.evaluate(
-      () => window.__onesyncNotificationCount ?? 0,
-    )
-    result.notificationShowEvents = await page.evaluate(
-      () => window.__onesyncNotificationShowEvents ?? 0,
-    )
-    result.notificationErrorEvents = await page.evaluate(
-      () => window.__onesyncNotificationErrorEvents ?? 0,
-    )
-    result.notificationPermission = await page.evaluate(
-      () => window.Notification?.permission ?? 'unavailable',
-    )
-    assert.equal(result.notificationsEnabled, true)
-    assert.ok(
-      result.notificationConstructorAvailable,
-      'The WebView notification API should be available.',
-    )
-    assert.ok(
-      result.notificationConstructorCalls > 0,
-      'The copy activity should dispatch a native notification request.',
-    )
-    assert.deepEqual(result.pageErrors, [])
-    assert.deepEqual(result.consoleErrors, [])
-
-    result.notificationRequestedAt = new Date().toISOString()
-    const observationWindowMs = Math.max(
-      0,
-      Math.min(30_000, Number(process.env.ONESYNC_NOTIFICATION_SMOKE_HOLD_MS) || 0),
-    )
-    if (observationWindowMs > 0) {
-      process.stdout.write(
-        '[notification-smoke] native notification request dispatched; observation window open\n',
-      )
-      await page.waitForTimeout(observationWindowMs)
-    }
-
-    result.result = 'passed'
-    process.stdout.write(`${JSON.stringify(result)}\n`)
+      window.__onesyncNotificationProbe = state
+    }, fileName)
+    probeInstalled = true
+    await fs.writeFile(path.join(source, fileName), 'OneSync notification fixture', { flag: 'wx' })
+    await waitForCopy(page, profileId, fileName)
+    await page.waitForFunction(() => window.__onesyncNotificationProbe.calls > 0)
+    const calls = await page.evaluate(() => window.__onesyncNotificationProbe.calls)
+    assert.deepEqual(errors, [])
+    return { notificationConstructorCalls: calls, fileName }
   } finally {
-    if (notificationsWereEnabled) {
-      await page
-        ?.getByRole('button', { name: 'Settings', exact: true })
-        .click()
-        .catch(() => {})
-      const notificationSwitch = page?.getByRole('switch', {
-        name: 'Copy notifications',
-        exact: true,
-      })
-      if (notificationSwitch && (await notificationSwitch.isChecked().catch(() => false))) {
-        await notificationSwitch.click().catch(() => {})
+    page.off('pageerror', onError)
+    page.off('console', onConsole)
+    try {
+      if (probeInstalled)
+        await page.evaluate(() => {
+          const state = window.__onesyncNotificationProbe
+          if (!state) return
+          if (state.descriptor) Object.defineProperty(window, 'Notification', state.descriptor)
+          else delete window.Notification
+          delete window.__onesyncNotificationProbe
+        })
+    } finally {
+      if (!wasEnabled && (await settings()).notificationsEnabled) {
+        await openSettings()
+        await toggle.click()
+        await page.waitForFunction(
+          async () =>
+            !(await globalThis.__TAURI_INTERNALS__.invoke('get_settings')).notificationsEnabled,
+        )
       }
     }
-    await page
-      ?.evaluate(() => {
-        if (window.__onesyncOriginalNotification) {
-          Object.defineProperty(window, 'Notification', {
-            configurable: true,
-            value: window.__onesyncOriginalNotification,
-          })
-          delete window.__onesyncOriginalNotification
-          delete window.__onesyncNotificationCount
-          delete window.__onesyncNotificationShowEvents
-          delete window.__onesyncNotificationErrorEvents
-        }
-      })
-      .catch(() => {})
-    await page
-      ?.evaluate(() => window.__TAURI_INTERNALS__.invoke('stop_all_sync_profiles'))
-      .catch(() => {})
-    fs.rmSync(sourceFile, { force: true })
-    await browser.close().catch(() => {})
   }
 }
 
-run().catch((error) => {
-  process.stderr.write(`${error.stack || error.message}\n`)
+if (require.main === module) {
+  console.error(
+    'Use the disposable hosted Setup fixture; standalone WebView endpoints are not accepted.',
+  )
   process.exitCode = 1
-})
+}
+
+module.exports = { fixtureId, withFixtureWatcher, notificationSmoke }

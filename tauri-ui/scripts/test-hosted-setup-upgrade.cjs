@@ -8,7 +8,12 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { isOneSyncPageUrl } = require('./native-ui-page-url.cjs')
 
 const exec = promisify(execFile)
-const { version: baseline } = require('../../config/setup-upgrade-baseline.json')
+const pins = require('../../config/setup-upgrade-baseline.json')
+const {
+  fixtureId,
+  withFixtureWatcher,
+  notificationSmoke,
+} = require('./test-package-notification-smoke.cjs')
 const profile = 'Hosted update fixture'
 const filename = 'hosted-upgrade-probe.txt'
 const contents = 'OneSync Setup upgrade test\n'
@@ -21,7 +26,12 @@ function hostedRunner(env, platform) {
   )
 }
 
-function setupTarget(mode, version = '') {
+function setupBaseline(choice = 'current') {
+  assert.ok(['current', 'previous'].includes(choice), 'Invalid Setup baseline')
+  return pins[choice]
+}
+
+function setupTarget(mode, version = '', baseline = setupBaseline().version) {
   if (mode === 'baseline' && !version) return baseline
   assert.ok(mode === 'draft' || mode === 'public', 'Invalid Setup test mode')
   assert.match(version, /^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/)
@@ -221,7 +231,8 @@ async function main() {
     'Use a disposable GitHub-hosted Windows runner',
   )
   const mode = process.env.ONESYNC_UPGRADE_MODE
-  const target = setupTarget(mode, process.env.ONESYNC_UPGRADE_VERSION)
+  const { version: baseline } = setupBaseline(process.env.ONESYNC_UPGRADE_BASELINE)
+  const target = setupTarget(mode, process.env.ONESYNC_UPGRADE_VERSION, baseline)
   const uninstall = uninstallChoice(mode, process.env.ONESYNC_UNINSTALL_CHOICE)
   const { chromium } = require('playwright')
   const root = await fs.mkdtemp(path.join(process.env.RUNNER_TEMP, 'onesync-setup-'))
@@ -461,17 +472,36 @@ async function main() {
     }
     await editor.getByRole('button', { name: 'Save profile', exact: true }).click()
     await editor.waitFor({ state: 'hidden' })
-    await button('Run sync for ' + profile).click()
-    await until(
-      async () =>
-        (await fs.readFile(path.join(destination, filename), 'utf8').catch(() => null)) ===
-        contents,
-      'sample sync',
+    const profiles = await page.evaluate(() =>
+      globalThis.__TAURI_INTERNALS__.invoke('list_profiles'),
     )
-    await verifyData()
-    mark('Created a real profile, theme preference and History row')
-    await navigate('Profiles')
-    await button('Pause all').click()
+    const id = fixtureId(profiles, { name: profile, source, destination })
+    await withFixtureWatcher(
+      id,
+      () => button('Run sync for ' + profile).click(),
+      async () => {
+        await until(
+          async () =>
+            (await fs.readFile(path.join(destination, filename), 'utf8').catch(() => null)) ===
+            contents,
+          'sample sync',
+        )
+        await verifyData()
+        mark('Created a real profile, theme preference and History row')
+        if (process.env.ONESYNC_NOTIFICATION_SMOKE === 'true') {
+          await assertBinding(activeSession)
+          report.notification = await notificationSmoke(page, id, source)
+          mark('Verified a native notification request from the disposable fixture')
+        }
+      },
+      async (profileId) => {
+        await assertBinding(activeSession)
+        await page.evaluate(
+          (id) => globalThis.__TAURI_INTERNALS__.invoke('stop_sync_profile', { profileId: id }),
+          profileId,
+        )
+      },
+    )
     await until(
       () =>
         page.evaluate(async () => {
@@ -661,6 +691,7 @@ if (require.main === module) {
 module.exports = {
   hostedRunner,
   setupTarget,
+  setupBaseline,
   uninstallChoice,
   verifyAutostartIsolation,
   defaultWebviewEnv,

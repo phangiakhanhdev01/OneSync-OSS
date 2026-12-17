@@ -25,7 +25,8 @@ Accounts are local to the current Setup or Portable data directory. They are not
 - Administrators can create accounts, change roles, enable or disable accounts, reset passwords, revoke sessions, and enable or disable Standard User self-registration.
 - Self-registration is off by default. When enabled, registration can create **Standard User** accounts only; it can never create an Administrator.
 - **Standard User** and **Guest** can view sync status and paged History and download files recorded as successful copies. They cannot edit profiles, control sync, or manage accounts.
-- Guest access uses the pairing code shown in Settings. It is renewed every five minutes, and creating a new code does not disconnect existing sessions.
+- Share the Guest pairing code from **Settings** privately, only with someone who should see History and download eligible files. Do not put it in a link, screenshot, or group chat. Enter it only on the verified HTTPS address from the host.
+- The code changes every five minutes. If you shared it by mistake, turn off **Remote access** to end active sessions. Generating a new code prevents new pairings with the old code but does not sign out a Guest who has already paired.
 
 At least one enabled Administrator must remain. The web API checks account roles on each request; hiding account-management controls in the browser is not the access-control boundary.
 

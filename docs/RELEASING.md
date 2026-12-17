@@ -27,6 +27,16 @@ Do not use repository-wide secrets for this. If signing configuration is missing
 tagged build fails rather than producing an unusable updater. Portable never gets the
 private key. Developer builds, manual packages and the private release remain opted out.
 
+### Rehearsing a signing change
+
+Use a disposable key and isolated runner outside the production signing
+environment. Build the unsigned Setup without access to a private key, then
+sign the exact Setup bytes in a separate step that runs no project build or
+dependency scripts. Verify against the rehearsal public key, reject a modified
+fixture, and exercise install, update and relaunch with disposable data before
+proposing a production workflow change. An unsigned build or a passing source
+test does not verify the production signing path.
+
 ## Prepare a tagged release
 
 1. Update the version and release notes in a pull request. Merge it and wait for both Quality and
@@ -58,7 +68,11 @@ on a GitHub-hosted Windows VM:
 - **baseline** installs the pinned public Setup and proves that disposable
   profile, theme and History data survive restarting the app. The source and
   SHA-256 are pinned in [the baseline config](../config/setup-upgrade-baseline.json).
-  Update the pin only after finishing the public upgrade check for a new release.
+  Use **current** (1.0.8) for normal runs. For older compatibility, manually
+  select **previous** (1.0.7). Move the default only after the signed draft
+  digest matches the public asset and a real public upgrade passes. For
+  1.0.8 see the [draft verification](https://github.com/phangiakhanhdev01/OneSync-OSS/actions/runs/49973958701)
+  and [public upgrade from 1.0.7](https://github.com/phangiakhanhdev01/OneSync-OSS/actions/runs/49975461130).
 - **draft** installs that baseline, then installs the exact draft Setup over it
   and checks the version and data. Supply the successful tagged Release run ID
   as `release_run` and the draft Setup asset's 64-character GitHub SHA-256 digest
@@ -76,6 +90,12 @@ on a GitHub-hosted Windows VM:
   restarting it a second time. If that process's debugger/window cannot be
   identified the test fails, rather than replacing it. It then checks that the
   app reports no newer version.
+
+For a copy-notification smoke, select **notification_smoke** in a manual run.
+It uses only the install scenario's hosted baseline, temporary sync folders
+and profile. It checks that the WebView requests a notification after copying
+a new fixture; it does not prove Windows displayed a toast. A local or
+forwarded debugger endpoint is not supported.
 
 Baseline and draft runs also launch the interactive NSIS uninstaller in two
 isolated jobs. The unchecked choice must preserve the profile, theme and
