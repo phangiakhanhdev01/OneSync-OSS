@@ -55,7 +55,7 @@ native viewport, read the explicit skips and use a dedicated Windows VM for thos
 Use [Windows Setup upgrade verification](../.github/workflows/setup-upgrade.yml)
 on a GitHub-hosted Windows VM:
 
-- **baseline** installs the pinned public 1.0.6 Setup and proves that disposable
+- **baseline** installs the pinned public Setup and proves that disposable
   profile, theme and History data survive restarting the app. The source and
   SHA-256 are pinned in [the baseline config](../config/setup-upgrade-baseline.json).
   Update the pin only after finishing the public upgrade check for a new release.

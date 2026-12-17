@@ -1,6 +1,6 @@
 {
   "name": "onesync-workspace",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "OneSync Tauri workspace metadata and shared build tooling",
   "scripts": {

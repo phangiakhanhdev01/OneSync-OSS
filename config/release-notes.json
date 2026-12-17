@@ -2,6 +2,27 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.8",
+      "date": "2026-12-17",
+      "draft": false,
+      "title": {
+        "en": "Automatic updates and a clearer interface",
+        "vi": "Tự tải bản cập nhật và cải thiện giao diện"
+      },
+      "items": {
+        "en": [
+          "Setup checks for and downloads stable updates from GitHub Releases automatically. OneSync asks before installing and restarts after the update.",
+          "The History deletion form fits narrow windows without horizontal scrolling. Date controls and keyboard focus are easier to use.",
+          "Navigation colors and text are more consistent across layouts, and English and Vietnamese labels are clearer."
+        ],
+        "vi": [
+          "Bản cài đặt tự kiểm tra và tải bản cập nhật ổn định từ GitHub Releases. OneSync chỉ cài khi bạn đồng ý và tự mở lại sau khi cập nhật.",
+          "Hộp thoại xóa lịch sử vừa với cửa sổ nhỏ mà không cần cuộn ngang. Chọn ngày và thao tác bàn phím dễ hơn.",
+          "Màu và chữ trên thanh điều hướng đồng nhất hơn ở các bố cục. Câu chữ tiếng Việt và tiếng Anh cũng rõ hơn."
+        ]
+      }
+    },
+    {
       "version": "1.0.7",
       "date": "2026-12-16",
       "draft": false,
