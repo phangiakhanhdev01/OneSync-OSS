@@ -81,6 +81,7 @@ import {
   onSyncProgress,
   openSyncedFile,
   queryHistory,
+  type HistoryDeleteResult,
   type HistoryFilters,
   type HistoryItem,
   type HistoryPage,
@@ -270,7 +271,7 @@ function HistoryView({
   const [isLoading, setIsLoading] = useState(isDesktopRuntime())
   const [hasError, setHasError] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [deleteMessageCount, setDeleteMessageCount] = useState<number | null>(null)
+  const [deleteResult, setDeleteResult] = useState<HistoryDeleteResult | null>(null)
   const [openFileFailed, setOpenFileFailed] = useState(false)
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<HistoryItem | null>(null)
   const [swipedHistoryEventId, setSwipedHistoryEventId] = useState<string | null>(null)
@@ -1256,7 +1257,7 @@ function HistoryView({
                   (!hasActiveFilters && result.summary.events === 0)
                 }
                 onSelect={() => {
-                  setDeleteMessageCount(null)
+                  setDeleteResult(null)
                   setDeleteDialogOpen(true)
                 }}
               >
@@ -1267,9 +1268,18 @@ function HistoryView({
         </div>
       </header>
 
-      {deleteMessageCount !== null && (
+      {deleteResult && (
         <div className="history-message" role="status">
-          {t(locale, 'history.delete_success', { count: deleteMessageCount })}
+          <div>{t(locale, 'history.delete_success', { count: deleteResult.deleted })}</div>
+          {deleteResult.legacyCleanup === 'retainedUnverified' && (
+            <div>{t(locale, 'history.delete_legacy_retained')}</div>
+          )}
+          {deleteResult.legacyCleanup === 'retainedOutsideSelection' && (
+            <div>{t(locale, 'history.delete_legacy_outside_selection')}</div>
+          )}
+          {deleteResult.legacyCleanup === 'failed' && (
+            <div>{t(locale, 'history.delete_legacy_cleanup_failed')}</div>
+          )}
         </div>
       )}
       {openFileFailed && (
@@ -1668,8 +1678,8 @@ function HistoryView({
         formatLocale={entryLocale}
         onClose={() => setDeleteDialogOpen(false)}
         returnFocusRef={historyActionsTrigger}
-        onDeleted={(deleted) => {
-          setDeleteMessageCount(deleted)
+        onDeleted={(result) => {
+          setDeleteResult(result)
           setPage(1)
           setIsLoading(true)
           setReloadToken((current) => current + 1)
@@ -1818,6 +1828,9 @@ function formatHistoryActivity(
   locale: SupportedLocale,
   formatLocale?: string,
 ): string {
+  if (item.messageKey === 'syncCleanupWarning') return t(locale, 'history.activity_cleanup_warning')
+  if (item.messageKey === 'syncAccessPolicyWarning')
+    return t(locale, 'history.activity_access_policy_warning')
   if (item.messageKey === 'copiedFile') return t(locale, 'history.activity_copied_file')
   if (item.messageKey === 'savedConflict') return t(locale, 'history.activity_saved_conflict')
   if (item.messageKey === 'settingsRecovered')

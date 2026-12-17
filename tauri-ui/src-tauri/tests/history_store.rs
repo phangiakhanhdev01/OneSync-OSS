@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use app_lib::history_store::{
     HistoryDeleteScope, HistoryEventType, HistoryFilters, HistoryQueryOptions, HistoryStore,
+    LegacyHistoryCleanup,
 };
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
@@ -116,7 +117,7 @@ fn legacy_sqlite_retry_imports_only_new_events_after_the_original_was_deleted() 
         types: vec![HistoryEventType::Success],
     };
     let preview = store.preview_delete(&scope).unwrap();
-    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(store.delete_scope(&preview).unwrap().deleted, 1);
     drop(store);
 
     let next = event("next", "2026-01-02T04:04:05Z");
@@ -165,7 +166,7 @@ fn history_delete_remembers_pre_upgrade_imports_before_clearing_their_provenance
             types: vec![HistoryEventType::Success],
         })
         .unwrap();
-    assert_eq!(target.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(target.delete_scope(&preview).unwrap().deleted, 1);
     assert_eq!(target.import_legacy_database(&legacy.database).unwrap(), 0);
     assert!(target.recent(10).unwrap().is_empty());
 }
@@ -240,7 +241,7 @@ fn history_delete_rolls_back_a_stale_preview_when_another_command_removes_some_m
         ..all
     };
     let earlier = writer.preview_delete(&before).unwrap();
-    assert_eq!(writer.delete_scope(&earlier).unwrap(), 1);
+    assert_eq!(writer.delete_scope(&earlier).unwrap().deleted, 1);
     let later = event("later", "2026-01-05T03:04:05Z");
     writer.insert(&later).unwrap();
     assert!(store.delete_scope(&stale).is_err());
@@ -263,7 +264,7 @@ fn history_delete_keeps_later_matching_events_even_when_backdated() {
     let later = event("late", "2026-01-02T01:04:05Z");
     let writer = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
     writer.insert(&later).unwrap();
-    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(store.delete_scope(&preview).unwrap().deleted, 1);
     assert_eq!(store.recent(10).unwrap(), vec![later]);
 }
 
@@ -681,7 +682,7 @@ fn history_delete_preview_handles_custom_and_before_ranges() {
 
     let preview = store.preview_delete(&scope).unwrap();
     assert_eq!(preview.count, 1);
-    assert_eq!(store.delete_scope(&preview).unwrap(), 1);
+    assert_eq!(store.delete_scope(&preview).unwrap().deleted, 1);
     let before_scope = HistoryDeleteScope {
         start_ms: None,
         end_exclusive_ms: Some(end_ms + 1),
@@ -794,6 +795,125 @@ fn json_import_honors_an_existing_legacy_digest_without_reinserting_old_rows() {
     assert_eq!(store.recent(10).unwrap(), vec![old]);
 }
 
+fn all_history() -> HistoryDeleteScope {
+    HistoryDeleteScope {
+        start_ms: None,
+        end_exclusive_ms: None,
+        types: vec![
+            HistoryEventType::Success,
+            HistoryEventType::Warning,
+            HistoryEventType::Error,
+            HistoryEventType::Info,
+        ],
+    }
+}
+
+#[test]
+fn whole_history_deletion_keeps_legacy_rows_imported_after_preview() {
+    let fixture = Fixture::new();
+    fs::write(&fixture.legacy, b"[").unwrap();
+    let store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    store
+        .insert(&event("previewed", "2026-04-05T06:07:08Z"))
+        .unwrap();
+    let preview = store.preview_delete(&all_history()).unwrap();
+    drop(store);
+    let repaired = br#"[{"eventId":"repaired","time":"2026-04-06T06:07:08Z","level":"success"}]"#;
+    fs::write(&fixture.legacy, repaired).unwrap();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+
+    let result = store.delete_scope(&preview).unwrap();
+    assert_eq!(result.deleted, 1);
+    assert_eq!(
+        result.legacy_cleanup,
+        LegacyHistoryCleanup::RetainedOutsideSelection
+    );
+    assert_eq!(store.recent(10).unwrap()[0]["eventId"], "repaired");
+    assert_eq!(fs::read(&fixture.legacy).unwrap(), repaired);
+}
+
+#[test]
+fn whole_history_deletion_preserves_json_changed_after_import() {
+    let fixture = Fixture::new();
+    let initial = br#"[{"eventId":"old","time":"2026-04-05T06:07:08Z","level":"success"}]"#;
+    fs::write(&fixture.legacy, initial).unwrap();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let preview = store.preview_delete(&all_history()).unwrap();
+    let changed = br#"[{"eventId":"new","time":"2026-04-06T06:07:08Z","level":"success"}]"#;
+    fs::write(&fixture.legacy, changed).unwrap();
+
+    let result = store.delete_scope(&preview).unwrap();
+    assert_eq!(result.deleted, 1);
+    assert_eq!(
+        result.legacy_cleanup,
+        LegacyHistoryCleanup::RetainedUnverified
+    );
+    assert!(store.recent(10).unwrap().is_empty());
+    assert_eq!(fs::read(&fixture.legacy).unwrap(), changed);
+}
+
+#[cfg(windows)]
+#[test]
+fn whole_history_deletion_commits_even_when_legacy_cleanup_is_blocked() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let fixture = Fixture::new();
+    let initial = br#"[{"eventId":"old","time":"2026-04-05T06:07:08Z","level":"success"}]"#;
+    fs::write(&fixture.legacy, initial).unwrap();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let preview = store.preview_delete(&all_history()).unwrap();
+    let blocker = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
+        .open(&fixture.legacy)
+        .unwrap();
+    let result = store.delete_scope(&preview);
+    drop(blocker);
+
+    let result = result.unwrap();
+    assert_eq!(result.deleted, 1);
+    assert_eq!(result.legacy_cleanup, LegacyHistoryCleanup::Failed);
+    assert!(store.recent(10).unwrap().is_empty());
+    assert_eq!(fs::read(&fixture.legacy).unwrap(), initial);
+}
+
+#[test]
+fn whole_history_deletion_keeps_unverified_legacy_json_bytes() {
+    for source in [
+        b"{unreadable json".as_slice(),
+        br#"{"unexpected":"not an array"}"#,
+        br#"[{"time":"missing timestamp"}, {"time":"2026-04-05T06:07:08Z"}]"#,
+    ] {
+        let fixture = Fixture::new();
+        fs::write(&fixture.legacy, source).unwrap();
+        let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+        store
+            .insert(&event("native", "2026-04-06T06:07:08Z"))
+            .unwrap();
+        let preview = store
+            .preview_delete(&HistoryDeleteScope {
+                start_ms: None,
+                end_exclusive_ms: None,
+                types: vec![
+                    HistoryEventType::Success,
+                    HistoryEventType::Warning,
+                    HistoryEventType::Error,
+                    HistoryEventType::Info,
+                ],
+            })
+            .unwrap();
+
+        let result = store.delete_scope(&preview).unwrap();
+        assert_eq!(result.deleted, preview.count);
+        assert_eq!(
+            result.legacy_cleanup,
+            LegacyHistoryCleanup::RetainedUnverified
+        );
+        assert!(store.recent(10).unwrap().is_empty());
+        assert_eq!(fs::read(&fixture.legacy).unwrap(), source);
+    }
+}
+
 #[test]
 fn history_delete_preserves_imported_electron_sources() {
     let fixture = Fixture::new();
@@ -824,8 +944,21 @@ fn history_delete_preserves_imported_electron_sources() {
 
     let preview = store.preview_delete(&scope).unwrap();
     assert_eq!(preview.count, 2);
-    assert_eq!(store.delete_scope(&preview).unwrap(), 2);
-    assert!(!fixture.legacy.exists());
+    let result = store.delete_scope(&preview).unwrap();
+    assert_eq!(result.deleted, 2);
+    #[cfg(windows)]
+    {
+        assert_eq!(result.legacy_cleanup, LegacyHistoryCleanup::Removed);
+        assert!(!fixture.legacy.exists());
+    }
+    #[cfg(not(windows))]
+    {
+        assert_eq!(
+            result.legacy_cleanup,
+            LegacyHistoryCleanup::RetainedUnverified
+        );
+        assert!(fixture.legacy.exists());
+    }
     assert_eq!(fs::read(&imported_source).unwrap(), imported_bytes);
     assert!(store.recent(10).unwrap().is_empty());
 }

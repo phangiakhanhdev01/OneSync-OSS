@@ -13,6 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 const HISTORY_MIGRATION_KEY: &str = "history_json_migrated";
+const VERIFIED_OWNED_JSON_KEY: &str = "history_owned_json_verified_sha256_v1";
 const RESTORE_MIGRATION_KEY: &str = "history_retention_backfill_v1";
 const RECORD_LEGACY_EVENT: &str =
     "INSERT OR IGNORE INTO processed_legacy_events(id_hash) VALUES (?1)";
@@ -82,6 +83,23 @@ pub struct HistoryDeletePreview {
     pub count: usize,
     // SQLite row IDs are 64-bit; round-trip them losslessly through JavaScript.
     through_id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LegacyHistoryCleanup {
+    NotNeeded,
+    Removed,
+    RetainedUnverified,
+    RetainedOutsideSelection,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDeleteResult {
+    pub deleted: usize,
+    pub legacy_cleanup: LegacyHistoryCleanup,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -872,7 +890,10 @@ impl HistoryStore {
         )
     }
 
-    pub fn delete_scope(&mut self, preview: &HistoryDeletePreview) -> rusqlite::Result<usize> {
+    pub fn delete_scope(
+        &mut self,
+        preview: &HistoryDeletePreview,
+    ) -> rusqlite::Result<HistoryDeleteResult> {
         let scope = &preview.scope;
         let (mut where_clause, mut parameters) = delete_conditions(scope)?;
         let through_id = preview
@@ -906,17 +927,69 @@ impl HistoryStore {
              WHERE event_id NOT IN (SELECT event_id FROM history_events)",
             [],
         )?;
+        let full_scope =
+            scope.start_ms.is_none() && scope.end_exclusive_ms.is_none() && scope.types.len() == 4;
+        // A repaired owned JSON file can first import after a preview. Do not
+        // clear its backup while any events are outside the committed selection.
+        let has_remaining = full_scope
+            && transaction.query_row("SELECT EXISTS(SELECT 1 FROM history_events)", [], |row| {
+                row.get::<_, bool>(0)
+            })?;
+        // Freeze the proof with the row-selection transaction. A concurrent
+        // first import after commit must not authorize cleanup of those new rows.
+        let expected: rusqlite::Result<Option<String>> = if full_scope && !has_remaining {
+            transaction
+                .query_row(
+                    "SELECT value FROM metadata WHERE key = ?1",
+                    [VERIFIED_OWNED_JSON_KEY],
+                    |row| row.get(0),
+                )
+                .optional()
+        } else {
+            Ok(None)
+        };
         transaction.commit()?;
-        if scope.start_ms.is_none() && scope.end_exclusive_ms.is_none() && scope.types.len() == 4 {
-            match fs::remove_file(&self.legacy_path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        let legacy_cleanup = if full_scope {
+            match expected.and_then(|expected| {
+                self.cleanup_owned_legacy_json(has_remaining, expected.as_deref())
+            }) {
+                Ok(cleanup) => cleanup,
                 Err(error) => {
-                    return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
+                    log::warn!("Unable to clean up legacy JSON after deleting History: {error}");
+                    LegacyHistoryCleanup::Failed
                 }
             }
+        } else {
+            LegacyHistoryCleanup::NotNeeded
+        };
+        Ok(HistoryDeleteResult {
+            deleted,
+            legacy_cleanup,
+        })
+    }
+
+    fn cleanup_owned_legacy_json(
+        &self,
+        has_remaining: bool,
+        expected: Option<&str>,
+    ) -> rusqlite::Result<LegacyHistoryCleanup> {
+        // An old migration-complete timestamp doesn't prove that these bytes
+        // were imported without loss. Never unlink without the snapshot proof.
+        match fs::symlink_metadata(&self.legacy_path) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(LegacyHistoryCleanup::NotNeeded);
+            }
+            Err(error) => return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error))),
         }
-        Ok(deleted)
+        if has_remaining {
+            return Ok(LegacyHistoryCleanup::RetainedOutsideSelection);
+        }
+        let Some(expected) = expected else {
+            return Ok(LegacyHistoryCleanup::RetainedUnverified);
+        };
+        remove_verified_legacy_file(&self.legacy_path, expected)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
     }
 
     fn migrate_legacy_json(&mut self) -> rusqlite::Result<()> {
@@ -933,24 +1006,37 @@ impl HistoryStore {
             return Ok(());
         }
 
-        let entries = match fs::read(&self.legacy_path) {
+        let entries_and_digest = match fs::read(&self.legacy_path) {
             Ok(contents) => match serde_json::from_slice::<Value>(&contents) {
-                Ok(Value::Array(entries)) => entries,
-                Ok(_) => Vec::new(),
+                Ok(Value::Array(entries)) => Some((entries, sha256_hex(&contents))),
+                Ok(_) => None,
                 Err(_) => return Ok(()),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error))),
         };
 
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        Self::import_json_entries(&transaction, &entries, false)?;
-        transaction.execute(
-            "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
+        let migration_claimed = transaction.execute(
+            "INSERT OR IGNORE INTO metadata (key, value) VALUES (?1, ?2)",
             params![HISTORY_MIGRATION_KEY, timestamp_now()],
-        )?;
+        )? > 0;
+        if !migration_claimed {
+            return Ok(());
+        }
+        if let Some((entries, digest)) = entries_and_digest {
+            let report = Self::import_json_entries(&transaction, &entries, false)?;
+            // Duplicate identities can mask different payloads. Require proof
+            // that every row in this owned snapshot actually entered SQLite.
+            if report.imported == entries.len() {
+                transaction.execute(
+                    "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
+                    params![VERIFIED_OWNED_JSON_KEY, digest],
+                )?;
+            }
+        }
         transaction.execute(
             "INSERT OR IGNORE INTO metadata (key, value) VALUES (?1, ?2)",
             params![RESTORE_MIGRATION_KEY, timestamp_now()],
@@ -1080,11 +1166,66 @@ impl HistoryStore {
     }
 }
 
+#[cfg(windows)]
+fn remove_verified_legacy_file(
+    path: &Path,
+    expected: &str,
+) -> std::io::Result<LegacyHistoryCleanup> {
+    use std::io::{self, Read};
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::{
+        Foundation::GENERIC_READ,
+        Storage::FileSystem::{
+            DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        },
+    };
+
+    // Deny concurrent writers and renames. Verify and delete through the same
+    // handle, never by reopening the path after checking the bytes.
+    let mut file = match fs::OpenOptions::new()
+        .access_mode(GENERIC_READ | DELETE)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(LegacyHistoryCleanup::NotNeeded);
+        }
+        Err(error) => return Err(error),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Ok(LegacyHistoryCleanup::RetainedUnverified);
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+    }
+    if digest_hex(&digest.finalize()) != expected {
+        return Ok(LegacyHistoryCleanup::RetainedUnverified);
+    }
+    crate::file_boundary::delete_by_handle(&file)?;
+    Ok(LegacyHistoryCleanup::Removed)
+}
+
+#[cfg(not(windows))]
+fn remove_verified_legacy_file(_: &Path, _: &str) -> std::io::Result<LegacyHistoryCleanup> {
+    // Without a guarded unlink for the exact entry, preserve the backup.
+    Ok(LegacyHistoryCleanup::RetainedUnverified)
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    digest_hex(&Sha256::digest(bytes))
+}
+
+fn digest_hex(digest: &[u8]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn file_name_from_path(path: &str) -> Option<String> {

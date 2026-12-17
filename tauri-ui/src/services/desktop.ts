@@ -326,8 +326,14 @@ export function previewHistoryDeletion(scope: HistoryDeleteScope): Promise<Histo
   return invoke<HistoryDeletePreview>('preview_history_deletion', { scope })
 }
 
-export function deleteHistory(preview: HistoryDeletePreview): Promise<number> {
-  return invoke<number>('delete_history', { preview })
+export interface HistoryDeleteResult {
+  deleted: number
+  legacyCleanup:
+    'notNeeded' | 'removed' | 'retainedUnverified' | 'retainedOutsideSelection' | 'failed'
+}
+
+export function deleteHistory(preview: HistoryDeletePreview): Promise<HistoryDeleteResult> {
+  return invoke<HistoryDeleteResult>('delete_history', { preview })
 }
 
 export function openSyncedFile(filePath: string): Promise<void> {

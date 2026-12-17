@@ -37,6 +37,8 @@ import {
   parseJsonResponse,
   jsonBody,
   readStartup,
+  requestSignOut,
+  isSignedOut,
   requestJson,
   optionalPageData,
   useSessionRequests,
@@ -460,6 +462,10 @@ function errorMessage(code: string, copy: RemoteCopy): string {
   const errors: Record<string, string> = {
     account_credentials_invalid: copy.invalidLogin,
     account_login_rate_limited: copy.loginLimited,
+    account_password_change_busy: copy.passwordChangeBusy,
+    mutation_outcome_unknown: copy.mutationUnknown,
+    session_capacity_reached: copy.sessionCapacity,
+    account_password_work_busy: copy.passwordWorkBusy,
     account_registration_failed: copy.registrationFailed,
     account_registration_closed: copy.registerClosed,
     account_registration_rate_limited: copy.registrationRateLimited,
@@ -540,6 +546,26 @@ function revealNavigationItem(navigation: HTMLElement, item: HTMLElement) {
   else if (itemBounds.right > visibleEnd) navigation.scrollLeft += itemBounds.right - visibleEnd
 }
 
+type LogoutStatus = 'none' | 'pending' | 'unconfirmed' | 'confirmed' | 'no-session'
+const localSignOutLockKey = 'onesync.remote.sign-out-lock'
+
+function storedSignOutLock(): boolean {
+  try {
+    return window.sessionStorage.getItem(localSignOutLockKey) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function storeSignOutLock(locked: boolean) {
+  try {
+    if (locked) window.sessionStorage.setItem(localSignOutLockKey, 'true')
+    else window.sessionStorage.removeItem(localSignOutLockKey)
+  } catch {
+    // The in-memory lock remains in effect when browser storage is unavailable.
+  }
+}
+
 export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   useVisualViewportSafety()
   const [locale, setLocale] = useState<RemoteLocale>(storedLocale)
@@ -559,6 +585,17 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
   const [authError, setAuthError] = useState('')
   const [authUsername, setAuthUsername] = useState('')
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false)
+  const [logoutStatus, setLogoutStatus] = useState<LogoutStatus>(() =>
+    storedSignOutLock() ? 'unconfirmed' : 'none',
+  )
+  const logoutLock = useRef(logoutStatus === 'unconfirmed')
+  const logoutRunning = useRef(false)
+
+  const clearLocalLock = (status: 'confirmed' | 'no-session') => {
+    setLogoutStatus(status)
+    logoutLock.current = false
+    storeSignOutLock(false)
+  }
   const isDark = theme === 'dark' || (theme === 'system' && isSystemDark)
 
   useEffect(() => {
@@ -606,7 +643,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
       .then(([nextBootstrap, session]) => {
         if (signal.aborted) return
         setBootstrap(nextBootstrap)
-        setIdentity(session.identity)
+        if (!logoutLock.current) setIdentity(session.identity)
         setAuthOpen(false)
       })
       .catch((error: unknown) => {
@@ -632,7 +669,7 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
         .then(([nextBootstrap, session]) => {
           if (signal.aborted) return
           setBootstrap(nextBootstrap)
-          setIdentity(session.identity)
+          if (!logoutLock.current) setIdentity(session.identity)
           setAuthOpen(false)
           window.clearInterval(timer)
           setBootstrapError('')
@@ -669,24 +706,94 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
     setAuthOpen(false)
     setAuthMode('account')
     setAuthUsername('')
-    setAuthError(reason === 'expired' ? 'authentication_required' : '')
+    setAuthError(
+      reason === 'expired'
+        ? 'authentication_required'
+        : reason === 'administrator-required'
+          ? 'administrator_required'
+          : '',
+    )
   }, [])
 
+  useEffect(() => {
+    if (!identity || authOpen) return
+    let pending: AbortController | undefined
+    const recheck = () => {
+      if (document.visibilityState !== 'visible' || pending || logoutLock.current) return
+      const controller = new AbortController()
+      pending = controller
+      void requestJson<RemoteSession>('/api/v1/session', { signal: controller.signal })
+        .then(({ identity: latest }) => {
+          if (controller.signal.aborted || logoutLock.current) return
+          if (
+            latest &&
+            (latest.username !== identity.username ||
+              latest.role !== identity.role ||
+              latest.mustChangePassword !== identity.mustChangePassword)
+          ) {
+            // Let the host confirm authorization; replacing the keyed workspace
+            // also discards rows, dialogs and in-flight work under the old role.
+            setIdentity(latest)
+          }
+        })
+        .catch((error: unknown) => {
+          if (
+            !controller.signal.aborted &&
+            !logoutLock.current &&
+            (error as Partial<ApiError>).status === 401
+          ) {
+            endSession('expired')
+          }
+        })
+        .finally(() => {
+          pending = undefined
+        })
+    }
+    window.addEventListener('focus', recheck)
+    window.addEventListener('pageshow', recheck)
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      pending?.abort()
+      window.removeEventListener('focus', recheck)
+      window.removeEventListener('pageshow', recheck)
+      document.removeEventListener('visibilitychange', recheck)
+    }
+  }, [authOpen, endSession, identity])
+
   const signOut = async () => {
+    if (logoutRunning.current) return
+    logoutRunning.current = true
+    logoutLock.current = true
+    storeSignOutLock(true)
     endSession('logout')
-    setIsSubmittingAuth(true)
+    setLogoutStatus('pending')
     try {
-      await requestJson('/api/logout', { method: 'POST' })
+      if (await requestSignOut()) clearLocalLock('confirmed')
+      else setLogoutStatus('unconfirmed')
     } catch {
-      /* The local view still signs out when the host closes. */
+      setLogoutStatus('unconfirmed')
     } finally {
-      setIsSubmittingAuth(false)
+      logoutRunning.current = false
+    }
+  }
+
+  const checkSignOut = async () => {
+    if (logoutRunning.current || isSubmittingAuth) return
+    logoutRunning.current = true
+    setLogoutStatus('pending')
+    try {
+      // The cookie may have changed in another tab. Only check for absence
+      // rather than submitting another logout against an unknown session.
+      if (await isSignedOut()) clearLocalLock('no-session')
+      else setLogoutStatus('unconfirmed')
+    } finally {
+      logoutRunning.current = false
     }
   }
 
   const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isSubmittingAuth) return
+    if (isSubmittingAuth || logoutRunning.current) return
     const values = Object.fromEntries(new FormData(event.currentTarget))
     setAuthUsername(typeof values.username === 'string' ? values.username : '')
     setAuthError('')
@@ -720,12 +827,18 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
       // the former account if the session read fails.
       setIdentity(null)
       const session = await requestJson<RemoteSession>('/api/v1/session')
+      logoutLock.current = false
+      storeSignOutLock(false)
+      setLogoutStatus('none')
       setIdentity(session.identity)
       setAuthOpen(false)
       setAuthError('')
       setAuthUsername('')
     } catch (error) {
-      setAuthError((error as Partial<ApiError>).code ?? 'request_failed')
+      const code = (error as Partial<ApiError>).code ?? 'request_failed'
+      // The host may have changed the cookie despite a lost response. Do not offer to return to the previous identity.
+      if (code === 'mutation_outcome_unknown') setIdentity(null)
+      setAuthError(code)
     } finally {
       setIsSubmittingAuth(false)
     }
@@ -763,7 +876,9 @@ export default function RemoteApp({ cspNonce }: { cspNonce: string }) {
           cspNonce={cspNonce}
           error={authError}
           identity={identity}
-          isSubmitting={isSubmittingAuth}
+          isSubmitting={isSubmittingAuth || logoutStatus === 'pending'}
+          logoutStatus={logoutStatus}
+          onCheckSignOut={() => void checkSignOut()}
           mode={authMode}
           onModeChange={(mode) => {
             setAuthMode(mode)
@@ -961,7 +1076,9 @@ function RemoteWorkspace({
     pageReadTimedOutRef.current = timedOut
     setPageReadTimedOut(timedOut)
   }, [])
-  const [historyRefreshError, setHistoryRefreshError] = useState('')
+  const [refreshFailedByPage, setRefreshFailedByPage] = useState<
+    Partial<Record<RemotePage, boolean>>
+  >({})
   const [navCollapsed, setNavCollapsed] = useState(storedNavigationCollapsed)
   const [isHorizontalNavigation, setIsHorizontalNavigation] = useState(
     () => window.matchMedia?.('(max-width: 760px)').matches ?? false,
@@ -969,7 +1086,7 @@ function RemoteWorkspace({
   const [navCanScrollStart, setNavCanScrollStart] = useState(false)
   const [navCanScrollEnd, setNavCanScrollEnd] = useState(false)
   const [overview, setOverview] = useState<RemoteOverview | null>(null)
-  const [recentHistory, setRecentHistory] = useState<RemoteHistoryItem[]>([])
+  const [recentHistory, setRecentHistory] = useState<RemoteHistoryItem[] | null>(null)
   const [profiles, setProfiles] = useState<RemoteProfile[]>([])
   const [profileQuery, setProfileQuery] = useState('')
   const [profileSort, setProfileSort] = useState<'asc' | 'desc'>('asc')
@@ -988,7 +1105,7 @@ function RemoteWorkspace({
   const [accountMessage, setAccountMessage] = useState('')
   const [accountMessageIsError, setAccountMessageIsError] = useState(false)
   const [passwordMessage, setPasswordMessage] = useState('')
-  const [overviewRefreshError, setOverviewRefreshError] = useState(false)
+  const [recentRefreshFailed, setRecentRefreshFailed] = useState(false)
 
   const navIsCollapsed = navCollapsed && !isHorizontalNavigation
   // LAN formatting follows this browser's selected language, not fetched host settings.
@@ -1092,6 +1209,8 @@ function RemoteWorkspace({
         params.set('activityQuery', activityQuery)
         const messageLabels: Record<string, string> = {
           copiedFile: copy.copiedFile,
+          syncCleanupWarning: copy.syncCleanupWarning,
+          syncAccessPolicyWarning: copy.syncAccessPolicyWarning,
           savedConflict: copy.savedConflict,
           syncPaused: copy.syncPaused,
           syncCompleted: copy.syncCompleted,
@@ -1138,7 +1257,6 @@ function RemoteWorkspace({
       const controller = new AbortController()
       pageRequest.current = controller
       const { signal } = controller
-      if (target === 'history' && !options.background) setHistoryRefreshError('')
       if (!silent) {
         setPageReadTimeout(false)
         setIsLoading(true)
@@ -1156,7 +1274,7 @@ function RemoteWorkspace({
           if (pageRequest.current !== controller) return
           setOverview(overviewResult)
           if (recentResult) setRecentHistory(recentResult.items.slice(0, remoteRecentActivityLimit))
-          setOverviewRefreshError(!recentResult)
+          setRecentRefreshFailed(!recentResult)
         } else if (target === 'profiles') {
           const result = await requestJson<RemoteProfileList>('/api/v1/profiles', {
             signal,
@@ -1170,7 +1288,6 @@ function RemoteWorkspace({
           ])
           if (pageRequest.current !== controller) return
           setHistory(historyResult)
-          setHistoryRefreshError('')
           if (profileResult) setProfiles(profileResult.profiles)
         } else if (target === 'settings' || target === 'about') {
           const result = await requestJson<RemoteApplication>('/api/v1/application', { signal })
@@ -1191,6 +1308,9 @@ function RemoteWorkspace({
           if (pageRequest.current === controller) setAccounts(result)
         }
         if (pageRequest.current === controller) {
+          setRefreshFailedByPage((current) =>
+            current[target] ? { ...current, [target]: false } : current,
+          )
           setPageReadTimeout(false)
           setPageError('')
         }
@@ -1199,8 +1319,9 @@ function RemoteWorkspace({
         if (pageRequest.current === controller && !handleProtectedError(error)) {
           const code = (error as Partial<ApiError>).code ?? 'request_failed'
           if (options.background) {
-            if (target === 'overview') setOverviewRefreshError(true)
-            if (target === 'history') setHistoryRefreshError(code)
+            setRefreshFailedByPage((current) =>
+              current[target] ? current : { ...current, [target]: true },
+            )
           } else {
             setPageReadTimeout(error instanceof DOMException && error.name === 'TimeoutError')
             setPageError(errorMessage(code, copy))
@@ -1533,9 +1654,9 @@ function RemoteWorkspace({
                 </MessageBarBody>
               </MessageBar>
             )}
-            {page === 'history' && historyRefreshError && !pageError && (
+            {refreshFailedByPage[page] && !pageError && !isLoading && (
               <MessageBar intent="warning" className="remote-page-error">
-                <MessageBarBody>{errorMessage(historyRefreshError, copy)}</MessageBarBody>
+                <MessageBarBody>{copy.pageRefreshFailed}</MessageBarBody>
               </MessageBar>
             )}
             {isLoading && page !== 'accounts' ? (
@@ -1550,7 +1671,7 @@ function RemoteWorkspace({
                 locale={numberLocale}
                 onViewHistory={() => changePage('history')}
                 recent={recentHistory}
-                refreshFailed={overviewRefreshError}
+                refreshFailed={recentRefreshFailed}
               />
             )}
             {!isLoading && !pageError && page === 'profiles' && (
@@ -1798,6 +1919,8 @@ function AuthenticationView({
   error,
   identity,
   isSubmitting,
+  logoutStatus,
+  onCheckSignOut,
   mode,
   onModeChange,
   onConfirmationEdit,
@@ -1812,6 +1935,8 @@ function AuthenticationView({
   error: string
   identity: RemoteIdentity | null
   isSubmitting: boolean
+  logoutStatus: LogoutStatus
+  onCheckSignOut: () => void
   mode: AuthMode
   onModeChange: (mode: AuthMode) => void
   onConfirmationEdit: () => void
@@ -1821,6 +1946,13 @@ function AuthenticationView({
   username: string
 }) {
   const pairingId = useId()
+  const logoutMessage = {
+    none: '',
+    pending: copy.logoutPending,
+    confirmed: copy.logoutConfirmed,
+    unconfirmed: copy.logoutUnconfirmed,
+    'no-session': copy.logoutNoSession,
+  }[logoutStatus]
   const confirmationError =
     mode === 'register' && error === 'password_confirmation_mismatch'
       ? copy.passwordConfirmationMismatch
@@ -1867,6 +1999,26 @@ function AuthenticationView({
               </CollapsibleContent>
             </Collapsible>
           </div>
+          {logoutMessage && (
+            <MessageBar
+              intent={logoutStatus === 'unconfirmed' ? 'warning' : 'info'}
+              layout="multiline"
+            >
+              <MessageBarBody>
+                {logoutMessage}
+                {(logoutStatus === 'unconfirmed' || logoutStatus === 'no-session') && (
+                  <p className="mt-2">{copy.logoutRevokeHelp}</p>
+                )}
+                {logoutStatus === 'unconfirmed' && (
+                  <div className="mt-2">
+                    <Button appearance="secondary" disabled={isSubmitting} onClick={onCheckSignOut}>
+                      {copy.checkSignOut}
+                    </Button>
+                  </div>
+                )}
+              </MessageBarBody>
+            </MessageBar>
+          )}
           {error && !confirmationError && (
             <MessageBar intent="error" layout="multiline">
               <MessageBarBody>{errorMessage(error, copy)}</MessageBarBody>
@@ -2014,7 +2166,7 @@ function OverviewView({
   data: RemoteOverview | null
   locale: string
   onViewHistory: () => void
-  recent: RemoteHistoryItem[]
+  recent: RemoteHistoryItem[] | null
   refreshFailed: boolean
 }) {
   if (!data) return <EmptyState title={copy.genericError} description={copy.retry} />
@@ -2160,7 +2312,7 @@ function OverviewView({
             <MessageBarBody>{copy.recentActivityError}</MessageBarBody>
           </MessageBar>
         )}
-        {recent.length === 0 ? (
+        {!recent ? null : recent.length === 0 ? (
           <EmptyState
             title={copy.noRecentActivity}
             description={copy.newEvents}
@@ -4240,12 +4392,21 @@ function AccountView({
   onPasswordChanged: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
+  const [refreshPending, setRefreshPending] = useState(false)
   const [newPasswordDraft, setNewPasswordDraft] = useState('')
   const [newPasswordTouched, setNewPasswordTouched] = useState(false)
   const newPasswordInvalid =
     newPasswordTouched &&
     newPasswordDraft.length > 0 &&
     !newPasswordSchema.safeParse(newPasswordDraft).success
+  const refreshConfirmedSession = async () => {
+    try {
+      await onPasswordChanged()
+      setRefreshPending(false)
+    } catch (error) {
+      if (!api.handleError(error)) setRefreshPending(true)
+    }
+  }
   const submitPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const parsed = passwordChangeSchema.safeParse(
@@ -4255,16 +4416,24 @@ function AccountView({
       onMessage(copy.accountInvalid)
       return
     }
+    const form = event.currentTarget
     const { currentPassword, newPassword } = parsed.data
     setBusy(true)
     onMessage('')
     try {
-      await api.request('/api/v1/account/password', {
+      const ack = await api.request<{ passwordChanged: boolean }>('/api/v1/account/password', {
         method: 'PUT',
         body: JSON.stringify({ currentPassword, newPassword }),
       })
+      if (ack?.passwordChanged !== true) {
+        onMessage(copy.mutationUnknown)
+        return
+      }
+      form.reset()
+      setNewPasswordDraft('')
+      setNewPasswordTouched(false)
       onMessage(copy.accountPasswordChanged)
-      await onPasswordChanged()
+      await refreshConfirmedSession()
     } catch (error) {
       const code = (error as Partial<ApiError>).code
       if (code === 'account_credentials_invalid') onMessage(copy.currentPasswordInvalid)
@@ -4313,51 +4482,70 @@ function AccountView({
               <MessageBarBody>{message}</MessageBarBody>
             </MessageBar>
           )}
-          <form
-            className="remote-account-password-form"
-            onSubmit={(event) => void submitPassword(event)}
-          >
-            <FieldGroup className="contents">
-              <Field label={copy.currentPassword} required>
-                <RemotePasswordInput
-                  copy={copy}
-                  name="currentPassword"
-                  placeholder={copy.currentPasswordPlaceholder}
-                  autoComplete="current-password"
-                  maxLength={1024}
-                  required
-                />
-              </Field>
-              <Field
-                label={copy.newPassword}
-                required
-                validationMessage={newPasswordInvalid ? copy.passwordHelp : undefined}
-                validationState={newPasswordInvalid ? 'error' : undefined}
+          {refreshPending ? (
+            <div role="status">
+              <p>{copy.passwordSessionPending}</p>
+              <Button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  try {
+                    await refreshConfirmedSession()
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
               >
-                <RemotePasswordInput
-                  copy={copy}
-                  name="newPassword"
-                  placeholder={copy.newPasswordPlaceholder}
-                  autoComplete="new-password"
-                  required
-                  onChange={(_, data) => setNewPasswordDraft(data.value)}
-                  onBlur={() => setNewPasswordTouched(true)}
-                />
-              </Field>
-              <Field label={copy.confirmPassword} required>
-                <RemotePasswordInput
-                  copy={copy}
-                  name="confirmPassword"
-                  placeholder={copy.confirmPasswordPlaceholder}
-                  autoComplete="new-password"
-                  required
-                />
-              </Field>
-              <Button type="submit" appearance="primary" disabled={busy}>
-                {copy.savePassword}
+                {copy.refreshSession}
               </Button>
-            </FieldGroup>
-          </form>
+            </div>
+          ) : (
+            <form
+              className="remote-account-password-form"
+              onSubmit={(event) => void submitPassword(event)}
+            >
+              <FieldGroup className="contents">
+                <Field label={copy.currentPassword} required>
+                  <RemotePasswordInput
+                    copy={copy}
+                    name="currentPassword"
+                    placeholder={copy.currentPasswordPlaceholder}
+                    autoComplete="current-password"
+                    maxLength={1024}
+                    required
+                  />
+                </Field>
+                <Field
+                  label={copy.newPassword}
+                  required
+                  validationMessage={newPasswordInvalid ? copy.passwordHelp : undefined}
+                  validationState={newPasswordInvalid ? 'error' : undefined}
+                >
+                  <RemotePasswordInput
+                    copy={copy}
+                    name="newPassword"
+                    placeholder={copy.newPasswordPlaceholder}
+                    autoComplete="new-password"
+                    required
+                    onChange={(_, data) => setNewPasswordDraft(data.value)}
+                    onBlur={() => setNewPasswordTouched(true)}
+                  />
+                </Field>
+                <Field label={copy.confirmPassword} required>
+                  <RemotePasswordInput
+                    copy={copy}
+                    name="confirmPassword"
+                    placeholder={copy.confirmPasswordPlaceholder}
+                    autoComplete="new-password"
+                    required
+                  />
+                </Field>
+                <Button type="submit" appearance="primary" disabled={busy}>
+                  {copy.savePassword}
+                </Button>
+              </FieldGroup>
+            </form>
+          )}
         </section>
       )}
     </div>

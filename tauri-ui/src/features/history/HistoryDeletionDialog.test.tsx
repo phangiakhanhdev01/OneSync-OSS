@@ -3,6 +3,7 @@ import { ThemeScope } from '@/components/primitives'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   HistoryDeletePreview,
+  HistoryDeleteResult,
   HistoryDeleteScope,
   HistoryEventType,
 } from '../../services/desktop'
@@ -74,7 +75,9 @@ describe('HistoryDeletionDialog', () => {
     desktopApi.previewHistoryDeletion
       .mockReset()
       .mockImplementation(async (scope: HistoryDeleteScope) => preview(2, scope))
-    desktopApi.deleteHistory.mockReset().mockResolvedValue(2)
+    desktopApi.deleteHistory
+      .mockReset()
+      .mockResolvedValue({ deleted: 2, legacyCleanup: 'notNeeded' })
   })
 
   afterEach(() => cleanup())
@@ -155,7 +158,7 @@ describe('HistoryDeletionDialog', () => {
         throughId: '9007199254740993',
       }),
     )
-    expect(onDeleted).toHaveBeenCalledWith(2)
+    expect(onDeleted).toHaveBeenCalledWith({ deleted: 2, legacyCleanup: 'notNeeded' })
     expect(onClose).toHaveBeenCalledOnce()
   })
 
@@ -272,7 +275,7 @@ describe('HistoryDeletionDialog', () => {
   })
 
   it('ignores a dialog dismiss while deletion is in flight and closes after completion', async () => {
-    const pendingDelete = deferred<number>()
+    const pendingDelete = deferred<HistoryDeleteResult>()
     desktopApi.deleteHistory.mockReturnValueOnce(pendingDelete.promise)
     const { onClose, onDeleted } = renderDialog()
     await choosePeriod('Any date')
@@ -286,10 +289,12 @@ describe('HistoryDeletionDialog', () => {
     expect(screen.getByRole('heading', { name: 'Confirm history deletion' })).toBeTruthy()
 
     await act(async () => {
-      pendingDelete.resolve(2)
+      pendingDelete.resolve({ deleted: 2, legacyCleanup: 'notNeeded' })
       await pendingDelete.promise
     })
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(2))
+    await waitFor(() =>
+      expect(onDeleted).toHaveBeenCalledWith({ deleted: 2, legacyCleanup: 'notNeeded' }),
+    )
     expect(onClose).toHaveBeenCalledOnce()
   })
 

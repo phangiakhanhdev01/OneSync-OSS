@@ -14,7 +14,9 @@ npm ci --prefix tauri-ui
 npm start
 ```
 
-Try your first sync with disposable folders. For local Setup and Portable builds, see the [packaging instructions](docs/BUILDING.md#build-setup-and-portable). This source distribution does not include Windows installers.
+Try your first sync with disposable folders. Choose source and destination folders that neither contain nor sit within OneSync's live application-data folder. If a whole-drive profile overlaps that folder, choose a narrower folder. For local Setup and Portable builds, see the [packaging instructions](docs/BUILDING.md#build-setup-and-portable). This source distribution does not include Windows installers.
+
+On Windows, OneSync skips replacement of an existing file when it cannot verify that the staged copy has the same Windows access policy. Check History for the warning. OneSync does not copy the source file's permissions onto the destination.
 
 ## Contribute
 

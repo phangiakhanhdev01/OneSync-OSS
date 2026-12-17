@@ -94,6 +94,7 @@ where
         sync::ConflictPolicy::Newest
     };
     let reconcile_plan = ProfileReconcilePlan {
+        data_directory: Some(directory),
         source: &source,
         destination: &destination,
         mode,
@@ -101,6 +102,7 @@ where
         conflict_policy,
         options: &options,
     };
+    reconcile_plan.check_data_boundary()?;
     let history_store = match HistoryStore::open(
         directory.join("history.sqlite"),
         directory.join("history.json"),
@@ -307,6 +309,7 @@ pub(super) fn restart_profile_watcher(
 }
 
 pub(super) struct ProfileReconcilePlan<'a> {
+    pub(super) data_directory: Option<&'a Path>,
     pub(super) source: &'a str,
     pub(super) destination: &'a str,
     pub(super) mode: ProfileMode,
@@ -316,12 +319,37 @@ pub(super) struct ProfileReconcilePlan<'a> {
 }
 
 impl ProfileReconcilePlan<'_> {
+    fn check_data_boundary(&self) -> std::io::Result<()> {
+        if let Some(directory) = self.data_directory {
+            super::check_profile_data_boundary(
+                directory,
+                Path::new(self.source),
+                Path::new(self.destination),
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn reconcile(
         &self,
         scope: &sync::ScanScope,
         on_activity: &mut impl FnMut(sync::FileActivity),
         on_progress: &mut impl FnMut(sync::TreeReconcileSummary),
     ) -> std::io::Result<sync::TreeReconcileSummary> {
+        // Hold the directory names stable through traversal and publication.
+        // Recheck after attachment, including before every recovery scan.
+        #[cfg(windows)]
+        let _guarded_roots = self
+            .data_directory
+            .map(|directory| {
+                std::io::Result::Ok((
+                    crate::file_boundary::guard_directory(directory, None)?,
+                    crate::file_boundary::guard_directory(Path::new(self.source), None)?,
+                    crate::file_boundary::guard_directory(Path::new(self.destination), None)?,
+                ))
+            })
+            .transpose()?;
+        self.check_data_boundary()?;
         sync::reconcile_changes(
             Path::new(self.source),
             Path::new(self.destination),

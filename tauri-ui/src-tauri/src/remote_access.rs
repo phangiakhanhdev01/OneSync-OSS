@@ -47,6 +47,9 @@ use crate::{
 
 const PAIRING_CODE_TTL: Duration = Duration::from_secs(5 * 60);
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const MAX_REMOTE_SESSIONS: usize = 512;
+const MAX_GUEST_SESSIONS: usize = 32;
+const MAX_SESSIONS_PER_ACCOUNT: usize = 16;
 const SESSION_COOKIE_NAME: &str = "__Host-onesync_session";
 const PAIRING_ATTEMPT_WINDOW: Duration = Duration::from_secs(5 * 60);
 const MAX_PAIRING_ATTEMPTS: usize = 5;
@@ -55,7 +58,7 @@ const LOGIN_ATTEMPT_WINDOW: Duration = Duration::from_secs(5 * 60);
 const REGISTRATION_ATTEMPT_WINDOW: Duration = Duration::from_secs(60 * 60);
 const MAX_REGISTRATIONS_PER_IP: usize = 5;
 const MAX_TRACKED_CLIENT_IPS: usize = 1_024;
-const MAX_CONCURRENT_LOGIN_ATTEMPTS: usize = 4;
+const MAX_CONCURRENT_PASSWORD_VERIFICATIONS: usize = 4;
 const MAX_CONCURRENT_REGISTRATIONS: usize = 2;
 const MAX_HISTORY_LIMIT: usize = 100;
 const MAX_HISTORY_PAGE: usize = 100_000;
@@ -139,6 +142,7 @@ struct PairingState {
     pairing_code_expires: Option<Instant>,
     failed_pairings: HashMap<IpAddr, Vec<Instant>>,
     sessions: HashMap<[u8; 32], RemoteSession>,
+    reserved_sessions: usize,
     failed_logins: HashMap<IpAddr, Vec<Instant>>,
     registration_attempts: HashMap<IpAddr, Vec<Instant>>,
 }
@@ -223,7 +227,7 @@ struct RemoteServerState {
     certificate_authority_pem: String,
     auth: Arc<Mutex<PairingState>>,
     download_slots: Arc<Semaphore>,
-    login_slots: Arc<Semaphore>,
+    password_verification_slots: Arc<Semaphore>,
     registration_slots: Arc<Semaphore>,
 }
 
@@ -513,7 +517,9 @@ impl RemoteAccessManager {
             certificate_authority_pem: certificate_authority.certificate_pem.clone(),
             auth: Arc::clone(&auth),
             download_slots: Arc::new(Semaphore::new(3)),
-            login_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_LOGIN_ATTEMPTS)),
+            password_verification_slots: Arc::new(Semaphore::new(
+                MAX_CONCURRENT_PASSWORD_VERIFICATIONS,
+            )),
             registration_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_REGISTRATIONS)),
         });
         let router = remote_router(state);
@@ -665,6 +671,80 @@ fn refresh_snapshot_from_auth(state: &mut ManagerState) {
     state.snapshot.active_sessions = auth.sessions.len();
 }
 
+impl SessionPrincipal {
+    fn same_owner(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Guest, Self::Guest) => true,
+            (Self::Account { account_id: a, .. }, Self::Account { account_id: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+
+    fn session_limit(&self) -> usize {
+        match self {
+            Self::Guest => MAX_GUEST_SESSIONS,
+            Self::Account { .. } => MAX_SESSIONS_PER_ACCOUNT,
+        }
+    }
+}
+
+// Reserve capacity before creating a persistent account. A successful registration
+// must not later report failure just because other clients filled the session table.
+struct RegistrationSessionSlot<'a> {
+    auth: &'a Mutex<PairingState>,
+    active: bool,
+}
+
+impl<'a> RegistrationSessionSlot<'a> {
+    fn reserve(auth: &'a Mutex<PairingState>) -> Option<Self> {
+        let mut state = auth.lock().unwrap_or_else(|e| e.into_inner());
+        state.remove_expired_sessions();
+        if state.sessions.len() + state.reserved_sessions >= MAX_REMOTE_SESSIONS {
+            return None;
+        }
+        state.reserved_sessions += 1;
+        Some(Self { auth, active: true })
+    }
+
+    fn finish(mut self, principal: SessionPrincipal, previous: Option<&str>) -> String {
+        let mut state = self.auth.lock().unwrap_or_else(|e| e.into_inner());
+        state.reserved_sessions -= 1;
+        self.active = false;
+        // The new account was just committed. Even if concurrent sign-ins raced
+        // that commit, consume the reserved slot without evicting another owner.
+        if let Some(previous) = previous {
+            state.sessions.remove(&session_key(previous));
+        }
+        if state
+            .sessions
+            .values()
+            .filter(|s| principal.same_owner(&s.principal))
+            .count()
+            >= principal.session_limit()
+            && let Some(key) = state
+                .sessions
+                .iter()
+                .filter(|(_, s)| principal.same_owner(&s.principal))
+                .min_by_key(|(_, s)| s.expires_at)
+                .map(|(key, _)| *key)
+        {
+            state.sessions.remove(&key);
+        }
+        state.insert_session(principal)
+    }
+}
+
+impl Drop for RegistrationSessionSlot<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.auth
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .reserved_sessions -= 1;
+        }
+    }
+}
+
 impl PairingState {
     fn rotate_code(&mut self) {
         let raw = uuid::Uuid::new_v4().simple().to_string()[..12].to_ascii_uppercase();
@@ -776,18 +856,39 @@ impl PairingState {
         }
 
         self.failed_pairings.remove(&ip);
-        Ok(self.create_session(SessionPrincipal::Guest, previous_session))
+        self.create_session(SessionPrincipal::Guest, previous_session)
+            .ok_or(PairError::SessionCapacity)
     }
 
     fn create_session(
         &mut self,
         principal: SessionPrincipal,
         previous_session: Option<&str>,
-    ) -> String {
+    ) -> Option<String> {
         self.remove_expired_sessions();
-        if let Some(previous_session) = previous_session {
-            self.sessions.remove(&session_key(previous_session));
+        let previous = previous_session
+            .map(session_key)
+            .filter(|key| self.sessions.contains_key(key));
+        let owner_count = self
+            .sessions
+            .iter()
+            .filter(|(key, session)| {
+                Some(**key) != previous && principal.same_owner(&session.principal)
+            })
+            .count();
+        if owner_count >= principal.session_limit()
+            || (previous.is_none()
+                && self.sessions.len() + self.reserved_sessions >= MAX_REMOTE_SESSIONS)
+        {
+            return None;
         }
+        if let Some(key) = previous {
+            self.sessions.remove(&key);
+        }
+        Some(self.insert_session(principal))
+    }
+
+    fn insert_session(&mut self, principal: SessionPrincipal) -> String {
         // Two independent UUIDv4 values provide more than 128 bits of entropy,
         // while the server stores only their SHA-256 verifier.
         let token = format!(
@@ -915,6 +1016,7 @@ fn record_ip_attempt(
 #[derive(Clone, Copy, Debug)]
 enum PairError {
     InvalidCode,
+    SessionCapacity,
     RateLimited,
 }
 
@@ -1723,6 +1825,17 @@ async fn get_remote_bootstrap(State(state): State<Arc<RemoteServerState>>) -> Re
     .into_response()
 }
 
+fn spawn_password_work<T: Send + 'static>(
+    permit: OwnedSemaphorePermit,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> tauri::async_runtime::JoinHandle<T> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep the slot until work ends, even if the request is cancelled.
+        let _permit = permit;
+        work()
+    })
+}
+
 async fn login_account(
     State(state): State<Arc<RemoteServerState>>,
     ConnectInfo(address): ConnectInfo<SocketAddr>,
@@ -1730,7 +1843,8 @@ async fn login_account(
     Json(payload): Json<LoginRequest>,
 ) -> Response {
     let ip = address.ip();
-    let Ok(login_permit) = Arc::clone(&state.login_slots).try_acquire_owned() else {
+    let Ok(login_permit) = Arc::clone(&state.password_verification_slots).try_acquire_owned()
+    else {
         return api_error(StatusCode::TOO_MANY_REQUESTS, "account_login_rate_limited");
     };
     {
@@ -1741,10 +1855,7 @@ async fn login_account(
     }
 
     let directory = state.data_directory.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        // Keep the permit in the blocking task so disconnecting the client cannot
-        // release capacity while Argon2 is still running.
-        let _login_permit = login_permit;
+    let result = spawn_password_work(login_permit, move || {
         AccountStore::new(&directory).authenticate(&payload.username, &payload.password)
     })
     .await;
@@ -1771,7 +1882,14 @@ async fn login_account(
             session_token(&headers),
         )
     };
-    session_created_response(&token)
+    match token {
+        Some(token) => session_created_response(&token),
+        None => session_capacity_response(),
+    }
+}
+
+fn session_capacity_response() -> Response {
+    api_error(StatusCode::SERVICE_UNAVAILABLE, "session_capacity_reached")
 }
 
 async fn register_account(
@@ -1803,9 +1921,11 @@ async fn register_account(
         }
     }
 
+    let Some(slot) = RegistrationSessionSlot::reserve(&state.auth) else {
+        return session_capacity_response();
+    };
     let directory = state.data_directory.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let _registration_permit = registration_permit;
+    let result = spawn_password_work(registration_permit, move || {
         AccountStore::new(&directory).register_standard_user(&payload.username, &payload.password)
     })
     .await;
@@ -1836,17 +1956,18 @@ async fn register_account(
         }
     };
 
-    let token = {
-        let mut auth = state.auth.lock().unwrap_or_else(|error| error.into_inner());
-        auth.clear_failed_logins(ip);
-        auth.create_session(
-            SessionPrincipal::Account {
-                account_id: account.id,
-                credential_version: account.credential_version,
-            },
-            session_token(&headers),
-        )
-    };
+    state
+        .auth
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear_failed_logins(ip);
+    let token = slot.finish(
+        SessionPrincipal::Account {
+            account_id: account.id,
+            credential_version: account.credential_version,
+        },
+        session_token(&headers),
+    );
     session_created_response(&token)
 }
 
@@ -1927,8 +2048,11 @@ async fn create_account(
     if let Err(response) = authenticate_administrator(&state, &headers).await {
         return *response;
     }
+    let Ok(permit) = Arc::clone(&state.password_verification_slots).try_acquire_owned() else {
+        return api_error(StatusCode::TOO_MANY_REQUESTS, "account_password_work_busy");
+    };
     let directory = state.data_directory.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = spawn_password_work(permit, move || {
         AccountStore::new(&directory).create_account(
             &payload.username,
             &payload.password,
@@ -2039,9 +2163,12 @@ async fn reset_account_password(
     {
         return api_error(StatusCode::CONFLICT, "use_self_password_change");
     }
+    let Ok(permit) = Arc::clone(&state.password_verification_slots).try_acquire_owned() else {
+        return api_error(StatusCode::TOO_MANY_REQUESTS, "account_password_work_busy");
+    };
     let directory = state.data_directory.clone();
     let reset_id = account_id.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = spawn_password_work(permit, move || {
         AccountStore::new(&directory).reset_password(&reset_id, &payload.password)
     })
     .await;
@@ -2122,10 +2249,16 @@ async fn change_own_password(
     else {
         return api_error(StatusCode::FORBIDDEN, "account_required");
     };
+    let Ok(permit) = Arc::clone(&state.password_verification_slots).try_acquire_owned() else {
+        return api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "account_password_change_busy",
+        );
+    };
     let directory = state.data_directory.clone();
     let change_id = account_id.clone();
     let expected_version = *credential_version;
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = spawn_password_work(permit, move || {
         AccountStore::new(&directory).change_password(
             &change_id,
             expected_version,
@@ -2147,10 +2280,14 @@ async fn change_own_password(
                     None,
                 )
             };
+            // The password is committed even if the session was concurrently
+            // revoked and the table then filled. Keep success distinct from login.
+            let cookie = token
+                .as_deref()
+                .map(session_cookie_value)
+                .unwrap_or_else(expired_session_cookie_value);
             let mut response = Json(serde_json::json!({ "passwordChanged": true })).into_response();
-            response
-                .headers_mut()
-                .insert(SET_COOKIE, session_cookie_value(&token));
+            response.headers_mut().insert(SET_COOKIE, cookie);
             response
         }
         Ok(Err(error)) => account_store_error_response(error),
@@ -2186,6 +2323,7 @@ async fn pair_session(
                 .insert(SET_COOKIE, session_cookie_value(&token));
             response
         }
+        Err(PairError::SessionCapacity) => session_capacity_response(),
         Err(PairError::InvalidCode) => api_error(StatusCode::UNAUTHORIZED, "pairing_code_invalid"),
         Err(PairError::RateLimited) => {
             api_error(StatusCode::TOO_MANY_REQUESTS, "pairing_rate_limited")
@@ -3160,15 +3298,77 @@ mod tests {
     }
 
     #[test]
-    fn account_login_creates_a_hashed_session_without_a_pairing_code() {
-        let mut auth = PairingState::default();
-        let token = auth.create_session(
+    fn session_admission_counts_pending_and_preserves_existing_sessions() {
+        let auth = Arc::new(Mutex::new(PairingState::default()));
+        let mut state = auth.lock().unwrap();
+        let guest = state.create_session(SessionPrincipal::Guest, None).unwrap();
+        // Model a full ledger without exercising the network or password handlers.
+        state.reserved_sessions = MAX_REMOTE_SESSIONS - 1;
+        assert!(
+            state
+                .create_session(SessionPrincipal::Guest, None)
+                .is_none()
+        );
+        let replacement = state
+            .create_session(SessionPrincipal::Guest, Some(&guest))
+            .unwrap();
+        assert!(!state.sessions.contains_key(&session_key(&guest)));
+        assert!(state.sessions.contains_key(&session_key(&replacement)));
+        drop(state);
+        assert!(RegistrationSessionSlot::reserve(&auth).is_none());
+        auth.lock().unwrap().reserved_sessions = 0;
+        let slot = RegistrationSessionSlot::reserve(&auth).unwrap();
+        assert_eq!(auth.lock().unwrap().reserved_sessions, 1);
+        drop(slot);
+        assert_eq!(auth.lock().unwrap().reserved_sessions, 0);
+        let slot = RegistrationSessionSlot::reserve(&auth).unwrap();
+        let token = slot.finish(
             SessionPrincipal::Account {
-                account_id: "account-1".to_string(),
+                account_id: "new".into(),
                 credential_version: [0; 32],
             },
-            None,
+            Some(&replacement),
         );
+        assert_eq!(auth.lock().unwrap().sessions.len(), 1);
+        assert!(
+            auth.lock()
+                .unwrap()
+                .sessions
+                .contains_key(&session_key(&token))
+        );
+        assert_eq!(auth.lock().unwrap().reserved_sessions, 0);
+    }
+
+    #[test]
+    fn account_session_quota_does_not_affect_other_accounts() {
+        let mut auth = PairingState::default();
+        let owner = SessionPrincipal::Account {
+            account_id: "owner".into(),
+            credential_version: [0; 32],
+        };
+        let other = SessionPrincipal::Account {
+            account_id: "other".into(),
+            credential_version: [0; 32],
+        };
+        for _ in 0..MAX_SESSIONS_PER_ACCOUNT {
+            assert!(auth.create_session(owner.clone(), None).is_some());
+        }
+        assert!(auth.create_session(owner, None).is_none());
+        assert!(auth.create_session(other, None).is_some());
+    }
+
+    #[test]
+    fn account_login_creates_a_hashed_session_without_a_pairing_code() {
+        let mut auth = PairingState::default();
+        let token = auth
+            .create_session(
+                SessionPrincipal::Account {
+                    account_id: "account-1".to_string(),
+                    credential_version: [0; 32],
+                },
+                None,
+            )
+            .unwrap();
         let mut headers = HeaderMap::new();
         headers.insert(
             COOKIE,
@@ -3192,21 +3392,25 @@ mod tests {
     #[test]
     fn revoking_one_account_does_not_disconnect_other_accounts_or_guests() {
         let mut auth = PairingState::default();
-        let owner = auth.create_session(
-            SessionPrincipal::Account {
-                account_id: "owner".to_string(),
-                credential_version: [0; 32],
-            },
-            None,
-        );
-        let standard = auth.create_session(
-            SessionPrincipal::Account {
-                account_id: "standard".to_string(),
-                credential_version: [0; 32],
-            },
-            None,
-        );
-        let guest = auth.create_session(SessionPrincipal::Guest, None);
+        let owner = auth
+            .create_session(
+                SessionPrincipal::Account {
+                    account_id: "owner".to_string(),
+                    credential_version: [0; 32],
+                },
+                None,
+            )
+            .unwrap();
+        let standard = auth
+            .create_session(
+                SessionPrincipal::Account {
+                    account_id: "standard".to_string(),
+                    credential_version: [0; 32],
+                },
+                None,
+            )
+            .unwrap();
+        let guest = auth.create_session(SessionPrincipal::Guest, None).unwrap();
 
         assert_eq!(auth.revoke_account_sessions("owner"), 1);
         assert!(!auth.sessions.contains_key(&session_key(&owner)));
@@ -3823,6 +4027,34 @@ mod tests {
         assert!(open_recorded_profile_file(&other, [&root, &root]).is_err());
         drop(file);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn password_work_holds_its_slot_when_the_waiter_is_cancelled() {
+        let slots = Arc::new(Semaphore::new(1));
+        let permit = Arc::clone(&slots).try_acquire_owned().unwrap();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (finish_tx, finish_rx) = tokio::sync::oneshot::channel::<()>();
+        let waiter = tokio::spawn(async move {
+            spawn_password_work(permit, move || {
+                let _ = started_tx.send(());
+                let _ = finish_rx.blocking_recv();
+            })
+            .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), started_rx)
+            .await
+            .expect("blocking work did not start")
+            .unwrap();
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        assert!(slots.try_acquire().is_err(), "work still owns its slot");
+        finish_tx.send(()).unwrap();
+        let _permit = tokio::time::timeout(Duration::from_secs(5), slots.acquire())
+            .await
+            .expect("slot must return after work finishes")
+            .unwrap();
     }
 
     #[tokio::test]

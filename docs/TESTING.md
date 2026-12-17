@@ -61,6 +61,8 @@ The Windows quality job repeats long-path publication and conflict-name tests wi
 
 Setup records the completed settings transfer in the destination before retrying History. Imported event fingerprints survive History deletion. SQLite replay resumes after an unchanged checkpoint, assuming immutable rows with increasing IDs. The fixtures cover moved and replaced backups, stale deletion previews and events inserted after preview, including backdated events. A deletion made before the first migration record exists cannot always be distinguished from data that has never been imported.
 
+Windows replacement fixtures check that ordinary files retain a verifiable access-policy match and that an injected query failure skips the replacement with a History warning. Verification compares owner, group, discretionary access, and queryable access labels/policy on open file handles; it does not clone ACLs, read the privileged audit list, or prove equivalent EFS access. Encrypted destinations and unsupported or unverifiable policies are skipped. New files and conflict copies are not existing-file replacements.
+
 ## When suites run
 
 - Pull requests and relevant pushes: Vitest, static checks, Cargo, Desktop WDIO and the fast Playwright LAN mock.

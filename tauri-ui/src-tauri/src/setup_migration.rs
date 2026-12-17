@@ -15,22 +15,57 @@ mod tests;
 
 const SETTINGS_MIGRATED: &str = ".previous-tauri-settings-v1";
 
+#[derive(Default)]
+struct PreviousHistoryMigration {
+    events_imported: usize,
+    json_incomplete: bool,
+    sqlite_incomplete: bool,
+}
+
 fn import_legacy_history_directory(
     source_directory: &Path,
     destination_directory: &Path,
-) -> rusqlite::Result<usize> {
+) -> rusqlite::Result<PreviousHistoryMigration> {
     let source_json = source_directory.join("history.json");
     let source_database = source_directory.join("history.sqlite");
-    if !source_json.is_file() && !source_database.is_file() {
-        return Ok(0);
+    if matches!(source_json.try_exists(), Ok(false))
+        && matches!(source_database.try_exists(), Ok(false))
+    {
+        return Ok(PreviousHistoryMigration::default());
     }
     let mut store = HistoryStore::open(
         destination_directory.join("history.sqlite"),
         destination_directory.join("history.json"),
     )?;
-    let imported_json = store.import_legacy_json_file(source_json)?;
-    let imported_database = store.import_legacy_database(source_database)?;
-    Ok(imported_json + imported_database)
+    // Each format owns its own transaction. An unreadable or unsupported
+    // backup in one format never prevents an attempt on the other.
+    let json = store.import_legacy_json_file_report(source_json);
+    let sqlite = store.import_legacy_database(source_database);
+    let mut summary = PreviousHistoryMigration::default();
+    match json {
+        Ok(report) => {
+            summary.events_imported += report.imported;
+            summary.json_incomplete = report.invalid != 0;
+            if report.invalid != 0 {
+                log::warn!(
+                    "Previous Tauri JSON History contained {} invalid rows; source preserved",
+                    report.invalid
+                );
+            }
+        }
+        Err(error) => {
+            summary.json_incomplete = true;
+            log::warn!("Unable to import previous Tauri JSON History; source preserved: {error}");
+        }
+    }
+    match sqlite {
+        Ok(imported) => summary.events_imported += imported,
+        Err(error) => {
+            summary.sqlite_incomplete = true;
+            log::warn!("Unable to import previous Tauri SQLite History; source preserved: {error}");
+        }
+    }
+    Ok(summary)
 }
 
 #[derive(Default)]
@@ -38,6 +73,8 @@ pub(super) struct PreviousTauriMigrationSummary {
     pub(super) profiles_imported: usize,
     pub(super) profiles_skipped_conflict: usize,
     pub(super) history_events_imported: usize,
+    pub(super) history_json_incomplete: bool,
+    pub(super) history_sqlite_incomplete: bool,
 }
 
 fn merge_previous_tauri_settings(
@@ -130,26 +167,15 @@ fn merge_previous_tauri_settings(
             continue;
         }
 
-        let has_paths = ["source", "destination"].into_iter().all(|field| {
-            profile
-                .get(field)
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|value| !value.trim().is_empty())
-        });
-        if has_paths {
-            match validate_profile_conflicts(&destination_value, &profile, None) {
-                Ok(()) => {}
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidInput
-                    ) =>
-                {
-                    profiles_skipped_conflict += 1;
-                    continue;
-                }
-                Err(error) => return Err(error),
+        // Keep unresolved legacy drafts; only confirmed overlap is a
+        // migration conflict. Starting an imported profile rechecks its roots.
+        match validate_profile_conflicts(&destination_value, &profile, None) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                profiles_skipped_conflict += 1;
+                continue;
             }
+            Err(error) => return Err(error),
         }
 
         let profiles = destination_value
@@ -201,8 +227,10 @@ pub(super) fn migrate_previous_tauri_setup_data(
             summary.profiles_skipped_conflict = profiles_skipped_conflict;
         }
     }
-    summary.history_events_imported =
-        import_legacy_history_directory(previous_directory, destination_directory)
-            .map_err(std::io::Error::other)?;
+    let history = import_legacy_history_directory(previous_directory, destination_directory)
+        .map_err(std::io::Error::other)?;
+    summary.history_events_imported = history.events_imported;
+    summary.history_json_incomplete = history.json_incomplete;
+    summary.history_sqlite_incomplete = history.sqlite_incomplete;
     Ok(summary)
 }

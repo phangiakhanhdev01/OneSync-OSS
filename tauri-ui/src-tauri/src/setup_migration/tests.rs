@@ -80,7 +80,11 @@ fn previous_tauri_migration_does_not_restore_a_deleted_auto_start_profile_on_his
         br#"{"syncs":[{"id":"old","source":"C:/Old","destination":"D:/Old","autoStart":true}]}"#;
     fs::write(previous.join("settings.json"), source).unwrap();
     fs::write(previous.join("history.json"), b"[").unwrap();
-    assert!(migrate_previous_tauri_setup_data(&previous, &target).is_err());
+    assert!(
+        migrate_previous_tauri_setup_data(&previous, &target)
+            .unwrap()
+            .history_json_incomplete
+    );
     crate::delete_profile_in_dir(&target, "old", &SyncRunRegistry::default()).unwrap();
 
     fs::write(
@@ -93,6 +97,57 @@ fn previous_tauri_migration_does_not_restore_a_deleted_auto_start_profile_on_his
     assert_eq!(retry.profiles_imported, 0);
     assert!(crate::auto_start_profile_ids(&read_profiles_from_dir(&target)).is_empty());
     assert_eq!(fs::read(previous.join("settings.json")).unwrap(), source);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn previous_tauri_migration_still_imports_sqlite_when_json_is_malformed() {
+    let root = temp_settings_dir();
+    let legacy = root.join("legacy");
+    let target = root.join("target");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("history.json"), b"[").unwrap();
+    let database = legacy.join("history.sqlite");
+    let event = serde_json::json!({"eventId":"sqlite-good", "time":"2026-01-02T03:04:05Z"});
+    let store = HistoryStore::open(&database, legacy.join("unused.json")).unwrap();
+    store.insert(&event).unwrap();
+    drop(store);
+    let original = fs::read(&database).unwrap();
+
+    let result = migrate_previous_tauri_setup_data(&legacy, &target).unwrap();
+    assert!(result.history_json_incomplete);
+    assert!(!result.history_sqlite_incomplete);
+    assert_eq!(result.history_events_imported, 1);
+    let imported =
+        HistoryStore::open(target.join("history.sqlite"), target.join("history.json")).unwrap();
+    assert_eq!(imported.recent(10).unwrap()[0]["eventId"], "sqlite-good");
+    assert_eq!(fs::read(&database).unwrap(), original);
+    assert_eq!(fs::read(legacy.join("history.json")).unwrap(), b"[");
+    drop(imported);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn previous_tauri_migration_still_imports_json_when_sqlite_is_unreadable() {
+    let root = temp_settings_dir();
+    let legacy = root.join("legacy");
+    let target = root.join("target");
+    fs::create_dir_all(&legacy).unwrap();
+    let json = br#"[{"eventId":"json-good","time":"2026-01-02T03:04:05Z"}]"#;
+    let sqlite = b"synthetic unreadable database";
+    fs::write(legacy.join("history.json"), json).unwrap();
+    fs::write(legacy.join("history.sqlite"), sqlite).unwrap();
+
+    let result = migrate_previous_tauri_setup_data(&legacy, &target).unwrap();
+    assert!(!result.history_json_incomplete);
+    assert!(result.history_sqlite_incomplete);
+    assert_eq!(result.history_events_imported, 1);
+    let imported =
+        HistoryStore::open(target.join("history.sqlite"), target.join("history.json")).unwrap();
+    assert_eq!(imported.recent(10).unwrap()[0]["eventId"], "json-good");
+    assert_eq!(fs::read(legacy.join("history.json")).unwrap(), json);
+    assert_eq!(fs::read(legacy.join("history.sqlite")).unwrap(), sqlite);
+    drop(imported);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -112,7 +167,9 @@ fn previous_tauri_migration_retries_history_after_an_interrupted_import() {
     fs::write(&previous_history, interrupted_history_bytes).unwrap();
 
     assert!(
-        migrate_previous_tauri_setup_data(&previous_directory, &destination_directory).is_err()
+        migrate_previous_tauri_setup_data(&previous_directory, &destination_directory)
+            .unwrap()
+            .history_json_incomplete
     );
     assert_eq!(
         fs::read(crate::settings_file_path_for_dir(&destination_directory)).unwrap(),
@@ -156,6 +213,36 @@ fn previous_tauri_migration_retries_history_after_an_interrupted_import() {
     assert_eq!(fs::read(&previous_history).unwrap(), repaired_history);
 
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn previous_tauri_merge_preserves_a_profile_with_an_unverified_root() {
+    let root = temp_settings_dir();
+    let previous = root.join("legacy");
+    let destination = root.join("current");
+    fs::create_dir_all(&previous).unwrap();
+    fs::create_dir_all(&destination).unwrap();
+    let source_settings = serde_json::json!({"syncs": [{
+        "id": "legacy-unverified",
+        "source": root.join("source"),
+        "destination": "unresolved-relative-folder"
+    }]});
+    let source_bytes = serde_json::to_vec(&source_settings).unwrap();
+    fs::write(previous.join("settings.json"), &source_bytes).unwrap();
+    fs::write(destination.join("settings.json"), br#"{"syncs":[]}"#).unwrap();
+
+    let migrated = migrate_previous_tauri_setup_data(&previous, &destination).unwrap();
+    assert_eq!(migrated.profiles_imported, 1);
+    assert_eq!(migrated.profiles_skipped_conflict, 0);
+    assert_eq!(
+        read_profiles_from_dir(&destination)[0].id,
+        "legacy-unverified"
+    );
+    assert_eq!(
+        fs::read(previous.join("settings.json")).unwrap(),
+        source_bytes
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -281,11 +368,15 @@ fn legacy_settings_import_migrates_sibling_history_files_idempotently() {
 
     import_legacy_settings_file(&legacy_settings, &target_dir).unwrap();
     assert_eq!(
-        import_legacy_history_directory(&legacy_dir, &target_dir).unwrap(),
+        import_legacy_history_directory(&legacy_dir, &target_dir)
+            .unwrap()
+            .events_imported,
         2
     );
     assert_eq!(
-        import_legacy_history_directory(&legacy_dir, &target_dir).unwrap(),
+        import_legacy_history_directory(&legacy_dir, &target_dir)
+            .unwrap()
+            .events_imported,
         0
     );
 
