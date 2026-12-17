@@ -3832,6 +3832,46 @@ describe('OneSync application shell', () => {
     expect(await screen.findByText(/reconnect.*folder.*pause.*profile/i)).toBeTruthy()
   })
 
+  it.each(['manual', 'watcher'] as const)(
+    'explains a volume mismatch from a %s run',
+    async (source) => {
+      configureHistoryDesktop()
+      desktopApi.listProfiles.mockResolvedValue([
+        {
+          id: 'work',
+          name: 'Work',
+          source: 'C:/from',
+          destination: 'D:/to',
+          mode: 'one-way',
+          status: 'idle',
+        },
+      ])
+      let emit: ((event: SyncProgressEvent) => void) | undefined
+      desktopApi.onSyncProgress.mockImplementation((callback) => {
+        emit = callback
+        return Promise.resolve(() => {})
+      })
+      desktopApi.runSyncProfile.mockRejectedValue('profile_volume_changed')
+      render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+      const start = await screen.findByRole('button', { name: 'Run sync for Work' })
+      if (source === 'manual') fireEvent.click(start)
+      else
+        act(() =>
+          emit?.({
+            profileId: 'work',
+            runId: 'watcher',
+            scanId: 2,
+            phase: 'failed',
+            scanned: 0,
+            copied: 0,
+            errorCode: 'profile_volume_changed',
+          }),
+        )
+      expect(await screen.findByText(/reconnect the original drive/i)).toBeTruthy()
+    },
+  )
+
   it('distinguishes a saved Remote preference from an inactive listener and ignores an older read', async () => {
     configureHistoryDesktop()
     desktopApi.getSettings.mockResolvedValue({

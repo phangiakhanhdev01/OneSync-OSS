@@ -14,6 +14,7 @@ export type ProfileRun = {
 
 export function profilePathIssue(error: unknown) {
   const code = error instanceof Error ? error.message : error
+  if (code === 'profile_volume_changed') return 'profile.volume_changed'
   return code === 'profile_path_unverified'
     ? 'profile.path_unverified'
     : code === 'profile_data_overlap'

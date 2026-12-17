@@ -2430,7 +2430,7 @@ const ProfileCard = memo(function ProfileCard({
   isRunning,
   isPaused,
   isStopping,
-  syncRunState,
+  syncRunState: commandResult,
   progress,
   locale,
   formatLocale,
@@ -2452,6 +2452,12 @@ const ProfileCard = memo(function ProfileCard({
   onEdit: (profile: ProfileSummary) => void
   onDelete: (profile: ProfileSummary, trigger: HTMLButtonElement) => void
 }) {
+  const watcherIssue =
+    progress?.phase === 'failed' ? profilePathIssue(progress.errorCode) : undefined
+  const syncRunState: ProfileRun['result'] =
+    !isRunning && watcherIssue && !commandResult?.issue
+      ? { failed: true, issue: watcherIssue }
+      : commandResult
   const isMonitoring = progress?.phase === 'watching'
   const isSyncing = progress
     ? ['started', 'scanning', 'copying'].includes(progress.phase)
