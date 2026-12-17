@@ -1,0 +1,6 @@
+# Release and CI changes should reach the repository maintainer.
+# This file does not make code-owner approval a required check.
+/.github/workflows/ @phangiakhanhdev01
+/.github/codeql/ @phangiakhanhdev01
+/.github/dependabot.yml @phangiakhanhdev01
+/.github/CODEOWNERS @phangiakhanhdev01

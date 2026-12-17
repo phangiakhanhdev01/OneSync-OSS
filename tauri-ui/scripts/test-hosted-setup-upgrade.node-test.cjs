@@ -16,12 +16,12 @@ test('runner guard rejects a local session or an unsupported runner', () => {
 })
 
 test('target validation refuses same or older builds, prereleases and non-version input', () => {
-  for (const bad of ['', '1.0.5', '1.0.6', '1.0.7-beta.1', '1.0.07', '1.0.7/../x']) {
+  for (const bad of ['', '1.0.5', '1.0.6', '1.0.7', '1.0.7-beta.1', '1.0.07', '1.0.7/../x']) {
     assert.throws(() => setupTarget('public', bad))
   }
-  assert.equal(setupTarget('draft', '1.0.7'), '1.0.7')
+  assert.equal(setupTarget('draft', '1.0.8'), '1.0.8')
   assert.equal(setupTarget('public', '1.1.0'), '1.1.0')
-  assert.equal(setupTarget('baseline', ''), '1.0.6')
+  assert.equal(setupTarget('baseline', ''), '1.0.7')
   assert.throws(() => setupTarget('baseline', '1.0.7'))
   assert.throws(() => setupTarget('unknown', '1.0.7'))
 })

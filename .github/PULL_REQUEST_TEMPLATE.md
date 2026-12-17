@@ -12,8 +12,11 @@
 
 ## Kiểm tra đã chạy
 
-- [ ] `npm test` trong `tauri-ui/` (nếu thay đổi Tauri UI/build script)
-- [ ] `npm run lint` và `npm exec -- tsc -b --pretty false` (nếu thay đổi Tauri frontend)
+- [ ] `npm run check:repo` và `npm run lint:md` ở thư mục gốc
+- [ ] `node tauri-ui/scripts/sync-product-version.cjs --check` ở thư mục gốc
+- [ ] `npm run test:unit --prefix tauri-ui`, `npm run format:check`, `npm run lint`, `npm run lint:css` và `npm run typecheck` (nếu thay đổi giao diện)
+- [ ] `npm run build:remote --prefix tauri-ui`; đã kiểm tra và cập nhật `tauri-ui/src-tauri/remote-assets/` nếu cần
+- [ ] `npm run licenses:generate --prefix tauri-ui`; đã kiểm tra và cập nhật `THIRD-PARTY-NOTICES.md` nếu cần
 - [ ] `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` (nếu thay đổi Rust)
 - [ ] `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings` (nếu thay đổi Rust)
 - [ ] `cargo test --manifest-path src-tauri/Cargo.toml --all-features --locked` (nếu thay đổi Rust)

@@ -8,7 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { isOneSyncPageUrl } = require('./native-ui-page-url.cjs')
 
 const exec = promisify(execFile)
-const baseline = '1.0.6'
+const { version: baseline } = require('../../config/setup-upgrade-baseline.json')
 const profile = 'Hosted update fixture'
 const filename = 'hosted-upgrade-probe.txt'
 const contents = 'OneSync Setup upgrade test\n'
@@ -25,8 +25,12 @@ function setupTarget(mode, version = '') {
   if (mode === 'baseline' && !version) return baseline
   assert.ok(mode === 'draft' || mode === 'public', 'Invalid Setup test mode')
   assert.match(version, /^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/)
-  const [major, minor, patch] = version.split('.').map(Number)
-  assert.ok(major > 1 || (major === 1 && (minor > 0 || patch > 6)), 'Use a newer stable version')
+  const supported = baseline.split('.').map(Number)
+  const firstDifference = version
+    .split('.')
+    .map((part, index) => Number(part) - supported[index])
+    .find((difference) => difference !== 0)
+  assert.ok(firstDifference > 0, 'Use a newer stable version')
   return version
 }
 
@@ -213,7 +217,7 @@ async function main() {
     await installSetup('baseline.exe')
     await launch()
     await showVersion(baseline)
-    mark('Installed exact public 1.0.6 and verified the app version')
+    mark('Installed exact public ' + baseline + ' and verified the app version')
     await navigate('Settings')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).click()
     await page.getByRole('option', { name: 'Dark', exact: true }).click()

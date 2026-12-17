@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   release-tag:
     name: Verify release tag and main CI
@@ -36,6 +39,7 @@ jobs:
           fi
           version="$(node -p "require('./package.json').version")"
           test "v$version" = "$tag"
+          node tauri-ui/scripts/sync-product-version.cjs --check
           commit="$(git rev-parse HEAD)"
           git merge-base --is-ancestor "$commit" refs/remotes/origin/main
           for workflow in quality.yml security.yml; do
@@ -76,14 +80,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tauri-ui/package-lock.json
       - name: Install root icon-generation dependencies
         run: npm ci
       - name: Install Tauri dependencies
         run: npm ci --prefix tauri-ui
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
-          toolchain: stable
-          components: rustfmt, clippy
+          toolchain: '1.94.0'
+          rustflags: ''
           cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
       - name: Build unsigned manual test artifacts
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
@@ -149,7 +156,7 @@ jobs:
           npm run test:tauri:native-ui -- --shadcn-smoke --prebuilt-remote
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload Portable smoke report
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portable-smoke-results
@@ -177,6 +184,8 @@ jobs:
       RELEASE_STAGING: dist/.staging/release-draft-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -192,6 +201,12 @@ jobs:
           RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
         run: |
           ./scripts/prepare-release-assets.ps1 -Source (Join-Path $env:RELEASE_STAGING 'input') -Output (Join-Path $env:RELEASE_STAGING 'output') -Version $env:RELEASE_VERSION
+      - name: Attest exact Setup and Portable download bytes
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            ${{ env.RELEASE_STAGING }}/output/*-setup.exe
+            ${{ env.RELEASE_STAGING }}/output/*-portable.zip
       - name: Create draft only
         shell: bash
         env:
@@ -211,7 +226,7 @@ jobs:
           Windows x64. Source commit: $RELEASE_COMMIT.
 
           Setup is signed for the OneSync updater, not with Windows Authenticode.
-          Verify manual downloads against SHA256SUMS.txt.
+          Verify manual downloads against SHA256SUMS.txt or with gh attestation verify.
           Extract the entire Portable archive and keep OneSyncPortable.flag beside the executable.
           EOF
           gh release create "$GITHUB_REF_NAME" "$RELEASE_STAGING/output/"* "${flags[@]}" --notes-file "$notes"

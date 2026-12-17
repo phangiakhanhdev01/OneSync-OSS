@@ -45,7 +45,9 @@ private key. Developer builds, manual packages and the private release remain op
    and Windows artifact build. Full checks start only after the tag gate passes.
 
 A manual run of the Release workflow on a branch builds unsigned test artifacts without creating
-a release. This is useful for a packaging rehearsal. If the hosted screen cannot fit an exact
+a release. This is useful for a packaging rehearsal. Windows release packaging
+uses Rust 1.94.0, also exercised by the Windows CI test job. Release drafts carry
+GitHub build attestations for the exact Setup and Portable downloads. If the hosted screen cannot fit an exact
 native viewport, read the explicit skips and use a dedicated Windows VM for those cases.
 
 ## Verify upgrades in Windows Actions
@@ -54,7 +56,9 @@ Use [Windows Setup upgrade verification](../.github/workflows/setup-upgrade.yml)
 on a GitHub-hosted Windows VM:
 
 - **baseline** installs the pinned public 1.0.6 Setup and proves that disposable
-  profile, theme and History data survive restarting the app.
+  profile, theme and History data survive restarting the app. The source and
+  SHA-256 are pinned in [the baseline config](../config/setup-upgrade-baseline.json).
+  Update the pin only after finishing the public upgrade check for a new release.
 - **draft** installs that baseline, then installs the exact draft Setup over it
   and checks the version and data. Supply the successful tagged Release run ID
   as `release_run` and the draft Setup asset's 64-character GitHub SHA-256 digest

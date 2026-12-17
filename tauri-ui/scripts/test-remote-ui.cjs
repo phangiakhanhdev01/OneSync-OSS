@@ -3351,20 +3351,28 @@ async function verifyResizeOverlays(browser, base) {
       JSON.stringify(mobileNav320Geometry),
     )
     assert.ok(mobileNav320Geometry.selectedVisible, JSON.stringify(mobileNav320Geometry))
-    const lastNavItem = page.locator('.remote-nav-item[data-route="account"]')
-    await lastNavItem.focus()
-    const lastNavItemVisible = await lastNavItem.evaluate((item) => {
-      const nav = item.closest('.remote-primary-nav')
-      const navBounds = nav.getBoundingClientRect()
-      const itemBounds = item.getBoundingClientRect()
-      const visibleStart = navBounds.left + nav.clientLeft
-      const visibleEnd = visibleStart + nav.clientWidth
-      return itemBounds.left >= visibleStart - 1 && itemBounds.right <= visibleEnd + 1
-    })
-    assert.equal(
-      lastNavItemVisible,
-      true,
-      'Keyboard focus should scroll the selected nav item into view.',
+    const settingsNavItem = page.locator('.remote-nav-item[data-route="settings"]')
+    const accountSelector = '.remote-nav-item[data-route="account"]'
+    const accountNavItem = page.locator(accountSelector)
+    await settingsNavItem.focus()
+    // Use real Tab presses. The scroll reveal runs on the next animation frame.
+    for (let step = 0; step < 3; step += 1) {
+      await page.keyboard.press('Tab')
+      if (await accountNavItem.evaluate((item) => document.activeElement === item)) break
+    }
+    await page.waitForFunction(
+      (selector) => {
+        const item = document.querySelector(selector)
+        const nav = item?.closest('.remote-primary-nav')
+        if (!nav || document.activeElement !== item || !item.matches(':focus-visible')) return false
+        const navBounds = nav.getBoundingClientRect()
+        const itemBounds = item.getBoundingClientRect()
+        const visibleStart = navBounds.left + nav.clientLeft
+        const visibleEnd = visibleStart + nav.clientWidth
+        return itemBounds.left >= visibleStart - 1 && itemBounds.right <= visibleEnd + 1
+      },
+      accountSelector,
+      { timeout: 5000 },
     )
     await page.locator('.remote-nav-item[data-route="settings"]').focus()
     await page.mouse.move(0, 0)

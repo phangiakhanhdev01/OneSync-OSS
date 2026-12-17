@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   checks:
     name: Run full quality checks
@@ -13,3 +16,16 @@ jobs:
       run-windows: true
       full-lan: true
       desktop-axe: true
+  report-failure:
+    name: Summarize extended check failures
+    needs: [checks]
+    if: ${{ !cancelled() && needs.checks.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Link failed checks without creating issues
+        shell: bash
+        run: |
+          echo "::error::Extended Windows/LAN checks failed. Open the failed job and its uploaded evidence."
+          printf 'Extended Windows/LAN checks failed. [Open the run](%s/%s/actions/runs/%s).\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
