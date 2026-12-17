@@ -255,3 +255,26 @@ fn reconnect_scan_rechecks_the_pinned_volume_before_emitting_file_activity() {
     assert!(!dst.join("example.txt").exists());
     fs::remove_dir_all(base).unwrap();
 }
+#[cfg(windows)]
+#[test]
+fn active_data_reservation_blocks_a_sync_root_in_either_launch_order() {
+    use super::root_claim::RootClaim;
+    let base = fixture();
+    let data = base.join("fixture-data");
+    let src = base.join("source");
+    let other_data = base.join("fixture-other");
+    let dst = other_data.join("nested");
+    settings(&data, &src, &dst);
+    let reg = SyncRunRegistry::default();
+    let live_data = RootClaim::acquire(&other_data, true).unwrap();
+    assert_eq!(
+        begin_validated_sync_run(&data, "x", &reg).unwrap_err(),
+        "profile_path_conflict"
+    );
+    drop(live_data);
+    let live_sync = begin_validated_sync_run(&data, "x", &reg).unwrap();
+    assert!(RootClaim::acquire(&other_data, true).is_err());
+    reg.finish("x", &live_sync.cancellation);
+    assert!(RootClaim::acquire(&other_data, true).is_ok());
+    fs::remove_dir_all(base).unwrap();
+}

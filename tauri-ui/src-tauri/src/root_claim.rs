@@ -72,7 +72,7 @@ fn hex_digest(bytes: &[u8]) -> String {
 
 fn name(scope: &str, key: &str, marker: &str) -> Vec<u16> {
     format!(
-        "Global\\\\OneSync.RootClaim.v1.{scope}.{marker}.{}",
+        r"Global\OneSync.RootClaim.v1.{scope}.{marker}.{}",
         hex_digest(key.as_bytes())
     )
     .encode_utf16()
@@ -183,6 +183,14 @@ impl RootClaim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn win32_namespace_has_exactly_one_separator_and_is_nul_terminated() {
+        let encoded = name("account", "directory", "DW");
+        assert_eq!(encoded.last(), Some(&0));
+        let value = String::from_utf16(&encoded[..encoded.len() - 1]).unwrap();
+        assert!(value.starts_with(r"Global\OneSync.RootClaim."));
+        assert_eq!(value.matches('\\').count(), 1);
+    }
     #[test]
     fn separate_account_scopes_do_not_share_ancestor_markers() {
         let path =
