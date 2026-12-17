@@ -14,6 +14,8 @@ OneSync serves HTTPS on TCP port 443 and publishes `onesync.local` on the select
 
 The Remote access toggle is saved with the other application settings. When it is on, OneSync starts the LAN service on the next application launch; turn it off before closing OneSync to keep the listener off. The CA identity and its fingerprint are persisted with the active Setup or Portable data directory, so the CA remains stable across restarts. On Windows, DPAPI protects the CA private key at rest. Each server leaf certificate has the `.local` hostname and LAN IP in Subject Alternative Name, explicitly sets `CA:FALSE`, includes `serverAuth`, and is valid for 180 days. OneSync renews it every 90 days while the service is running and retries a failed renewal after six hours. TCP port 443 must be available; OneSync does not fall back to a random port.
 
+If only one member of an existing CA pair remains, the pair cannot be read or validated, or the CA has expired, the Remote listener does not start. OneSync does not silently replace that identity. For a Portable copy moved between Windows accounts, try the original account; only restore original CA material from a trusted backup. If the original identity cannot be recovered, treat replacement as a deliberate trust change: remove trust in the retired CA on client devices and verify the new fingerprint against the host before trusting it. Normal server certificate renewal does not require changing the trusted CA.
+
 ## Accounts and roles
 
 Accounts are local to the current Setup or Portable data directory. They are not cloud identities and are not shared across Windows profiles or separate OneSync data folders.

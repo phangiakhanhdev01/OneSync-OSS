@@ -5,6 +5,10 @@ const {
   hostedRunner,
   uninstallChoice,
   verifyAutostartIsolation,
+  defaultWebviewEnv,
+  ownedWebview,
+  verifyBothOrders,
+  verifyAutoRelaunch,
 } = require('./test-hosted-setup-upgrade.cjs')
 
 test('runner guard rejects a local session or an unsupported runner', () => {
@@ -120,4 +124,90 @@ test('checks Setup preferences after relaunch before restoring them', async () =
   const machine = sharedMachine('HKCU', 'settings leak')
   await assert.rejects(verifyAutostartIsolation(machine.probe), /Setup preferences/)
   assert.deepEqual(machine.setup, { launchAtLogin: false, startInTray: false })
+})
+
+test('launch uses browser defaults and only the per-process test debugger port', () => {
+  const env = { PATH: 'safe', webview2_user_data_folder: 'inherited override' }
+  assert.deepEqual(defaultWebviewEnv(env, 32105), {
+    PATH: 'safe',
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=32105',
+  })
+  assert.equal(env.webview2_user_data_folder, 'inherited override')
+})
+
+test('ties debugger and profile to the WebView2 browser child of the expected PID', () => {
+  const command =
+    '"C:\\WebView\\msedgewebview2.exe" --user-data-dir="C:\\Data with spaces\\WebView" --remote-debugging-port=31111'
+  const rows = [
+    { ParentProcessId: 711, CommandLine: command },
+    { ParentProcessId: 712, CommandLine: command },
+  ]
+  assert.equal(ownedWebview(rows, 711, 31111), 'c:\\data with spaces\\webview')
+  assert.equal(ownedWebview(rows, 711, 31112), null)
+  assert.equal(ownedWebview(rows, 713, 31111), null)
+  assert.equal(
+    ownedWebview([{ ParentProcessId: 711, CommandLine: command + ' --type=renderer' }], 711, 31111),
+    null,
+  )
+})
+
+function coexist(fault) {
+  const live = new Map()
+  const opens = []
+  let pid = 100
+  return {
+    opens,
+    live,
+    options: {
+      setup: 'setup',
+      portable: 'portable',
+      async start(exe) {
+        opens.push(exe)
+        const s = { exe, pid: ++pid, userData: fault === 'same UDF' ? 'same' : exe + '-webview' }
+        live.set(exe, s)
+        return s
+      },
+      async verify(s) {
+        assert.equal(live.get(s.exe)?.pid, s.pid, 'original session must survive')
+      },
+      async stop(s) {
+        live.delete(s.exe)
+        if (fault === 'kills both') live.clear()
+      },
+    },
+  }
+}
+
+test('both orders coexist and the first process can close without restarting the other', async () => {
+  const m = coexist()
+  await verifyBothOrders(m.options)
+  assert.deepEqual(m.opens, ['setup', 'portable', 'portable', 'setup'])
+  assert.equal(m.live.size, 0)
+})
+
+for (const fault of ['same UDF', 'kills both']) {
+  test('coexistence fails closed on ' + fault, async () => {
+    const m = coexist(fault)
+    await assert.rejects(verifyBothOrders(m.options), fault === 'same UDF' ? /WebView2/ : /survive/)
+    assert.equal(m.live.size, 0)
+  })
+}
+
+test('public upgrade verifies the original auto-started PID throughout, never a replacement launch', async () => {
+  const seen = []
+  const verify = (pidNow) =>
+    verifyAutoRelaunch({
+      oldPid: 70,
+      newPid: 71,
+      attach: async (pid) => {
+        seen.push(pid)
+        return { pid }
+      },
+      verify: async (session) => seen.push(session.pid),
+      currentPid: async () => pidNow,
+    })
+  assert.equal((await verify(71)).pid, 71)
+  assert.deepEqual(seen, [71, 71])
+  await assert.rejects(verify(72), /PID/)
+  await assert.rejects(verifyAutoRelaunch({ oldPid: 70, newPid: 70 }), /PID/)
 })

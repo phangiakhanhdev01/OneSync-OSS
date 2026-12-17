@@ -133,6 +133,78 @@ async function port() {
   return value
 }
 
+function defaultWebviewEnv(env, debug) {
+  const result = Object.fromEntries(
+    Object.entries(env).filter(
+      ([key]) =>
+        !['WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'].includes(
+          key.toUpperCase(),
+        ),
+    ),
+  )
+  return { ...result, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + debug }
+}
+
+// Read only WebView2 children of this exact fixture PID. Never attach to a port
+// based on its name or a matching application title alone.
+function ownedWebview(rows, pid, debug) {
+  const profiles = rows.flatMap(({ ParentProcessId, CommandLine }) => {
+    if (ParentProcessId !== pid || !CommandLine || /(?:^|\s)--type=/.test(CommandLine)) return []
+    if (!new RegExp('(?:^|\\s)--remote-debugging-port=' + debug + '(?:\\s|$)').test(CommandLine))
+      return []
+    const profile = CommandLine.match(
+      /(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir=(?:"([^"]+)"|([^"\s]+)))(?=\s|$)/i,
+    )
+    const dir = profile && (profile[1] || profile[2] || profile[3])
+    return dir && path.win32.isAbsolute(dir) ? [path.win32.normalize(dir).toLowerCase()] : []
+  })
+  return profiles.length === 1 ? profiles[0] : null
+}
+
+async function verifyBothOrders({ setup, portable, start, verify, stop }) {
+  for (const [first, second] of [
+    [setup, portable],
+    [portable, setup],
+  ]) {
+    const one = await start(first)
+    let two
+    let stoppedFirst = false
+    try {
+      two = await start(second)
+      assert.notEqual(one.pid, two.pid, 'Expected two simultaneous application PIDs')
+      assert.ok(one.userData && two.userData, 'Missing WebView2 profile evidence')
+      assert.notEqual(one.userData, two.userData, 'Expected distinct default WebView2 profiles')
+      await verify(one)
+      await verify(two)
+      await stop(one)
+      stoppedFirst = true
+      await verify(two)
+    } finally {
+      try {
+        if (two) await stop(two)
+      } finally {
+        if (!stoppedFirst) await stop(one)
+      }
+    }
+  }
+}
+
+async function verifyAutoRelaunch({ oldPid, newPid, attach, verify, currentPid }) {
+  assert.ok(
+    Number.isSafeInteger(newPid) && newPid > 0 && newPid !== oldPid,
+    'Expected a new application PID',
+  )
+  const session = await attach(newPid)
+  assert.equal(session.pid, newPid, 'Attached to wrong PID')
+  await verify(session)
+  assert.equal(
+    await currentPid(),
+    newPid,
+    'Auto-started PID changed while checking its UI and data',
+  )
+  return session
+}
+
 async function main() {
   assert.ok(
     hostedRunner(process.env, process.platform),
@@ -187,8 +259,7 @@ async function main() {
     )
     await fs.access(binary)
   }
-  let browser
-  let child
+  let activeSession
   let page
   let activeBinary = binary
   async function readRunValues() {
@@ -211,7 +282,7 @@ async function main() {
     )
     return JSON.parse(stdout)
   }
-  async function runningPid() {
+  async function runningPid(executable = activeBinary) {
     const { stdout } = await exec(
       'pwsh.exe',
       [
@@ -220,56 +291,108 @@ async function main() {
         '-Command',
         'Get-CimInstance Win32_Process -Filter "Name=\'OneSync.exe\'" | Where-Object { $_.ExecutablePath -eq $env:ONESYNC_EXPECTED_EXE } | Select-Object -First 1 -ExpandProperty ProcessId',
       ],
-      { env: { ...process.env, ONESYNC_EXPECTED_EXE: activeBinary }, timeout: 15_000 },
+      { env: { ...process.env, ONESYNC_EXPECTED_EXE: executable }, timeout: 15_000 },
     )
     return Number(stdout.trim()) || 0
   }
-  async function stop() {
-    if (browser) await browser.close().catch(() => {})
-    browser = null
-    page = null
-    const running = await runningPid()
-    if (running) {
-      await exec('taskkill.exe', ['/PID', String(running), '/T', '/F']).catch(async (error) => {
-        if ((await runningPid()) === running) throw error
-      })
+  async function binding(pid, debug) {
+    const { stdout } = await exec(
+      'pwsh.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference='Stop'; $rows=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$env:ONESYNC_TEST_PID AND Name='msedgewebview2.exe'" | Select-Object ParentProcessId,CommandLine); ConvertTo-Json -InputObject $rows -Compress`,
+      ],
+      { env: { ...process.env, ONESYNC_TEST_PID: String(pid) }, timeout: 15_000 },
+    )
+    return ownedWebview(JSON.parse(stdout), pid, debug)
+  }
+  async function killFixture(executable, pid) {
+    if ((await runningPid(executable)) !== pid || !pid) return
+    await exec('taskkill.exe', ['/PID', String(pid), '/T', '/F']).catch(async (error) => {
+      if ((await runningPid(executable)) === pid) throw error
+    })
+    await until(async () => (await runningPid(executable)) !== pid, 'fixture PID to exit')
+  }
+  async function closeSession(session) {
+    try {
+      await killFixture(session.exe, session.pid)
+    } finally {
+      await session.browser.close().catch(() => {})
     }
-    await until(async () => !(await runningPid()), 'OneSync process to exit')
+  }
+  async function stop() {
+    if (activeSession) await closeSession(activeSession)
+    activeSession = null
+    page = null
+    // Covers an installer-spawned process, including after a failed attach.
+    const running = await runningPid()
+    if (running) await killFixture(activeBinary, running)
+  }
+  async function attachSession(exe, pid, debug) {
+    const endpoint = 'http://127.0.0.1:' + debug
+    const userData = await until(async () => {
+      assert.equal(await runningPid(exe), pid, 'Expected the same fixture PID during attach')
+      return (
+        (await fetch(endpoint + '/json/version').catch(() => null))?.ok &&
+        (await binding(pid, debug))
+      )
+    }, 'WebView2 debugger owned by the expected fixture PID')
+    const connection = await chromium.connectOverCDP(endpoint)
+    try {
+      const window = await until(
+        () =>
+          connection
+            .contexts()
+            .flatMap((context) => context.pages())
+            .find((candidate) => isOneSyncPageUrl(candidate.url(), false)),
+        'OneSync window',
+      )
+      window.setDefaultTimeout(30_000)
+      await window.waitForFunction(
+        () => typeof globalThis.__TAURI_INTERNALS__?.invoke === 'function',
+      )
+      assert.equal(await runningPid(exe), pid, 'Fixture PID changed before its window was ready')
+      return {
+        exe,
+        pid,
+        debug,
+        userData: (await fs.realpath(userData)).toLowerCase(),
+        browser: connection,
+        page: window,
+      }
+    } catch (error) {
+      await connection.close().catch(() => {})
+      throw error
+    }
+  }
+  async function startSession(exe) {
+    assert.equal(await runningPid(exe), 0, 'Expected fixture executable to be stopped')
+    const debug = await port()
+    const child = spawn(exe, [], {
+      cwd: path.dirname(exe),
+      windowsHide: true,
+      env: defaultWebviewEnv(process.env, debug),
+      stdio: 'ignore',
+    })
+    await new Promise((resolve, reject) => child.once('spawn', resolve).once('error', reject))
+    try {
+      return await attachSession(exe, child.pid, debug)
+    } catch (error) {
+      await killFixture(exe, child.pid)
+      throw error
+    }
+  }
+  function select(session) {
+    activeSession = session
+    activeBinary = session.exe
+    page = session.page
   }
   async function launch(executable = binary) {
     await stop()
     activeBinary = executable
-    const debug = await port()
-    child = spawn(executable, [], {
-      cwd: path.dirname(executable),
-      windowsHide: true,
-      env: {
-        ...process.env,
-        WEBVIEW2_USER_DATA_FOLDER: path.join(
-          root,
-          executable === binary ? 'webview' : 'portable-webview',
-        ),
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + debug,
-      },
-      stdio: 'ignore',
-    })
-    child.once('error', (error) => console.error('Cannot launch installed OneSync:', error))
-    const endpoint = 'http://127.0.0.1:' + debug
-    await until(
-      async () => (await fetch(endpoint + '/json/version').catch(() => null))?.ok,
-      'WebView2 debugger',
-    )
-    browser = await chromium.connectOverCDP(endpoint)
-    page = await until(
-      () =>
-        browser
-          .contexts()
-          .flatMap((context) => context.pages())
-          .find((candidate) => isOneSyncPageUrl(candidate.url(), false)),
-      'OneSync window',
-    )
-    page.setDefaultTimeout(30_000)
-    await page.waitForFunction(() => typeof globalThis.__TAURI_INTERNALS__?.invoke === 'function')
+    select(await startSession(executable))
   }
   const button = (name) => page.getByRole('button', { name, exact: true })
   const navigate = async (name) => {
@@ -344,26 +467,41 @@ async function main() {
       const confirm = page.getByRole('alertdialog', { name: 'Install version ' + target + '?' })
       await confirm.waitFor()
       await confirm.screenshot({ path: path.join(evidence, 'update-confirmation.png') })
-      const initialPid = child.pid
+      const { pid: initialPid, debug } = activeSession
       const click = confirm.getByRole('button', {
         name: /^(Download and install|Install and restart)$/,
       })
       await click.click({ noWaitAfter: true }).catch((error) => {
         if (!page.isClosed()) throw error
       })
-      await until(
+      const newPid = await until(
         async () => {
-          const pid = await runningPid()
-          return pid && pid !== initialPid
+          const pid = await runningPid(binary)
+          return pid && pid !== initialPid ? pid : 0
         },
         'automatic relaunch into the updated installed app',
         180_000,
       )
-      mark('Accepted the real public GitHub update; the installed app automatically relaunched')
+      await verifyAutoRelaunch({
+        oldPid: initialPid,
+        newPid,
+        attach: (pid) => attachSession(binary, pid, debug),
+        verify: async (session) => {
+          select(session)
+          await showVersion(target)
+          await verifyData()
+        },
+        currentPid: () => runningPid(binary),
+      })
+      mark(
+        'Verified version and preserved fixture data in the auto-started PID without relaunching it',
+      )
     }
-    await launch()
-    await showVersion(target)
-    await verifyData()
+    if (mode !== 'public') {
+      await launch()
+      await showVersion(target)
+      await verifyData()
+    }
     if (mode === 'draft') {
       const portable = path.join(assets, 'portable', 'OneSync.exe')
       await fs.access(portable)
@@ -382,6 +520,37 @@ async function main() {
       })
       await verifyData()
       mark('Portable startup and preference changes preserved Setup autostart and data')
+      await stop()
+      await verifyBothOrders({
+        setup: binary,
+        portable,
+        start: startSession,
+        stop: closeSession,
+        verify: async (session) => {
+          assert.equal(
+            await runningPid(session.exe),
+            session.pid,
+            'Survivor must retain its original PID',
+          )
+          const { info, profiles } = await session.page.evaluate(async () => ({
+            info: await globalThis.__TAURI_INTERNALS__.invoke('get_app_info'),
+            profiles: await globalThis.__TAURI_INTERNALS__.invoke('list_profiles'),
+          }))
+          assert.equal(info.version, target)
+          assert.equal(info.portable, session.exe === portable)
+          if (info.portable) assert.deepEqual(profiles, [])
+          else
+            assert.ok(
+              profiles.some((p) => p.name === profile),
+              'Missing Setup fixture profile',
+            )
+        },
+      })
+      mark(
+        'Both launch orders kept distinct native PIDs, default WebView2 profiles and app data; the survivor remained usable',
+      )
+      await launch()
+      await verifyData()
     }
     if (mode === 'public') {
       await showVersion(target)
@@ -467,4 +636,13 @@ if (require.main === module) {
     process.exitCode = 1
   })
 }
-module.exports = { hostedRunner, setupTarget, uninstallChoice, verifyAutostartIsolation }
+module.exports = {
+  hostedRunner,
+  setupTarget,
+  uninstallChoice,
+  verifyAutostartIsolation,
+  defaultWebviewEnv,
+  ownedWebview,
+  verifyBothOrders,
+  verifyAutoRelaunch,
+}

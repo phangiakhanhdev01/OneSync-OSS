@@ -65,16 +65,27 @@ on a GitHub-hosted Windows VM:
   (without `sha256:`) as `setup_sha256`. The runner downloads the matching
   Actions artifact and will not install a file whose digest differs. This does
   not contact the public updater feed or grant write access to drafts.
-  Also keep the signed-Setup and Portable checks in the tagged release workflow.
+  The draft fixture also starts Setup and Portable in both orders, without
+  overriding their WebView2 storage locations. It checks for distinct processes,
+  browser profiles and application data, and confirms the remaining window
+  still works when the other process stops. Keep the signed-Setup and Portable
+  checks in the tagged release workflow.
 - **public** runs after publication. It installs the baseline, accepts the update
   from the real GitHub Releases feed in About, and checks relaunch, new version
-  and the same disposable data. It then checks that the app reports no newer version.
+  and the same disposable data on the actual auto-started process, without
+  restarting it a second time. If that process's debugger/window cannot be
+  identified the test fails, rather than replacing it. It then checks that the
+  app reports no newer version.
 
 Baseline and draft runs also launch the interactive NSIS uninstaller in two
 isolated jobs. The unchecked choice must preserve the profile, theme and
 History through reinstall. The checked choice must remove the OneSync app-data
 directory without touching the original and copied sync files. Neither job
 tests Windows standard-user elevation or runs on the developer's computer.
+For a standard user supplying a different administrator's credentials, the
+delete-data option is intentionally refused. Leave the checkbox unchecked
+to uninstall without removing either account's application data. Do not retry
+the delete option using the other administrator's account.
 
 Use the exact candidate version for draft and public runs. Both test with the
 hosted runner account, not Windows standard-user UAC. A dedicated VM remains

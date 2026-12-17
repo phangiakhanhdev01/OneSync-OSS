@@ -45,7 +45,7 @@ npm run build:portable
 npm run build:all
 ```
 
-Setup uses NSIS with `installMode: perMachine`; it requests elevation and installs to Program Files. Portable is a self-contained EXE and stores persistent state in `OneSyncData` beside the EXE. Both modes use the product data-path helpers and preserve user data on uninstall.
+Setup uses NSIS with `installMode: perMachine`; it requests elevation and installs to Program Files. Portable is a self-contained EXE and stores persistent state in `OneSyncData` beside the EXE. Uninstalling Setup leaves its application data by default. Selecting the delete-data checkbox removes that Windows account's OneSync profiles, preferences and History; neither choice removes the files in your sync source or destination. When Windows requires credentials for a different administrator, the uninstaller refuses the delete-data choice so it cannot erase the wrong account's data. Uncheck that option to remove the application and keep the data. Portable has no uninstaller; keep its sidecar folder with the executable.
 
 All current Tauri build output is kept under root `dist/`:
 
