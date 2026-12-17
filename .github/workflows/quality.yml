@@ -39,6 +39,7 @@ jobs:
               - 'LICENSE'
               - 'THIRD-PARTY-NOTICES.md'
               - '.gitignore'
+              - '.node-version'
               - 'package.json'
               - 'package-lock.json'
             release:

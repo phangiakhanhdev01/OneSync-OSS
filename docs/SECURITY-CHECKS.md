@@ -2,7 +2,7 @@
 
 The `Security` GitHub Actions workflow checks npm and Cargo dependencies without running npm package lifecycle scripts. It compares a pull request with its base commit using the same RustSec database snapshot. A new high/critical advisory in an npm production dependency or in the Windows x64 Cargo runtime graph fails the dependency check. Other warnings and advisories are saved in workflow artifacts. Scheduled and manual runs are reports, not comparisons. Make the dependency job a required branch check in GitHub before treating it as a merge gate.
 
-Run the same report from the repository root with Node 24, Rust and cargo-audit installed:
+Run the same report from the repository root with Node 26 LTS (see `.node-version`), Rust and cargo-audit installed:
 
 ```powershell
 node scripts/security-audit.cjs --out dist/test-results/security-audit

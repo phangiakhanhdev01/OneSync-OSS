@@ -4,7 +4,7 @@ The active product and Setup/Portable packages are built from [tauri-ui/](../tau
 
 ## Requirements and shared metadata
 
-Use Windows x64 with Node.js 24 LTS (24.11 or later) and a stable Rust toolchain (1.94 or newer) with `rustfmt` and `clippy`. Install the Microsoft C++ Build Tools with the Desktop development with C++ workload and the WebView2 runtime. See the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows). Install the workspace tools and Tauri dependencies:
+Use Windows x64 with Node.js 26 LTS (use the version in `.node-version` at the repository root) and a stable Rust toolchain (1.94 or newer) with `rustfmt` and `clippy`. Install the Microsoft C++ Build Tools with the Desktop development with C++ workload and the WebView2 runtime. See the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows). Install the workspace tools and Tauri dependencies:
 
 ```powershell
 npm ci
