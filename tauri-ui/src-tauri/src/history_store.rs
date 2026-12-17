@@ -785,7 +785,7 @@ impl HistoryStore {
             )?;
 
         let limit = match options.limit {
-            25 | 50 | 100 | 200 => options.limit,
+            1..=100 | 200 => options.limit,
             _ => 50,
         };
         let events = events.max(0) as usize;

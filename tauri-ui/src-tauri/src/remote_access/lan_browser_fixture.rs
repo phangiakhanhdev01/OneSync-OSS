@@ -20,18 +20,20 @@ fn serve_for_playwright() {
     let destination = root.join("destination");
     fs::create_dir(&source).unwrap();
     fs::create_dir(&destination).unwrap();
-    crate::write_settings_document(
-        &data_directory,
-        &serde_json::json!({
-            "syncs": [{
-                "id": "lan-smoke-profile",
-                "name": "LAN Smoke Profile",
-                "source": source,
-                "destination": destination
-            }]
-        }),
-    )
-    .unwrap();
+    let profile = serde_json::json!({
+        "id": "lan-smoke-profile",
+        "name": "LAN Smoke Profile",
+        "source": source,
+        "destination": destination
+    });
+    #[cfg(windows)]
+    let profile = {
+        let mut profile = profile;
+        crate::volume_binding::bind(&mut profile, None).unwrap();
+        profile
+    };
+    crate::write_settings_document(&data_directory, &serde_json::json!({"syncs": [profile]}))
+        .unwrap();
     let copied_file = destination.join("lan-smoke.txt");
     let contents = b"OneSync LAN smoke fixture.\n";
     fs::write(&copied_file, contents).unwrap();

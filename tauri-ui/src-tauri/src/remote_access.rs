@@ -44,7 +44,7 @@ use crate::{
     AppInfo, ApplicationDataDirectory, ProfileCompareMode, ProfileConflictPolicy, ProfileMode,
     ProfileStatus, ProfileSummary, SettingsSnapshot, SyncProgressEvent, SyncRunRegistry,
     SyncStatsStore, profile_status_for_runtime, query_history_from_dir,
-    read_profiles_checked_from_dir, read_settings_from_dir,
+    read_profiles_checked_from_dir, read_settings_snapshot_from_dir,
 };
 
 const PAIRING_CODE_TTL: Duration = Duration::from_secs(5 * 60);
@@ -445,9 +445,13 @@ impl RemoteAccessManager {
             state.generation
         };
 
-        let result = self.start_server(app_handle, data_directory).await;
+        let result = self
+            .start_server(app_handle, data_directory, generation)
+            .await;
         let mut state = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        state.starting = false;
+        if state.generation == generation {
+            state.starting = false;
+        }
         match result {
             Ok((snapshot, auth, handle, mdns_registration, certificate_renewal)) => {
                 if state.generation != generation {
@@ -471,6 +475,7 @@ impl RemoteAccessManager {
         &self,
         app_handle: tauri::AppHandle,
         data_directory: PathBuf,
+        generation: u64,
     ) -> Result<
         (
             RemoteAccessSnapshot,
@@ -511,6 +516,7 @@ impl RemoteAccessManager {
             pairing.rotate_code();
             (pairing.pairing_code.clone(), pairing.pairing_expiry_text())
         };
+        let status_app = app_handle.clone();
         let state = Arc::new(RemoteServerState {
             port: REMOTE_ACCESS_PORT,
             app_handle,
@@ -531,9 +537,17 @@ impl RemoteAccessManager {
             .map_err(|_| "remote_access_server_failed".to_string())?
             .handle(handle.clone())
             .serve(router.into_make_service_with_connect_info::<SocketAddr>());
+        let manager = self.clone();
+        let listener_task = tauri::async_runtime::spawn(server);
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = server.await {
-                log::error!("OneSync remote access server stopped: {error}");
+            match listener_task.await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => log::error!("OneSync remote access server stopped: {error}"),
+                Err(error) => log::error!("OneSync remote access listener task stopped: {error}"),
+            }
+            if manager.listener_finished(generation) {
+                let registry = status_app.state::<SyncRunRegistry>();
+                crate::refresh_tray(&status_app, &registry);
             }
         });
 
@@ -605,6 +619,20 @@ impl RemoteAccessManager {
 
     pub(super) fn stop(&self) -> RemoteAccessSnapshot {
         let mut state = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        Self::clear_listener(&mut state);
+        state.snapshot.clone()
+    }
+
+    fn listener_finished(&self, generation: u64) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        if state.generation != generation {
+            return false;
+        }
+        Self::clear_listener(&mut state);
+        true
+    }
+
+    fn clear_listener(state: &mut ManagerState) {
         state.generation = state.generation.wrapping_add(1);
         state.starting = false;
         if let Some(certificate_renewal) = state.certificate_renewal.take() {
@@ -622,7 +650,6 @@ impl RemoteAccessManager {
         }
         state.mdns_registration.take();
         state.snapshot = RemoteAccessSnapshot::default();
-        state.snapshot.clone()
     }
 
     pub(super) fn refresh_pairing(&self) -> Result<RemoteAccessSnapshot, String> {
@@ -2463,13 +2490,19 @@ async fn get_application(
         return *response;
     }
     let directory = state.data_directory.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || read_settings_from_dir(&directory)).await;
-    let Ok(settings) = result else {
-        return api_error(StatusCode::INTERNAL_SERVER_ERROR, "data_unavailable");
-    };
     let portable = state.app_handle.state::<crate::PortableInstall>().0;
-    Json(remote_application(crate::app_info(portable), settings)).into_response()
+    let result =
+        tauri::async_runtime::spawn_blocking(move || load_remote_application(&directory, portable))
+            .await;
+    match result {
+        Ok(Ok(application)) => Json(application).into_response(),
+        _ => api_error(StatusCode::INTERNAL_SERVER_ERROR, "data_unavailable"),
+    }
+}
+
+fn load_remote_application(directory: &Path, portable: bool) -> std::io::Result<RemoteApplication> {
+    let settings = read_settings_snapshot_from_dir(directory)?;
+    Ok(remote_application(crate::app_info(portable), settings))
 }
 
 fn remote_application(application: AppInfo, settings: SettingsSnapshot) -> RemoteApplication {
@@ -2509,6 +2542,10 @@ fn remote_progress(event: SyncProgressEvent, profile_name: Option<&str>) -> Remo
     }
 }
 
+fn remote_history_limit(limit: Option<usize>) -> usize {
+    limit.unwrap_or(20).clamp(1, MAX_HISTORY_LIMIT)
+}
+
 async fn get_history(
     State(state): State<Arc<RemoteServerState>>,
     headers: HeaderMap,
@@ -2518,7 +2555,7 @@ async fn get_history(
         return *response;
     }
     let page = query.page.unwrap_or(1).clamp(1, MAX_HISTORY_PAGE);
-    let limit = query.limit.unwrap_or(20).clamp(1, MAX_HISTORY_LIMIT);
+    let limit = remote_history_limit(query.limit);
     let query_is_too_long = [
         query.file_name_query.as_ref(),
         query.activity_query.as_ref(),
@@ -2797,23 +2834,49 @@ fn resolve_download_file(directory: &Path, event_id: &str) -> std::io::Result<(f
             "recorded copy not found",
         ));
     };
-    let profiles = read_profiles_checked_from_dir(directory)?;
-    let profile = profiles
+    // Read paths and bindings from one checked snapshot, never merge two revisions.
+    let settings: crate::LegacySettingsFile =
+        serde_json::from_value(crate::read_settings_document(directory)?)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    crate::validate_legacy_settings(&settings)?;
+    let profile = settings
+        .syncs
         .into_iter()
-        .find(|profile| profile.id == sync_id)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "profile not found"))?;
+        .flatten()
+        .find(|profile| profile.id.as_deref() == Some(sync_id.as_str()))
+        .ok_or(std::io::ErrorKind::NotFound)?;
+    let roots = [
+        profile.source.as_deref().map(Path::new),
+        profile.destination.as_deref().map(Path::new),
+    ];
+    #[cfg(windows)]
+    let ids = [
+        profile.source_volume_id.as_deref(),
+        profile.destination_volume_id.as_deref(),
+    ];
+    #[cfg(not(windows))]
+    let ids = [None; 2];
     open_recorded_profile_file(
         Path::new(&file_path),
-        [&profile.source, &profile.destination].map(Path::new),
+        roots
+            .into_iter()
+            .zip(ids)
+            .filter_map(|(path, id)| Some((path?, id))),
     )
 }
 
-fn open_recorded_profile_file(
+fn open_recorded_profile_file<'a>(
     path: &Path,
-    roots: [&Path; 2],
+    roots: impl IntoIterator<Item = (&'a Path, Option<&'a str>)>,
 ) -> std::io::Result<(fs::File, String)> {
+    if !path.is_absolute() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     let path = std::path::absolute(path)?;
-    for root in roots {
+    for (root, _expected_volume) in roots {
+        if !root.is_absolute() {
+            continue;
+        }
         let absolute = std::path::absolute(root)?;
         // Older History records may use the extended Windows spelling of a profile path.
         // Use the canonical root only to match that spelling, never to open the file.
@@ -2826,7 +2889,12 @@ fn open_recorded_profile_file(
         let Some(relative) = relative else {
             continue;
         };
+        #[cfg(windows)]
+        let binding = crate::volume_binding::DownloadBinding::from_saved(_expected_volume)?;
         let file = crate::file_boundary::open_file_in_root(&absolute, relative)?;
+        // The handle returned here is exactly the one verified and later streamed.
+        #[cfg(windows)]
+        binding.verify(&file)?;
         let name = relative
             .file_name()
             .and_then(|name| name.to_str())
@@ -3044,6 +3112,80 @@ mod tests {
     use super::*;
     use crate::{LocalizedReleaseItems, LocalizedReleaseText, ReleaseNoteInfo};
     use axum::http::header::COOKIE;
+
+    #[test]
+    fn r6_remote_invalid_settings_do_not_produce_preferences() {
+        let directory = std::env::temp_dir().join(format!("onesync-settings-{}", Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let path = crate::settings_file_path_for_dir(&directory);
+        fs::write(&path, b"{").unwrap();
+        assert!(load_remote_application(&directory, false).is_err());
+        fs::write(path, br#"{"theme":"dark","remoteAccessEnabled":true}"#).unwrap();
+        let host = load_remote_application(&directory, false)
+            .unwrap()
+            .host_preferences;
+        assert!(host.remote_access_enabled);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn r6_remote_history_limits_match_storage_and_overview() {
+        let directory = std::env::temp_dir().join(format!("onesync-page-{}", Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let store = HistoryStore::open(
+            directory.join("history.sqlite"),
+            directory.join("history.json"),
+        )
+        .unwrap();
+        for row in 0..26 {
+            store.insert(&serde_json::json!({"eventId": format!("event-{row}"), "time": "2026-01-01T00:00:00Z",
+                "syncId": "profile", "level": "info", "messageKey": "syncStarted"})).unwrap();
+        }
+        drop(store);
+        assert_eq!(remote_history_limit(None), 20);
+        assert_eq!(remote_history_limit(Some(0)), 1);
+        assert_eq!(remote_history_limit(Some(101)), 100);
+        for limit in [1, 5, 20, 24, 25, 50, 100] {
+            let page = query_history_from_dir(
+                &directory,
+                HistoryFilters::default(),
+                HistoryQueryOptions {
+                    page: 1,
+                    limit: remote_history_limit(Some(limit)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(page.limit, limit);
+            assert_eq!(page.items.len(), limit.min(26));
+            assert_eq!(page.total_pages, 26usize.div_ceil(limit));
+            assert_eq!(page.last_item, limit.min(26));
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn r6_remote_completed_generation_cannot_clear_a_new_listener() {
+        let manager = RemoteAccessManager::default();
+        let (renewal, stopped) = watch::channel(false);
+        {
+            let mut state = manager.0.lock().unwrap();
+            state.generation = 2;
+            state.certificate_renewal = Some(renewal);
+            state.snapshot.enabled = true;
+            state.snapshot.active_sessions = 1;
+        }
+        assert!(!manager.listener_finished(1));
+        assert!(!*stopped.borrow());
+        assert!(manager.snapshot().is_enabled());
+        assert!(manager.listener_finished(2));
+        assert!(*stopped.borrow());
+        let snapshot = manager.snapshot();
+        assert!(!snapshot.is_enabled());
+        assert_eq!(snapshot.active_sessions, 0);
+        assert!(snapshot.url.is_none());
+        assert!(!manager.listener_finished(2));
+    }
 
     #[test]
     fn trust_invariants_unreadable_and_partial_identity_kept_intact() {
@@ -4179,12 +4321,17 @@ mod tests {
         let other = unrelated.join("other.txt");
         fs::write(&expected, b"copied").unwrap();
         fs::write(&other, b"other").unwrap();
-        let (mut file, name) = open_recorded_profile_file(&expected, [&root, &root]).unwrap();
+        #[cfg(windows)]
+        let binding = Some(crate::volume_binding::read(&root).unwrap());
+        #[cfg(not(windows))]
+        let binding: Option<String> = None;
+        let roots = [(root.as_path(), binding.as_deref())];
+        let (mut file, name) = open_recorded_profile_file(&expected, roots).unwrap();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"copied");
         assert_eq!(name, "copied.txt");
-        assert!(open_recorded_profile_file(&other, [&root, &root]).is_err());
+        assert!(open_recorded_profile_file(&other, roots).is_err());
         drop(file);
         fs::remove_dir_all(directory).unwrap();
     }
