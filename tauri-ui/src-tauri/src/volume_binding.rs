@@ -49,12 +49,17 @@ pub(super) fn read(path: &Path) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("empty volume identifier"))?;
     Ok(String::from_utf16_lossy(&volume[..end]).to_ascii_lowercase())
 }
+#[derive(Debug)]
+pub(super) struct VolumeChanged;
+impl std::fmt::Display for VolumeChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("profile volume changed; confirm the original drive before syncing")
+    }
+}
+impl std::error::Error for VolumeChanged {}
 pub(super) fn validate(actual: &str, expected: Option<&str>) -> io::Result<()> {
     if expected.is_some_and(|id| id != actual) {
-        Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "profile volume changed; confirm the original drive before syncing",
-        ))
+        Err(io::Error::new(io::ErrorKind::InvalidInput, VolumeChanged))
     } else {
         Ok(())
     }

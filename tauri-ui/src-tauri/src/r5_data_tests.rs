@@ -52,7 +52,10 @@ fn mismatched_persisted_volume_stops_profile_before_it_touches_files() {
     doc["syncs"][0]["destinationVolumeId"] = serde_json::json!("wrong-test-volume");
     write_settings_document(&data, &doc).unwrap();
     let reg = SyncRunRegistry::default();
-    assert!(begin_validated_sync_run(&data, "x", &reg).is_err());
+    assert_eq!(
+        begin_validated_sync_run(&data, "x", &reg).unwrap_err(),
+        "profile_volume_changed"
+    );
     assert!(!reg.is_running("x"));
     assert_eq!(
         read_settings_document(&data).unwrap()["syncs"][0]["destinationVolumeId"],
@@ -199,5 +202,49 @@ fn legacy_volume_pin_is_recorded_once_and_preserved_on_metadata_edit() {
         before["syncs"][0]["destinationVolumeId"],
         after["syncs"][0]["destinationVolumeId"]
     );
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn reconnect_scan_rechecks_the_pinned_volume_before_emitting_file_activity() {
+    let base = fixture();
+    let data = base.join("d");
+    let src = base.join("s");
+    let dst = base.join("t");
+    settings(&data, &src, &dst);
+    fs::write(src.join("example.txt"), b"test").unwrap();
+    let options = sync::TreeReconcileOptions {
+        include_subfolders: true,
+        include_hidden: false,
+        max_file_size_bytes: None,
+        batch_size: 1,
+        max_concurrent_files: 1,
+        exclusions: vec![],
+        include_patterns: vec![],
+        cancellation: None,
+    };
+    let plan = profile_watcher::ProfileReconcilePlan {
+        data_directory: Some(&data),
+        expected_volumes: Some((None, Some("different-volume"))),
+        source: src.to_str().unwrap(),
+        destination: dst.to_str().unwrap(),
+        mode: ProfileMode::OneWay,
+        comparison_mode: sync::ComparisonMode::Fast,
+        conflict_policy: sync::ConflictPolicy::Newest,
+        options: &options,
+    };
+    let err = plan
+        .reconcile(
+            &sync::ScanScope::All,
+            &mut |_| panic!("activity on changed volume"),
+            &mut |_| panic!("scan on changed volume"),
+        )
+        .unwrap_err();
+    assert!(
+        err.get_ref()
+            .is_some_and(|e| e.is::<volume_binding::VolumeChanged>())
+    );
+    assert!(!dst.join("example.txt").exists());
     fs::remove_dir_all(base).unwrap();
 }

@@ -17,6 +17,40 @@ pub(crate) struct DirectoryGuard {
 
 #[cfg(windows)]
 impl DirectoryGuard {
+    pub(crate) fn volume_relative_path(&self) -> io::Result<Option<std::path::PathBuf>> {
+        use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFinalPathNameByHandleW, VOLUME_NAME_GUID,
+        };
+        let leaf = self
+            ._directories
+            .last()
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let mut path = vec![0u16; 32768];
+        // SAFETY: leaf is a live directory; size is the writable UTF-16 buffer capacity.
+        let len = unsafe {
+            GetFinalPathNameByHandleW(
+                leaf.as_raw_handle(),
+                path.as_mut_ptr(),
+                path.len() as u32,
+                VOLUME_NAME_GUID,
+            )
+        };
+        if len == 0 {
+            let err = io::Error::last_os_error();
+            // Network shares have no local volume GUID. Retain their UNC and file identity claims.
+            return match err.raw_os_error() {
+                Some(1 | 2 | 3 | 50 | 87) => Ok(None),
+                _ => Err(err),
+            };
+        }
+        if len as usize >= path.len() {
+            return Err(io::Error::other("volume-relative profile root too long"));
+        }
+        Ok(Some(
+            std::ffi::OsString::from_wide(&path[..len as usize]).into(),
+        ))
+    }
     pub(crate) fn claim_ids(&self) -> io::Result<Vec<Option<String>>> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{

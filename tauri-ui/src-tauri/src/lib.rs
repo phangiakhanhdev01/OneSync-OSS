@@ -366,6 +366,8 @@ enum SyncProgressPhase {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct SyncProgressEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error_code: Option<String>,
     profile_id: String,
     run_id: String,
     scan_id: u64,
@@ -582,6 +584,7 @@ impl SyncRunRegistry {
                 #[cfg(all(windows, target_arch = "x86_64"))]
                 reconciling: true,
                 progress: SyncProgressEvent {
+                    error_code: None,
                     profile_id: profile_id.to_string(),
                     run_id: uuid::Uuid::new_v4().to_string(),
                     scan_id: 0,
@@ -2183,6 +2186,7 @@ fn sync_progress_event(
     summary: sync::TreeReconcileSummary,
 ) -> SyncProgressEvent {
     SyncProgressEvent {
+        error_code: None,
         profile_id: profile_id.to_string(),
         run_id: run_id.to_string(),
         scan_id,
@@ -2308,6 +2312,13 @@ fn run_sync_profile_and_record(
     .map(SyncRunSummary::from)
     .map_err(|error| {
         log::error!("OneSync synchronization failed for profile {profile_id}: {error}");
+        #[cfg(windows)]
+        if error
+            .get_ref()
+            .is_some_and(|e| e.is::<volume_binding::VolumeChanged>())
+        {
+            return "profile_volume_changed".to_string();
+        }
         match error.kind() {
             std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => {
                 "profile_invalid".to_string()
@@ -2346,7 +2357,7 @@ fn run_sync_profile_and_record(
                 cancelled: summary.cancelled,
             },
         ),
-        Err(_) => {
+        Err(code) => {
             let mut event = registry.progress_for(profile_id).unwrap_or_else(|| {
                 sync_progress_event(
                     profile_id,
@@ -2357,6 +2368,7 @@ fn run_sync_profile_and_record(
                 )
             });
             event.phase = SyncProgressPhase::Failed;
+            event.error_code = (code == "profile_volume_changed").then(|| code.clone());
             event
         }
     };
@@ -2516,6 +2528,13 @@ fn open_path_error(error: impl std::fmt::Display) -> String {
 
 fn profile_command_error(error: std::io::Error) -> String {
     log::error!("Unable to update OneSync profile: {error}");
+    #[cfg(windows)]
+    if error
+        .get_ref()
+        .is_some_and(|e| e.is::<volume_binding::VolumeChanged>())
+    {
+        return "profile_volume_changed".to_string();
+    }
     if error
         .get_ref()
         .is_some_and(|cause| cause.is::<ProfileDataOverlap>())
