@@ -16,6 +16,28 @@ pub(crate) struct DirectoryGuard {
 }
 
 #[cfg(windows)]
+impl DirectoryGuard {
+    pub(crate) fn claim_ids(&self) -> io::Result<Vec<Option<String>>> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        self._directories
+            .iter()
+            .map(|file| {
+                let mut info = BY_HANDLE_FILE_INFORMATION::default();
+                // SAFETY: queried through an already-open live directory handle.
+                if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+                Ok((index != 0).then(|| format!("dir-id:{}:{index}", info.dwVolumeSerialNumber)))
+            })
+            .collect()
+    }
+}
+
+#[cfg(windows)]
 mod windows {
     use super::{DirectoryGuard, File, Path, io};
     use std::fs::{self, OpenOptions};

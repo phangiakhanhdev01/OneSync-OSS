@@ -43,6 +43,14 @@ Tauri Setup uses `%APPDATA%\OneSync`. On first Setup start, Tauri can import set
 
 Only one app instance should access a shared OneSync data directory at a time; cross-process settings writes are unsupported because the lock is process-local. Unit coverage exercises populated-root merge and profile-path conflicts, but interrupted import and relocation of an existing Portable data folder remain unverified.
 
+### Windows profile root safeguards
+
+Participating Setup and Portable processes reserve their live data directory and running profile roots. Disjoint trees and shared read-only sources can run concurrently. A profile cannot write into another active reader or writer's tree (including a parent or child). Reservations are Windows kernel handles: stopping the profile or exiting the application releases them. These checks coordinate OneSync on one host, not third-party writers, older OneSync builds, or other machines using the same share. If Windows denies access to a reservation, the operation is refused; cross-account operation has not been validated.
+
+Local Windows profile paths are bound to the volume GUID at creation or after a root change. Older profiles without an identifier bind on their first validated start; verify the correct drives are connected before that start. A changed volume is not adopted automatically, even after reconnecting. Restore the original drive, or deliberately configure a new profile for the replacement after checking both roots. Network shares use their UNC identity, which does not prove the identity of the remote backing disk.
+
+If History becomes temporarily unavailable, sync reports the error and keeps copying. New activity retries the database with bounded backoff. Entries missed while History was unavailable cannot be reconstructed.
+
 ## Implemented feature areas
 
 - Rust profile validation and persistence, one-way/two-way reconciliation, comparison, atomic copy, filesystem watching, cancellation, progress events, a process-wide limit of 32 concurrent file operations, and History SQLite storage.
