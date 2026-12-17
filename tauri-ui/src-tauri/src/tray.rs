@@ -17,7 +17,17 @@ const TRAY_ICON_IDLE: &[u8] = include_bytes!("../icons/tray-idle/16x16.png");
 const TRAY_ICON_RUNNING: &[u8] = include_bytes!("../icons/tray-syncing/16x16.png");
 
 #[cfg(all(desktop, windows))]
-const TRAY_GUID: u128 = 0xe4b2_b9e1_7f3a_4d60_9c81_6a2d_5f04_b732;
+const SETUP_TRAY_GUID: u128 = 0xe4b2_b9e1_7f3a_4d60_9c81_6a2d_5f04_b732;
+
+#[cfg(all(desktop, windows))]
+fn windows_tray_guid(portable: bool) -> u128 {
+    // Preserve the Setup pin; Portable has its own single-instance identity.
+    if portable {
+        0x7e61_e3a6_05ed_4113_a2cb_e0ad_72ac_7649
+    } else {
+        SETUP_TRAY_GUID
+    }
+}
 
 #[cfg(all(desktop, windows))]
 thread_local! {
@@ -246,10 +256,14 @@ fn build_windows_menu(labels: &TrayLabels) -> std::io::Result<tray_icon::menu::M
 }
 
 #[cfg(all(desktop, windows))]
-fn build_windows_tray(labels: &TrayLabels, syncing: bool) -> std::io::Result<tray_icon::TrayIcon> {
+fn build_windows_tray(
+    labels: &TrayLabels,
+    syncing: bool,
+    portable: bool,
+) -> std::io::Result<tray_icon::TrayIcon> {
     tray_icon::TrayIconBuilder::new()
         .with_id(TRAY_ID)
-        .with_guid(TRAY_GUID)
+        .with_guid(windows_tray_guid(portable))
         .with_icon(windows_icon(tray_icon_bytes(syncing))?)
         .with_tooltip(labels.tooltip.as_str())
         .with_menu(Box::new(build_windows_menu(labels)?))
@@ -365,7 +379,11 @@ pub(crate) fn install(
         labels: labels.clone(),
         syncing: running_profiles > 0,
     };
-    let tray = build_windows_tray(&labels, refresh_state.syncing)?;
+    let tray = build_windows_tray(
+        &labels,
+        refresh_state.syncing,
+        app.state::<crate::PortableInstall>().0,
+    )?;
     let tray_registered = tray.rect().is_some();
     WINDOWS_TRAY_ICON.with(|state| state.replace(Some(tray)));
     WINDOWS_TRAY_REFRESH_STATE.with(|state| {
@@ -494,7 +512,11 @@ pub(crate) fn refresh(
             let old_tray = WINDOWS_TRAY_ICON.with(|state| state.borrow_mut().take());
             drop(old_tray);
 
-            match build_windows_tray(&next_state.labels, next_state.syncing) {
+            match build_windows_tray(
+                &next_state.labels,
+                next_state.syncing,
+                app_handle.state::<crate::PortableInstall>().0,
+            ) {
                 Ok(tray) => {
                     let registered = tray.rect().is_some();
                     WINDOWS_TRAY_ICON.with(|state| state.replace(Some(tray)));
@@ -726,8 +748,15 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn tray_guid_matches_the_electron_identity() {
-        assert_eq!(super::TRAY_GUID, 0xe4b2_b9e1_7f3a_4d60_9c81_6a2d_5f04_b732);
+    fn setup_tray_guid_preserves_the_electron_identity_but_portable_is_distinct() {
+        assert_ne!(
+            super::windows_tray_guid(true),
+            super::windows_tray_guid(false)
+        );
+        assert_eq!(
+            super::windows_tray_guid(false),
+            0xe4b2_b9e1_7f3a_4d60_9c81_6a2d_5f04_b732
+        );
     }
 
     #[cfg(all(desktop, windows))]

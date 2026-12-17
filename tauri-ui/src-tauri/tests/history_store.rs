@@ -172,6 +172,75 @@ fn history_delete_remembers_pre_upgrade_imports_before_clearing_their_provenance
 }
 
 #[test]
+fn sqlite_partial_import_keeps_good_rows_and_retries_invalid_shapes() {
+    let legacy = Fixture::new();
+    let dest = Fixture::new();
+    let source = rusqlite::Connection::open(&legacy.database).unwrap();
+    source
+        .execute_batch("CREATE TABLE history_events(id INTEGER PRIMARY KEY, payload TEXT);")
+        .unwrap();
+    let time = "2026-01-02T03:04:05Z";
+    for (i, row) in [
+        event("first", time),
+        json!(null),
+        json!({"time":"missing"}),
+        event("last", time),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        source
+            .execute(
+                "INSERT INTO history_events VALUES (?1, ?2)",
+                rusqlite::params![i as i64 + 1, row.to_string()],
+            )
+            .unwrap();
+    }
+    let mut target = HistoryStore::open(&dest.database, &dest.legacy).unwrap();
+    // A pre-fix cursor could match the last valid row even though it silently
+    // skipped an invalid middle row. The upgrade must rescan that source.
+    {
+        use sha2::{Digest, Sha256};
+        let old_key = Sha256::digest(
+            fs::canonicalize(&legacy.database)
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes(),
+        );
+        let last_hash = Sha256::digest(event("last", time).to_string().as_bytes());
+        rusqlite::Connection::open(&dest.database).unwrap().execute(
+            "INSERT INTO legacy_sqlite_progress(source_hash,last_id,last_payload_hash) VALUES (?1,4,?2)",
+            rusqlite::params![old_key.as_slice(),last_hash.as_slice()]
+        ).unwrap();
+    }
+    let first = target
+        .import_legacy_database_report(&legacy.database)
+        .unwrap();
+    assert_eq!((first.imported, first.invalid), (2, 2));
+    let retry = target
+        .import_legacy_database_report(&legacy.database)
+        .unwrap();
+    assert_eq!(
+        (retry.imported, retry.invalid, retry.already_processed),
+        (0, 2, 1)
+    );
+    source
+        .execute(
+            "UPDATE history_events SET payload=?1 WHERE id=2",
+            [event("fixed", time).to_string()],
+        )
+        .unwrap();
+    source
+        .execute("DELETE FROM history_events WHERE id=3", [])
+        .unwrap();
+    let repaired = target
+        .import_legacy_database_report(&legacy.database)
+        .unwrap();
+    assert_eq!((repaired.imported, repaired.invalid), (1, 0));
+    assert_eq!(target.recent(10).unwrap().len(), 3);
+}
+
+#[test]
 fn legacy_sqlite_failed_import_rolls_back_progress_and_accepts_a_replacement_backup() {
     let fixture = Fixture::new();
     let legacy = Fixture::new();
@@ -760,6 +829,33 @@ fn json_import_repair_keeps_previous_anonymous_occurrences_and_preserves_explici
     let report = store.import_legacy_json_file_report(&source).unwrap();
     assert_eq!((report.imported, report.invalid), (1, 0));
     assert_eq!(store.recent(10).unwrap().len(), 5);
+}
+
+#[test]
+fn unchanged_json_report_uses_no_writer_lock_and_remembers_invalid_rows() {
+    let fixture = Fixture::new();
+    let source = fixture.root.join("previous.json");
+    fs::write(
+        &source,
+        serde_json::to_vec(&json!([event("good", "2026-04-05T06:07:08Z"), null])).unwrap(),
+    )
+    .unwrap();
+    let mut store = HistoryStore::open(&fixture.database, &fixture.legacy).unwrap();
+    let first = store.import_legacy_json_file_report(&source).unwrap();
+    assert_eq!((first.imported, first.invalid), (1, 1));
+    let mut writer = rusqlite::Connection::open(&fixture.database).unwrap();
+    let _pending = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let repeated = store.import_legacy_json_file_report(&source).unwrap();
+    assert_eq!(
+        (
+            repeated.imported,
+            repeated.already_processed,
+            repeated.invalid
+        ),
+        (0, 1, 1)
+    );
 }
 
 #[test]

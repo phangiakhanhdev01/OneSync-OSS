@@ -6,6 +6,37 @@ use crate::{
 use std::fs;
 
 #[test]
+fn malformed_previous_settings_do_not_block_history_or_mark_settings_complete() {
+    let root = temp_settings_dir();
+    let previous = root.join("legacy");
+    let target = root.join("current");
+    fs::create_dir_all(&previous).unwrap();
+    let settings = previous.join("settings.json");
+    fs::write(&settings, b"{").unwrap();
+    fs::write(
+        previous.join("history.json"),
+        br#"[{"eventId":"old","time":"2026-01-03T03:04:05Z"}]"#,
+    )
+    .unwrap();
+    let first = migrate_previous_tauri_setup_data(&previous, &target).unwrap();
+    assert!(first.settings_incomplete);
+    assert_eq!(first.history_events_imported, 1);
+    assert!(!target.join(super::SETTINGS_MIGRATED).exists());
+    assert_eq!(fs::read(&settings).unwrap(), b"{");
+    fs::write(
+        &settings,
+        br#"{"syncs":[{"id":"repaired"}],"remoteAccessEnabled":true}"#,
+    )
+    .unwrap();
+    let retry = migrate_previous_tauri_setup_data(&previous, &target).unwrap();
+    assert!(!retry.settings_incomplete);
+    assert_eq!(retry.profiles_imported, 1);
+    assert_eq!(retry.history_events_imported, 0);
+    assert!(!crate::read_settings_from_dir(&target).remote_access_enabled);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn previous_tauri_setup_data_migrates_into_shared_folder_and_keeps_source() {
     let root = temp_settings_dir();
     let previous_directory = root.join("com.onesync.desktop");
