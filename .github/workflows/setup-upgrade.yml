@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/setup-upgrade.yml'
+      - 'config/setup-upgrade-baseline.json'
       - 'tauri-ui/scripts/test-hosted-setup-upgrade*.cjs'
       - 'tauri-ui/scripts/test-hosted-uninstall-dialog.ps1'
   workflow_dispatch:
@@ -27,6 +28,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.mode || 'baseline' }}-${{ inputs.version || 'pinned' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     name: Verify Windows Setup (${{ matrix.scenario }})
@@ -62,14 +66,21 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-assets'
           New-Item -ItemType Directory -Path $dir | Out-Null
           $baseline = Join-Path $dir 'baseline.exe'
-          Invoke-WebRequest -Uri "https://github.com/$repo/releases/download/v1.0.6/OneSync-1.0.6-win-x64-setup.exe" -OutFile $baseline -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash -ine '86b184e9b2a1477256c9762eebabf92e57d7334045fb378d3a15dfedb55000bb') {
-            throw 'The released 1.0.6 Setup no longer matches the pinned SHA-256.'
+          $baselineConfig = Get-Content -Raw -LiteralPath config/setup-upgrade-baseline.json | ConvertFrom-Json
+          $baselineVersion = $baselineConfig.version
+          if ($baselineVersion -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
+              $baselineConfig.sha256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw 'Invalid pinned Setup baseline metadata.'
+          }
+          $url = "https://github.com/$repo/releases/download/v$baselineVersion/OneSync-$baselineVersion-win-x64-setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $baseline -TimeoutSec 120 -MaximumRetryCount 2 -RetryIntervalSec 5
+          if ((Get-FileHash -LiteralPath $baseline -Algorithm SHA256).Hash -ine $baselineConfig.sha256) {
+            throw "The released $baselineVersion Setup no longer matches the pinned SHA-256."
           }
           $mode = $env:ONESYNC_UPGRADE_MODE
           $version = $env:ONESYNC_UPGRADE_VERSION
           if ($mode -eq 'baseline') { exit 0 }
-          if ($mode -notin @('draft', 'public') -or $version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or [version]$version -le [version]'1.0.6') {
+          if ($mode -notin @('draft', 'public') -or $version -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or [version]$version -le [version]$baselineVersion) {
             throw 'Choose draft/public and a newer stable version.'
           }
           $tag = "v$version"
@@ -136,7 +147,7 @@ jobs:
       - name: Exercise real Setup and preserve user data
         run: node tauri-ui/scripts/test-hosted-setup-upgrade.cjs
       - name: Upload Setup test evidence
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hosted-setup-upgrade-${{ matrix.scenario }}

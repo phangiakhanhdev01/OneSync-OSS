@@ -131,7 +131,7 @@ fn update_mode(
     debug: bool,
     runtime_portable: bool,
 ) -> Option<&'static str> {
-    if debug || !public_key.is_some_and(|key| !key.trim().is_empty()) {
+    if debug || public_key.is_none_or(|key| key.trim().is_empty()) {
         return None;
     }
     match package {

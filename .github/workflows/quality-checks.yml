@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       run-windows:
-        description: Run Windows Desktop and LAN jobs
+        description: Run frontend, Windows Desktop, and LAN jobs
         required: true
         type: boolean
       full-lan:
@@ -30,6 +30,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Check product version sync
+        run: node tauri-ui/scripts/sync-product-version.cjs --check
       - name: Check repository hygiene
         run: npm run check:repo
       - name: Check maintained Markdown and local links
@@ -37,6 +39,42 @@ jobs:
       - name: Verify release asset preparation with fixtures
         shell: pwsh
         run: ./scripts/test-prepare-release-assets.ps1
+  frontend-quality:
+    name: Frontend and Rust formatting (Ubuntu)
+    if: inputs.run-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tauri-ui/package-lock.json
+      - run: npm ci --prefix tauri-ui
+      - name: Run frontend unit tests
+        run: npm run test:unit --prefix tauri-ui
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run lint:css
+      - run: npm run typecheck
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: '1.94.0'
+          components: rustfmt
+          cache: false
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path tauri-ui/src-tauri/Cargo.toml -- --check
+      - name: Upload frontend test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-test-results
+          path: dist/test-results/vitest/
+          if-no-files-found: ignore
+          retention-days: 7
   tauri-quality:
     name: Tauri Rust and desktop quality
     if: inputs.run-windows
@@ -68,34 +106,24 @@ jobs:
           cache-dependency-path: tauri-ui/package-lock.json
       - name: Install Tauri UI dependencies
         run: npm ci --prefix tauri-ui
-      - name: Verify the embedded LAN bundle is up to date
-        shell: pwsh
-        run: |
-          npm run build:remote --prefix tauri-ui
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $changes = git status --porcelain=v1 --untracked-files=all -- tauri-ui/src-tauri/remote-assets
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if ($changes) {
-            $changes | Write-Host
-            throw 'Rebuild with npm run build:remote --prefix tauri-ui and commit the regenerated LAN assets.'
-          }
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
-          toolchain: stable
-          components: rustfmt, clippy
+          # Run real Windows tests on the minimum supported Rust version.
+          toolchain: '1.94.0'
+          components: clippy
+          rustflags: ''
           cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
-      - name: Run Tauri UI tests
-        run: npm test --prefix tauri-ui
-      - name: Check frontend formatting
-        run: npm run format:check --prefix tauri-ui
-      - name: Run Tauri frontend lint
-        run: npm run lint --prefix tauri-ui
-      - name: Lint frontend CSS
-        run: npm run lint:css
-      - name: Typecheck Tauri frontend
-        run: npm run typecheck --prefix tauri-ui
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path tauri-ui/src-tauri/Cargo.toml -- --check
+      # Preserve coverage of the fixture suite that Vitest skips on Ubuntu.
+      - name: Verify Windows updater feed fixtures
+        run: npm run test:unit --prefix tauri-ui -- scripts/build-setup.test.mjs -t 'GitHub draft updater feed'
+      - name: Verify generated third-party notices
+        shell: pwsh
+        run: |
+          npm run licenses:generate --prefix tauri-ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git ls-files --error-unmatch -- THIRD-PARTY-NOTICES.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code -- THIRD-PARTY-NOTICES.md
       - name: Run Clippy
         run: cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - name: Run Rust unit and integration tests
@@ -104,11 +132,11 @@ jobs:
         env:
           ONESYNC_WDIO_AXE: ${{ inputs.desktop-axe && '1' || '0' }}
         run: npm run test:wdio --prefix tauri-ui
-      - name: Upload frontend test reports and Desktop evidence
-        if: always()
+      - name: Upload Windows test reports and Desktop evidence
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: frontend-desktop-test-results
+          name: windows-test-results
           path: |
             dist/test-results/vitest/
             dist/test-results/tauri-wdio/
@@ -130,26 +158,37 @@ jobs:
           cache-dependency-path: tauri-ui/package-lock.json
       - name: Install frontend and Playwright dependencies
         run: npm ci --prefix tauri-ui
+      - name: Verify the embedded LAN bundle is up to date
+        shell: pwsh
+        run: |
+          npm run build:remote --prefix tauri-ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $changes = git status --porcelain=v1 --untracked-files=all -- tauri-ui/src-tauri/remote-assets
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($changes) {
+            $changes | Write-Host
+            throw 'Rebuild with npm run build:remote --prefix tauri-ui and commit the regenerated LAN assets.'
+          }
       - name: Install Playwright Chromium fallback
         run: npm exec --prefix tauri-ui -- playwright install chromium
       - name: Run fast LAN fixture smoke
-        run: npm run test:tauri:remote-ui:smoke
+        run: node tauri-ui/scripts/test-remote-ui.cjs --pr-smoke
       - name: Run full responsive LAN fixture suite
         if: inputs.full-lan
-        run: npm run test:tauri:remote-ui
+        run: node tauri-ui/scripts/test-remote-ui.cjs
       - name: Scan key LAN surfaces with axe
         if: inputs.full-lan
-        run: npm run test:tauri:remote-ui:a11y
+        run: node tauri-ui/scripts/test-remote-ui.cjs --pr-smoke --axe
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         if: inputs.full-lan
         with:
-          toolchain: stable
+          toolchain: '1.94.0'
           cache-workspaces: tauri-ui/src-tauri -> tauri-ui/src-tauri/target
       - name: Run Playwright LAN smoke against real Rust TLS and API
         if: inputs.full-lan
-        run: npm run test:tauri:remote-lan
+        run: node tauri-ui/scripts/test-remote-lan.cjs
       - name: Upload LAN reports and screenshots
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lan-test-results

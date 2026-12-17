@@ -808,18 +808,18 @@ fn verify_password(password: &str, stored_hash: &str) -> bool {
         return false;
     };
     if parsed.algorithm.as_str() != "argon2id"
-        || !parsed
+        || parsed
             .params
             .get("m")
-            .is_some_and(|value| value.as_str() == "19456")
-        || !parsed
+            .is_none_or(|value| value.as_str() != "19456")
+        || parsed
             .params
             .get("t")
-            .is_some_and(|value| value.as_str() == "2")
-        || !parsed
+            .is_none_or(|value| value.as_str() != "2")
+        || parsed
             .params
             .get("p")
-            .is_some_and(|value| value.as_str() == "1")
+            .is_none_or(|value| value.as_str() != "1")
     {
         return false;
     }

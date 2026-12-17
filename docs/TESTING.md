@@ -35,6 +35,7 @@ Regenerate the LAN bundle from source rather than editing it; CI still verifies 
 | Command | What it checks | Important limit |
 | --- | --- | --- |
 | `npm test` | Vitest React and build/contract tests; generates dependency notices. | Not Rust or browser E2E. |
+| `npm run test:unit --prefix tauri-ui` | Vitest only, used by the Ubuntu frontend job. | Does not generate dependency notices. |
 | `npm run test:tauri:coverage` | V8 coverage of the React/TypeScript source. | Does not count native or browser smoke coverage. |
 | `npm run lint` / `npm run typecheck` | ESLint rules and TypeScript types, separately. | Not runtime tests. |
 | `npm run lint:css` | Stylelint rules for Desktop and LAN source CSS. | Excludes generated bundles; visual issues still need UI tests. |

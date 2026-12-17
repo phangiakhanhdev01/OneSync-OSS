@@ -114,6 +114,8 @@ mod windows {
         use windows_sys::Win32::Storage::FileSystem::DELETE;
         // No sharing: hold the verified bytes until rename or delete by handle.
         OpenOptions::new()
+            // Rust 1.94 checks write intent separately from the Win32 access mask.
+            .write(true)
             .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
             .share_mode(0)
             .create_new(true)
