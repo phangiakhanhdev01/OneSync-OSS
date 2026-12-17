@@ -182,6 +182,49 @@ function configureHistoryDesktop(items: unknown[] = []) {
 }
 
 describe('OneSync application shell', () => {
+  it('uses the system format when a saved regional tag is unusable', async () => {
+    configureHistoryDesktop()
+    const snapshot = await desktopApi.getSettings()
+    desktopApi.getSettings.mockResolvedValue({ ...snapshot, formatLocale: 'en_US' })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'No profiles configured' })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('combobox', { name: 'Date and number format' }).textContent).toContain(
+      t('en', 'setting.format_locale_system'),
+    )
+    expect(desktopApi.updateUserPreferences).not.toHaveBeenCalled()
+  })
+
+  it('loads profiles and preferences while an unrelated startup read is pending', async () => {
+    configureHistoryDesktop()
+    desktopApi.getLegacySettingsPath.mockImplementationOnce(() => new Promise(() => {}))
+    render(<App />)
+    await screen.findByRole('heading', { name: 'No profiles configured' })
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect((screen.getByRole('combobox', { name: 'Theme' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    )
+  })
+
+  it('shows automatic startup failures as localized activity on Overview and History', async () => {
+    configureHistoryDesktop([
+      {
+        eventId: 'autostart',
+        time: '2026-12-14T08:00:00Z',
+        level: 'error',
+        messageKey: 'autoStartFailed',
+        message: 'autoStartFailed',
+        isImported: false,
+      },
+    ])
+    render(<App />)
+    const recent = await screen.findByRole('list', { name: 'Recent activity' })
+    expect(within(recent).getByText('Automatic sync could not start')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(await screen.findByText('Automatic sync could not start')).toBeTruthy()
+    expect(screen.queryByText('autoStartFailed')).toBeNull()
+  })
+
   it('renders the primary navigation and overview by default', () => {
     render(<App />)
 
@@ -251,25 +294,13 @@ describe('OneSync application shell', () => {
     expect(windowApi.currentWindow.close).toHaveBeenCalledOnce()
   })
 
-  it('renders saved theme and language preferences before the first shell render', () => {
-    render(
-      <App
-        initialSettings={{
-          theme: 'dark',
-          language: 'vi',
-          lastSyncRunId: null,
-          imported: null,
-          launchAtLogin: false,
-          startInTray: false,
-          notificationsEnabled: false,
-          formatLocale: null,
-        }}
-      />,
-    )
-
+  it('applies saved theme and language when preferences arrive', async () => {
+    configureHistoryDesktop()
+    desktopApi.getSettings.mockResolvedValue({ theme: 'dark', language: 'vi' })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Tổng quan' })).toBeTruthy()
     expect(document.querySelector('.app-frame')?.getAttribute('data-theme')).toBe('dark')
     expect(document.documentElement.lang).toBe('vi')
-    expect(screen.getByRole('heading', { name: 'Tổng quan' })).toBeTruthy()
   })
 
   it('renders_dashboard_file_metrics', async () => {
@@ -1764,7 +1795,7 @@ describe('OneSync application shell', () => {
     expect(screen.queryByText('Loading saved preferences…')).toBeNull()
   })
 
-  it('does not reapply prefetched settings after a confirmed language edit', async () => {
+  it('does not reapply old settings after a confirmed language edit', async () => {
     configureHistoryDesktop()
     let finish!: () => void
     desktopApi.getAppInfo.mockImplementation(
@@ -1774,20 +1805,8 @@ describe('OneSync application shell', () => {
         }),
     )
     desktopApi.updateLanguage.mockResolvedValue({ language: 'vi' })
-    render(
-      <App
-        initialSettings={{
-          theme: 'dark',
-          language: 'en',
-          lastSyncRunId: null,
-          imported: null,
-          launchAtLogin: false,
-          startInTray: false,
-          notificationsEnabled: false,
-          formatLocale: null,
-        }}
-      />,
-    )
+    render(<App />)
+    await screen.findByRole('heading', { name: 'No profiles configured' })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('combobox', { name: 'Language' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Tiếng Việt' }))
@@ -3700,6 +3719,7 @@ describe('OneSync application shell', () => {
       historyEventsImported: 2,
       syncStatsImported: false,
       historyImportIncomplete: true,
+      lifecycleApplyFailed: true,
       historyRowsRejected: 2,
       historyJsonRowsAlreadyProcessed: 1,
       syncStatsStatus: 'failed',
@@ -3710,6 +3730,9 @@ describe('OneSync application shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Import settings' }))
     expect(await screen.findByText(/Invalid history entries skipped: 2/)).toBeTruthy()
     expect(screen.getByText(/saved sync totals could not be imported/)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain(
+      'The launch-at-sign-in preference was saved but could not be applied.',
+    )
     expect(screen.getByText(/JSON history entries already processed: 1/)).toBeTruthy()
 
     expect(
@@ -3721,6 +3744,30 @@ describe('OneSync application shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Import previous data' }))
     await waitFor(() => expect(desktopApi.importLegacySettings).toHaveBeenCalledTimes(2))
     expect(desktopApi.importLegacySettings).toHaveBeenLastCalledWith(sourcePath)
+  })
+
+  it('keeps imported preferences when the original startup settings arrive late', async () => {
+    configureHistoryDesktop()
+    let finish!: (snapshot: SettingsSnapshot) => void
+    const oldSettings = await desktopApi.getSettings()
+    desktopApi.getSettings.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    dialogApi.open.mockResolvedValue('C:/Fixtures/import.json')
+    desktopApi.importLegacySettings.mockResolvedValue({
+      settings: { ...oldSettings, language: 'vi' },
+      profilesImported: 0,
+      historyEventsImported: 0,
+    })
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import settings' }))
+    await screen.findByRole('heading', { name: 'Cài đặt' })
+    await act(async () => finish(oldSettings))
+    expect(screen.getByRole('heading', { name: 'Cài đặt' })).toBeTruthy()
   })
 
   it('groups Remote access separately from Appearance in Settings', async () => {
@@ -4150,6 +4197,7 @@ describe('OneSync application shell', () => {
     const source = screen.getByLabelText('Source folder') as HTMLInputElement
     fireEvent.change(source, { target: { value: 'C:/Manually entered source' } })
     expect(source.value).toBe('C:/Manually entered source')
+    expect(screen.queryByText('Folder selection failed.')).toBeNull()
   })
 
   it('reports data folder open failures and records a diagnostic', async () => {

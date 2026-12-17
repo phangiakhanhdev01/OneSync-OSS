@@ -176,6 +176,7 @@ export interface LegacyImportSummary {
   profilesImported: number
   historyEventsImported: number
   historyImportIncomplete?: boolean
+  lifecycleApplyFailed?: boolean
   historyRowsRejected?: number
   historyJsonRowsAlreadyProcessed?: number
   syncStatsImported: boolean

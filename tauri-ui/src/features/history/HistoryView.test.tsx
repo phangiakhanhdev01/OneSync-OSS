@@ -46,6 +46,52 @@ describe('HistoryView', () => {
     window.localStorage.removeItem('onesync.ui.historyDensity')
   })
 
+  it('releases a listener even when its sibling registration fails', async () => {
+    const dispose = vi.fn()
+    desktopApi.onCopyActivity.mockResolvedValueOnce(dispose)
+    desktopApi.onSyncProgress.mockRejectedValueOnce(new Error('unavailable'))
+    await renderHistory()
+    cleanup()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
+  it('does not report zero files or bytes before history loads', () => {
+    desktopApi.queryHistory.mockImplementation(() => new Promise(() => {}))
+    render(
+      <ThemeScope dark={false}>
+        <HistoryView profiles={[]} locale="en" formatLocale={null} onHistoryChanged={vi.fn()} />
+      </ThemeScope>,
+    )
+    expect(screen.queryByText('0 files')).toBeNull()
+    expect(screen.queryByText('0 B copied')).toBeNull()
+  })
+
+  it('does not call the copied size zero when all file sizes are unknown', async () => {
+    desktopApi.queryHistory.mockResolvedValue({
+      ...emptyPage,
+      summary: { events: 1, files: 1, bytes: 0, unknownByteFiles: 1, issues: 0 },
+    })
+    render(
+      <ThemeScope dark={false}>
+        <HistoryView profiles={[]} locale="en" formatLocale={null} onHistoryChanged={vi.fn()} />
+      </ThemeScope>,
+    )
+    expect(await screen.findByText('Copied size unknown')).toBeTruthy()
+  })
+
+  it('qualifies the copied size when only some file sizes are known', async () => {
+    desktopApi.queryHistory.mockResolvedValue({
+      ...emptyPage,
+      summary: { events: 3, files: 3, bytes: 400, unknownByteFiles: 2, issues: 0 },
+    })
+    render(
+      <ThemeScope dark={false}>
+        <HistoryView profiles={[]} locale="en" formatLocale={null} onHistoryChanged={vi.fn()} />
+      </ThemeScope>,
+    )
+    expect(await screen.findByText('400 B copied (size unknown for 2)')).toBeTruthy()
+  })
+
   it('refreshes during uninterrupted copy events without losing a slow response', async () => {
     await renderHistory()
     const emit = desktopApi.onCopyActivity.mock.lastCall![0]

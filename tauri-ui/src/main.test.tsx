@@ -22,14 +22,13 @@ vi.mock('@wdio/tauri-plugin', () => {
 })
 
 import type { ReactElement } from 'react'
-import type { SettingsSnapshot } from './services/desktop'
 
-function renderedAppProps() {
+function expectShellMounted() {
   const strictModeTree = boot.render.mock.calls[0]?.[0] as ReactElement<{
-    children: ReactElement<{ initialSettings?: SettingsSnapshot }>
+    children: ReactElement
   }>
   expect(strictModeTree.type).toBe(StrictMode)
-  return strictModeTree.props.children.props
+  expect(strictModeTree.props.children.type).toBe(boot.app)
 }
 
 describe('Tauri entrypoint', () => {
@@ -60,36 +59,14 @@ describe('Tauri entrypoint', () => {
 
     expect(boot.createRoot).toHaveBeenCalledWith(document.getElementById('root'))
     expect(boot.getSettings).not.toHaveBeenCalled()
-    expect(renderedAppProps().initialSettings).toBeUndefined()
+    expectShellMounted()
   })
 
-  it('loads desktop settings before rendering the app', async () => {
-    const settings: SettingsSnapshot = {
-      theme: 'dark',
-      language: 'vi',
-      lastSyncRunId: null,
-      imported: null,
-      launchAtLogin: true,
-      startInTray: false,
-      notificationsEnabled: true,
-      formatLocale: 'vi-VN',
-    }
+  it('mounts the desktop shell without waiting for preferences', async () => {
     boot.isDesktopRuntime.mockReturnValue(true)
-    boot.getSettings.mockResolvedValue(settings)
-
+    boot.getSettings.mockReturnValue(new Promise(() => {}))
     await startEntrypoint()
-
-    expect(boot.getSettings).toHaveBeenCalledOnce()
-    expect(renderedAppProps().initialSettings).toEqual(settings)
-  })
-
-  it('continues with default app state if the initial settings request fails', async () => {
-    boot.isDesktopRuntime.mockReturnValue(true)
-    boot.getSettings.mockRejectedValue(new Error('settings unavailable'))
-
-    await startEntrypoint()
-
-    expect(renderedAppProps().initialSettings).toBeUndefined()
+    expectShellMounted()
   })
 
   it('loads the WDIO Tauri bridge only in a WDIO test build', async () => {

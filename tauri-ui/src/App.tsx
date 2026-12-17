@@ -348,7 +348,7 @@ const remoteFailureKeys = {
   revoke: 'setting.remote_revoke_failed',
 } as const
 
-function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
+function App() {
   useVisualViewportSafety()
   const profileDeleteTrigger = useRef<HTMLButtonElement>(null)
   const profileAddButton = useRef<HTMLButtonElement>(null)
@@ -369,9 +369,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     return () => query.removeEventListener('change', update)
   }, [])
   const [isWindowMaximized, setIsWindowMaximized] = useState(false)
-  const [themePreference, setThemePreference] = useState<ThemePreference>(
-    initialSettings?.theme ?? 'system',
-  )
+  const [themePreference, setThemePreference] = useState<ThemePreference>('system')
   const [systemPrefersDark, setSystemPrefersDark] = useState(readSystemPrefersDark)
   const [isSavingTheme, setIsSavingTheme] = useState(false)
   const [themeSaveFailed, setThemeSaveFailed] = useState(false)
@@ -393,7 +391,17 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [syncProgress, setSyncProgress] = useState<SyncProgressEvent[]>([])
   const [bulkSyncAction, setBulkSyncAction] = useState<'start' | 'stop' | null>(null)
   const [bulkSyncFailed, setBulkSyncFailed] = useState(false)
-  const [settings, setSettings] = useState<SettingsSnapshot | null>(initialSettings ?? null)
+  const [storedSettings, setSettings] = useState<SettingsSnapshot | null>(null)
+  const settings = useMemo(() => {
+    if (storedSettings?.formatLocale == null) return storedSettings
+    try {
+      const [formatLocale] = Intl.getCanonicalLocales(storedSettings.formatLocale)
+      return { ...storedSettings, formatLocale }
+    } catch {
+      // Imported or older settings can contain a tag the WebView does not accept.
+      return { ...storedSettings, formatLocale: null }
+    }
+  }, [storedSettings])
   const [remoteAccess, setRemoteAccess] = useState<RemoteAccessSnapshot | null>(null)
   const [remoteAccountStatus, setRemoteAccountStatus] = useState<RemoteAccountStatus | null>(null)
   const [isUpdatingRemoteAccess, setIsUpdatingRemoteAccess] = useState(false)
@@ -419,11 +427,13 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [profileToDelete, setProfileToDelete] = useState<ProfileSummary | null>(null)
   const [isDeletingProfile, setIsDeletingProfile] = useState(false)
   const [profileDeleteFailed, setProfileDeleteFailed] = useState(false)
+  const importedAtLeastOnce = useRef(false)
   const [isImportingSettings, setIsImportingSettings] = useState(false)
   const [legacyImportState, setLegacyImportState] = useState<{
     profilesImported?: number
     historyEventsImported?: number
     historyImportIncomplete?: boolean
+    lifecycleApplyFailed?: boolean
     historyRowsRejected?: number
     historyJsonRowsAlreadyProcessed?: number
     syncStatsImported?: boolean
@@ -433,9 +443,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [bridgeError, setBridgeError] = useState(false)
   const [profilesLoadFailed, setProfilesLoadFailed] = useState(false)
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false)
-  const [settingsRecoveryBackup, setSettingsRecoveryBackup] = useState<string | null>(
-    initialSettings?.recoveryBackup ?? null,
-  )
+  const [settingsRecoveryBackup, setSettingsRecoveryBackup] = useState<string | null>(null)
   const [historyWriteFailed, setHistoryWriteFailed] = useState(false)
   const [issuesDialogOpen, setIssuesDialogOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ id: number; file: string } | null>(null)
@@ -697,63 +705,64 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     if (!isDesktopRuntime()) return
 
     let active = true
-    const loadDesktopState = async () => {
-      const progressRequestSequence = progressEventSequence.current
-      const [
-        infoResult,
-        profilesResult,
-        statusResult,
-        settingsResult,
-        legacyPathResult,
-        statsResult,
-        syncResult,
-      ] = await Promise.all([
-        settle(getAppInfo()),
-        settle(listProfiles()),
-        settle(getRuntimeStatus()),
-        settle(initialSettings ? Promise.resolve(initialSettings) : getSettings()),
-        settle(getLegacySettingsPath()),
-        readDashboardStats(),
-        settle(getSyncStatus()),
-      ])
-      if (!active) return
-
-      if (infoResult.ok && infoResult.value) setAppInfo(infoResult.value)
-      if (profilesResult.ok) setProfiles(profilesResult.value ?? [])
-      setProfilesLoadState(profilesResult.ok ? 'ready' : 'unavailable')
-      setProfilesLoadFailed(!profilesResult.ok)
-      if (statusResult.ok) setRuntimeStatus(statusResult.value ?? null)
-      if (syncResult.ok) {
-        const activeRuns = mergeProgressEvents(
-          syncResult.value ?? [],
-          liveProgressEvents.current,
-          progressRequestSequence,
-        )
-        setSyncProgress(activeRuns)
-        for (const run of activeRuns) latestRunIds.current.set(run.profileId, run.runId)
+    const progressRequestSequence = progressEventSequence.current
+    const readWhile =
+      (isCurrent: () => boolean) =>
+      <T,>(request: Promise<T>, apply: (value: T) => void, fail = () => setBridgeError(true)) => {
+        void settle(request).then((result) => {
+          if (!isCurrent()) return
+          if (result.ok) apply(result.value)
+          else fail()
+        })
       }
-      if (!initialSettings && settingsResult.ok && settingsResult.value) {
-        setSettings(settingsResult.value)
-        setThemePreference(settingsResult.value.theme)
-        setSettingsRecoveryBackup(settingsResult.value.recoveryBackup ?? null)
-      }
-      setSettingsLoadFailed(!settingsResult.ok)
-      if (legacyPathResult.ok) setLegacySettingsPath(legacyPathResult.value)
-      // Profiles and settings already expose their own errors and recovery
-      // states. Do not turn a successful retry into a permanent bridge error.
-      setBridgeError(
-        [infoResult, statusResult, legacyPathResult, statsResult, syncResult].some(
-          (result) => !result.ok,
-        ),
+    const load = readWhile(() => active)
+    // A user can complete an import before one of the initial snapshots arrives.
+    const loadBeforeImport = readWhile(() => active && !importedAtLeastOnce.current)
+    load(getAppInfo(), (info) => {
+      if (info) setAppInfo(info)
+    })
+    loadBeforeImport(
+      listProfiles(),
+      (items) => {
+        setProfiles(items ?? [])
+        setProfilesLoadState('ready')
+        setProfilesLoadFailed(false)
+      },
+      () => {
+        setProfilesLoadState('unavailable')
+        setProfilesLoadFailed(true)
+      },
+    )
+    loadBeforeImport(getRuntimeStatus(), (status) => setRuntimeStatus(status ?? null))
+    loadBeforeImport(
+      getSettings(),
+      (snapshot) => {
+        if (!snapshot) return
+        setSettings(snapshot)
+        setThemePreference(snapshot.theme)
+        setSettingsRecoveryBackup(snapshot.recoveryBackup ?? null)
+        setSettingsLoadFailed(false)
+      },
+      () => setSettingsLoadFailed(true),
+    )
+    loadBeforeImport(getLegacySettingsPath(), setLegacySettingsPath)
+    void readDashboardStats().then(({ ok }) => {
+      if (active && !ok) setBridgeError(true)
+    })
+    load(getSyncStatus(), (snapshot) => {
+      const activeRuns = mergeProgressEvents(
+        snapshot ?? [],
+        liveProgressEvents.current,
+        progressRequestSequence,
       )
-    }
-
-    void loadDesktopState()
+      setSyncProgress(activeRuns)
+      for (const run of activeRuns) latestRunIds.current.set(run.profileId, run.runId)
+    })
 
     return () => {
       active = false
     }
-  }, [initialSettings, readDashboardStats])
+  }, [readDashboardStats])
 
   useEffect(() => {
     if (!isDesktopRuntime()) return
@@ -1443,7 +1452,9 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
       if (typeof sourcePath !== 'string') return
 
       const result = await importLegacySettings(sourcePath)
+      importedAtLeastOnce.current = true
       setSettings(result.settings)
+      setSettingsLoadFailed(false)
       setSettingsRecoveryBackup(null)
       setLegacySettingsPath(
         result.historyImportIncomplete || result.syncStatsStatus === 'failed' ? sourcePath : null,
@@ -1453,6 +1464,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         profilesImported: result.profilesImported,
         historyEventsImported: result.historyEventsImported,
         historyImportIncomplete: result.historyImportIncomplete,
+        lifecycleApplyFailed: result.lifecycleApplyFailed,
         historyRowsRejected: result.historyRowsRejected,
         historyJsonRowsAlreadyProcessed: result.historyJsonRowsAlreadyProcessed,
         syncStatsImported: result.syncStatsImported,
@@ -1463,8 +1475,15 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         listProfiles(),
         getRuntimeStatus(),
       ])
-      if (nextProfiles.status === 'fulfilled') setProfiles(nextProfiles.value)
-      else recordDiagnostic('legacy_import_profiles_refresh', nextProfiles.reason)
+      if (nextProfiles.status === 'fulfilled') {
+        setProfiles(nextProfiles.value)
+        setProfilesLoadState('ready')
+        setProfilesLoadFailed(false)
+      } else {
+        setProfilesLoadState('unavailable')
+        setProfilesLoadFailed(true)
+        recordDiagnostic('legacy_import_profiles_refresh', nextProfiles.reason)
+      }
       if (nextStatus.status === 'fulfilled') setRuntimeStatus(nextStatus.value)
       else recordDiagnostic('legacy_import_status_refresh', nextStatus.reason)
       scheduleOverviewRefresh()
@@ -2854,10 +2873,12 @@ function ProfileEditorDialog({
 
   function setDraftField<Key extends keyof ProfileDraft>(key: Key, value: ProfileDraft[Key]) {
     onValidationClear()
+    if (key === 'source' || key === 'destination') setBrowseFailed(false)
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
   async function browseFolder(key: 'source' | 'destination') {
+    setBrowseFailed(false)
     try {
       const selected = await open({ directory: true, multiple: false })
       if (typeof selected === 'string') setDraftField(key, selected)
@@ -2869,6 +2890,7 @@ function ProfileEditorDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setBrowseFailed(false)
     const size = profileSize.safeParse(maxFileSizeText)
     const pending = { ...draft, maxFileSizeMB: size.success ? size.data : Number.NaN }
     const issue = validateProfileDraft(pending)
@@ -3272,10 +3294,7 @@ function ProfileEditorDialog({
             {(saveError || browseFailed) && (
               <Alert variant="destructive" className="border-0 bg-transparent p-0">
                 <AlertDescription>
-                  {t(
-                    locale,
-                    browseFailed ? 'dialog.browse_failed' : (saveError ?? 'dialog.save_failed'),
-                  )}
+                  {t(locale, saveError ?? 'dialog.browse_failed')}
                 </AlertDescription>
               </Alert>
             )}
@@ -3341,6 +3360,7 @@ function SettingsPage({
     profilesImported?: number
     historyEventsImported?: number
     historyImportIncomplete?: boolean
+    lifecycleApplyFailed?: boolean
     historyRowsRejected?: number
     historyJsonRowsAlreadyProcessed?: number
     syncStatsImported?: boolean
@@ -3952,6 +3972,7 @@ function SettingsPage({
             <span
               role={
                 importState.failed ||
+                importState.lifecycleApplyFailed ||
                 importState.historyImportIncomplete ||
                 importState.syncStatsStatus === 'failed'
                   ? 'alert'
@@ -3983,6 +4004,9 @@ function SettingsPage({
                       ),
                     },
                   )}
+              {importState.lifecycleApplyFailed && (
+                <> {t(locale, 'setting.import_lifecycle_failed')}</>
+              )}
               {!!importState.historyJsonRowsAlreadyProcessed && (
                 <>
                   {' '}
