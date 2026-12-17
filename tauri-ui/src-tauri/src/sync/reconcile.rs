@@ -409,7 +409,7 @@ fn is_sync_artifact(name: &std::ffi::OsStr) -> bool {
         let Some((id, tail)) = recovery.split_at_checked(36) else {
             return false;
         };
-        if !tail.strip_prefix('-').is_some_and(|name| !name.is_empty()) {
+        if tail.strip_prefix('-').is_none_or(|name| name.is_empty()) {
             return false;
         }
         id
