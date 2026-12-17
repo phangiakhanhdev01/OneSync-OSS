@@ -147,8 +147,9 @@ function defaultWebviewEnv(env, debug) {
 
 // Read only WebView2 children of this exact fixture PID. Never attach to a port
 // based on its name or a matching application title alone.
-function ownedWebview(rows, pid, debug) {
-  const profiles = rows.flatMap(({ ParentProcessId, CommandLine }) => {
+function ownedWebview(rows, pid, debug, listeners) {
+  const profiles = rows.flatMap(({ ParentProcessId, ProcessId, CommandLine }) => {
+    if (!Number.isSafeInteger(ProcessId) || ProcessId <= 0) return []
     if (ParentProcessId !== pid || !CommandLine || /(?:^|\s)--type=/.test(CommandLine)) return []
     if (!new RegExp('(?:^|\\s)--remote-debugging-port=' + debug + '(?:\\s|$)').test(CommandLine))
       return []
@@ -156,9 +157,18 @@ function ownedWebview(rows, pid, debug) {
       /(?:^|\s)(?:"--user-data-dir=([^"]+)"|--user-data-dir=(?:"([^"]+)"|([^"\s]+)))(?=\s|$)/i,
     )
     const dir = profile && (profile[1] || profile[2] || profile[3])
-    return dir && path.win32.isAbsolute(dir) ? [path.win32.normalize(dir).toLowerCase()] : []
+    return dir && path.win32.isAbsolute(dir)
+      ? [{ browserPid: ProcessId, userData: path.win32.normalize(dir).toLowerCase() }]
+      : []
   })
-  return profiles.length === 1 ? profiles[0] : null
+  const owners = listeners.filter(
+    ({ LocalAddress, LocalPort }) => LocalAddress === '127.0.0.1' && LocalPort === debug,
+  )
+  return profiles.length === 1 &&
+    owners.length === 1 &&
+    owners[0].OwningProcess === profiles[0].browserPid
+    ? profiles[0]
+    : null
 }
 
 async function verifyBothOrders({ setup, portable, start, verify, stop }) {
@@ -302,11 +312,28 @@ async function main() {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `$ErrorActionPreference='Stop'; $rows=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$env:ONESYNC_TEST_PID AND Name='msedgewebview2.exe'" | Select-Object ParentProcessId,CommandLine); ConvertTo-Json -InputObject $rows -Compress`,
+        [
+          "$ErrorActionPreference = 'Stop'",
+          `$children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$env:ONESYNC_TEST_PID AND Name='msedgewebview2.exe'" | Select-Object ParentProcessId, ProcessId, CommandLine)`,
+          `$listeners = @(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq [int]$env:ONESYNC_TEST_DEBUG } | Select-Object LocalAddress, LocalPort, OwningProcess)`,
+          '@{ children = $children; listeners = $listeners } | ConvertTo-Json -Depth 3 -Compress',
+        ].join('\n'),
       ],
-      { env: { ...process.env, ONESYNC_TEST_PID: String(pid) }, timeout: 15_000 },
+      {
+        env: { ...process.env, ONESYNC_TEST_PID: String(pid), ONESYNC_TEST_DEBUG: String(debug) },
+        timeout: 15_000,
+      },
     )
-    return ownedWebview(JSON.parse(stdout), pid, debug)
+    const { children, listeners } = JSON.parse(stdout)
+    return ownedWebview(children, pid, debug, listeners)
+  }
+  async function assertBinding(session) {
+    assert.equal(await runningPid(session.exe), session.pid, 'Expected the same fixture PID')
+    assert.deepEqual(
+      await binding(session.pid, session.debug),
+      session.owner,
+      'Loopback debugger or WebView2 profile ownership changed',
+    )
   }
   async function killFixture(executable, pid) {
     if ((await runningPid(executable)) !== pid || !pid) return
@@ -332,15 +359,15 @@ async function main() {
   }
   async function attachSession(exe, pid, debug) {
     const endpoint = 'http://127.0.0.1:' + debug
-    const userData = await until(async () => {
+    const owner = await until(async () => {
       assert.equal(await runningPid(exe), pid, 'Expected the same fixture PID during attach')
-      return (
-        (await fetch(endpoint + '/json/version').catch(() => null))?.ok &&
-        (await binding(pid, debug))
-      )
-    }, 'WebView2 debugger owned by the expected fixture PID')
+      const match = await binding(pid, debug)
+      return match && (await fetch(endpoint + '/json/version').catch(() => null))?.ok && match
+    }, 'WebView2 debugger listener owned by the expected fixture PID')
+    const identity = { exe, pid, debug, owner }
     const connection = await chromium.connectOverCDP(endpoint)
     try {
+      await assertBinding(identity)
       const window = await until(
         () =>
           connection
@@ -353,12 +380,10 @@ async function main() {
       await window.waitForFunction(
         () => typeof globalThis.__TAURI_INTERNALS__?.invoke === 'function',
       )
-      assert.equal(await runningPid(exe), pid, 'Fixture PID changed before its window was ready')
+      await assertBinding(identity)
       return {
-        exe,
-        pid,
-        debug,
-        userData: (await fs.realpath(userData)).toLowerCase(),
+        ...identity,
+        userData: (await fs.realpath(owner.userData)).toLowerCase(),
         browser: connection,
         page: window,
       }
@@ -490,6 +515,7 @@ async function main() {
           select(session)
           await showVersion(target)
           await verifyData()
+          await assertBinding(session)
         },
         currentPid: () => runningPid(binary),
       })
@@ -527,11 +553,7 @@ async function main() {
         start: startSession,
         stop: closeSession,
         verify: async (session) => {
-          assert.equal(
-            await runningPid(session.exe),
-            session.pid,
-            'Survivor must retain its original PID',
-          )
+          await assertBinding(session)
           const { info, profiles } = await session.page.evaluate(async () => ({
             info: await globalThis.__TAURI_INTERNALS__.invoke('get_app_info'),
             profiles: await globalThis.__TAURI_INTERNALS__.invoke('list_profiles'),

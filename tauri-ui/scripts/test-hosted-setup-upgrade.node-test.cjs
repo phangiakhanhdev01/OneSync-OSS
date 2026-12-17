@@ -135,18 +135,36 @@ test('launch uses browser defaults and only the per-process test debugger port',
   assert.equal(env.webview2_user_data_folder, 'inherited override')
 })
 
-test('ties debugger and profile to the WebView2 browser child of the expected PID', () => {
+test('ties the loopback listener to the unique WebView2 browser child and its profile', () => {
   const command =
     '"C:\\WebView\\msedgewebview2.exe" --user-data-dir="C:\\Data with spaces\\WebView" --remote-debugging-port=31111'
   const rows = [
-    { ParentProcessId: 711, CommandLine: command },
-    { ParentProcessId: 712, CommandLine: command },
+    { ParentProcessId: 711, ProcessId: 811, CommandLine: command },
+    { ParentProcessId: 712, ProcessId: 812, CommandLine: command },
   ]
-  assert.equal(ownedWebview(rows, 711, 31111), 'c:\\data with spaces\\webview')
-  assert.equal(ownedWebview(rows, 711, 31112), null)
-  assert.equal(ownedWebview(rows, 713, 31111), null)
+  const address = { LocalAddress: '127.0.0.1', LocalPort: 31111 }
+  const listeners = [{ ...address, OwningProcess: 811 }]
+  assert.deepEqual(ownedWebview(rows, 711, 31111, listeners), {
+    browserPid: 811,
+    userData: 'c:\\data with spaces\\webview',
+  })
+  assert.equal(ownedWebview(rows, 711, 31112, listeners), null)
+  assert.equal(ownedWebview(rows, 713, 31111, listeners), null)
+  assert.equal(ownedWebview(rows, 711, 31111, []), null)
+  assert.equal(ownedWebview(rows, 711, 31111, [{ ...address, OwningProcess: 812 }]), null)
+  assert.equal(ownedWebview(rows, 711, 31111, [{ ...listeners[0], LocalAddress: '0.0.0.0' }]), null)
   assert.equal(
-    ownedWebview([{ ParentProcessId: 711, CommandLine: command + ' --type=renderer' }], 711, 31111),
+    ownedWebview(rows, 711, 31111, [...listeners, { ...address, OwningProcess: 812 }]),
+    null,
+  )
+  assert.equal(ownedWebview([...rows, { ...rows[0], ProcessId: 831 }], 711, 31111, listeners), null)
+  assert.equal(
+    ownedWebview(
+      [{ ...rows[0], CommandLine: command + ' --type=renderer' }],
+      711,
+      31111,
+      listeners,
+    ),
     null,
   )
 })
