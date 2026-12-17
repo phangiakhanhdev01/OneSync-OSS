@@ -86,6 +86,7 @@ let manyHistoryMode = false
 let manyProfilesMode = false
 let extraHistoryEvents = []
 let accountsEmptyMode = false
+let deleteAccountRequests = 0
 let unauthenticatedMode = false
 
 function json(response, status, value) {
@@ -386,7 +387,11 @@ const server = http.createServer(async (request, response) => {
       lastItem: Math.min(filtered.length, page * limit),
     })
   }
-  if (url.pathname.startsWith('/api/v1/accounts/')) return json(response, 200, { updated: true })
+  if (url.pathname.startsWith('/api/v1/accounts/')) {
+    if (request.method === 'DELETE' && /^\/api\/v1\/accounts\/[^/]+$/.test(url.pathname))
+      deleteAccountRequests += 1
+    return json(response, 200, { updated: true })
+  }
   if (url.pathname === '/api/v1/accounts/settings/registration')
     return json(response, 200, { administratorExists: true, selfRegistrationEnabled: true })
   if (url.pathname === '/api/v1/account/password') return json(response, 200, { changed: true })
@@ -443,6 +448,7 @@ const server = http.createServer(async (request, response) => {
 })
 
 async function inspectAccountDeleteConfirmation(page, output, theme) {
+  const deletesBefore = deleteAccountRequests
   const accountRow = page.getByRole('row').filter({ hasText: 'test-reader' })
   await accountRow.getByRole('button', { name: 'Manage', exact: true }).click()
   const manageDialog = page.getByRole('dialog', { name: 'test-reader', exact: true })
@@ -499,7 +505,10 @@ async function inspectAccountDeleteConfirmation(page, output, theme) {
   assert.equal(await trigger.evaluate((el) => el === document.activeElement), true)
   await manageDialog.getByRole('button', { name: 'Close', exact: true }).click()
   await manageDialog.waitFor({ state: 'hidden' })
-  assert.equal(await accountRow.count(), 1, 'Cancel must not delete the fixture account.')
+  // The named dialog can disappear before its exit animation restores the background.
+  await accountRow.waitFor({ state: 'visible', timeout: 5000 })
+  assert.equal(await accountRow.count(), 1, 'The fixture account row must remain accessible.')
+  assert.equal(deleteAccountRequests, deletesBefore, 'Cancel must not send a DELETE request.')
   return verify
 }
 
