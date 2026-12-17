@@ -2508,13 +2508,15 @@ fn load_remote_application(directory: &Path, portable: bool) -> std::io::Result<
 fn remote_application(application: AppInfo, settings: SettingsSnapshot) -> RemoteApplication {
     let mut application = application;
     application.release_notes.retain(|release| !release.draft);
+    let launch_at_login =
+        crate::effective_launch_at_login(settings.launch_at_login, application.portable);
     RemoteApplication {
         application,
         host_preferences: RemoteHostPreferences {
             theme: settings.theme,
             language: settings.language,
             format_locale: settings.format_locale,
-            launch_at_login: settings.launch_at_login,
+            launch_at_login,
             start_in_tray: settings.start_in_tray,
             notifications_enabled: settings.notifications_enabled,
             remote_access_enabled: settings.remote_access_enabled,
@@ -4297,6 +4299,20 @@ mod tests {
         assert!(!serialized.contains("lastSyncRunId"));
         assert!(!serialized.contains("Unreleased internal title"));
         assert!(!serialized.contains("Internal draft note"));
+    }
+
+    #[test]
+    fn remote_application_reports_launch_at_login_only_for_setup() {
+        let settings = SettingsSnapshot {
+            launch_at_login: true,
+            ..crate::default_settings_snapshot()
+        };
+        let portable = remote_application(crate::app_info(true), settings.clone());
+        let setup = remote_application(crate::app_info(false), settings);
+        assert!(portable.application.portable);
+        assert!(!portable.host_preferences.launch_at_login);
+        assert!(!setup.application.portable);
+        assert!(setup.host_preferences.launch_at_login);
     }
 
     #[test]
