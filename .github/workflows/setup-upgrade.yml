@@ -4,7 +4,6 @@ on:
     paths:
       - '.github/workflows/setup-upgrade.yml'
       - 'config/setup-upgrade-baseline.json'
-      - 'scripts/prepare-release-assets.ps1'
       - 'tauri-ui/scripts/test-hosted-setup-upgrade*.cjs'
       - 'tauri-ui/scripts/test-hosted-uninstall-dialog.ps1'
   workflow_dispatch:
