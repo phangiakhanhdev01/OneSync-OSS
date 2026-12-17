@@ -2501,7 +2501,9 @@ async function verifyResizeOverlays(browser, base) {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.getByRole('button', { name: 'Create an account', exact: true }).click()
     await page.getByRole('textbox', { name: 'Username' }).fill('new-reader')
-    await page.getByRole('textbox', { name: 'Temporary password' }).fill('CorrectPassword123!')
+    await page
+      .getByRole('textbox', { name: 'Create password', exact: true })
+      .fill('CorrectPassword123!')
     await page.getByRole('textbox', { name: 'Confirm password' }).fill('DifferentPassword123!')
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
     await page.getByText('The passwords do not match.', { exact: true }).waitFor()
