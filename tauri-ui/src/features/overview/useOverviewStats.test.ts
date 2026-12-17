@@ -119,3 +119,37 @@ it('refreshes today at local midnight and again after sleeping past midnight', a
     vi.useRealTimers()
   }
 })
+
+it('retries a failed day rollover on focus without overlapping rapid resume events', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date(2026, 2, 22, 23, 59, 59))
+    let finish!: (snapshot: DashboardStats) => void
+    services.getDashboardStats
+      .mockRejectedValueOnce(new Error('temporarily unavailable'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+      )
+    const { result, unmount } = renderHook(() => useOverviewStats(true, vi.fn()))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100)
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+    const today = { filesToday: 0, totalFiles: 5, daysStored: 2 }
+    await act(async () => finish(today))
+    expect(result.current.dashboardStats).toEqual(today)
+    window.dispatchEvent(new Event('focus'))
+    expect(services.getDashboardStats).toHaveBeenCalledTimes(2)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
+})

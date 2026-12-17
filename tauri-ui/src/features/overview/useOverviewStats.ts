@@ -51,14 +51,19 @@ export function useOverviewStats(
 
   useEffect(() => {
     if (!enabled) return
-    let day = new Date().toDateString()
+    let lastReadDay = new Date().toDateString()
+    let pendingDay: string | null = null
     let timer: ReturnType<typeof setTimeout>
     function checkDate() {
       const now = new Date()
       const today = now.toDateString()
-      if (today !== day) {
-        day = today
-        void readDashboardStats()
+      if (today !== lastReadDay && today !== pendingDay) {
+        pendingDay = today
+        void readDashboardStats().then(({ ok }) => {
+          if (pendingDay !== today) return
+          pendingDay = null
+          if (ok) lastReadDay = today
+        })
       }
       clearTimeout(timer)
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
@@ -71,6 +76,8 @@ export function useOverviewStats(
     window.addEventListener('focus', checkDate)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      pendingDay = null
+      readSequence.current++
       clearTimeout(timer)
       window.removeEventListener('focus', checkDate)
       document.removeEventListener('visibilitychange', onVisible)
