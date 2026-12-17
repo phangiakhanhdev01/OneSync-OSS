@@ -767,6 +767,107 @@ async function clickRoute(page, route, name) {
   await page.getByRole('heading', { name, exact: true }).waitFor()
 }
 
+async function verifySessionRecoveryAndSearch(browser, base) {
+  const checks = []
+  for (const width of [390, 820, 1440]) {
+    for (const theme of ['light', 'dark']) {
+      const page = await browser.newPage({
+        locale: 'en-US',
+        viewport: { width, height: 844 },
+        hasTouch: width <= 1024,
+        colorScheme: theme,
+      })
+      page.setDefaultTimeout(6000)
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      let releaseFirstQuery
+      const firstQuery = new Promise((resolve) => {
+        releaseFirstQuery = resolve
+      })
+      try {
+        await page.goto(base)
+        await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+        assert.equal(await page.locator('html').getAttribute('data-theme'), theme)
+        await clickRoute(page, 'accounts', 'Accounts')
+        const search = page.getByRole('searchbox', { name: 'Search usernames' })
+        const data = page.locator('.remote-account-data')
+        await data.waitFor()
+        // Hold the first read while real keystrokes arrive, without refocusing
+        // the input or replacing its value with a single fill event.
+        await page.route(/\/api\/v1\/accounts\?.*query=a$/, async (route) => {
+          await firstQuery
+          await route.continue()
+        })
+        await search.click()
+        await Promise.all([
+          page.waitForRequest(/\/api\/v1\/accounts\?.*query=a$/),
+          page.keyboard.type('a'),
+        ])
+        await Promise.all([
+          page.waitForResponse(/\/api\/v1\/accounts\?.*query=audit-admin$/),
+          page.keyboard.type('udit-admin'),
+        ])
+        releaseFirstQuery()
+        await data.waitFor()
+        assert.equal(await search.inputValue(), 'audit-admin')
+        assert.equal(await search.evaluate((input) => document.activeElement === input), true)
+        assert.match(await data.innerText(), /audit-admin/)
+        await page.screenshot({
+          path: path.join(output, `account-search-${width}-${theme}.png`),
+          animations: 'disabled',
+        })
+
+        const expired = theme === 'light'
+        await page.route('**/api/v1/history/*/download', (route) =>
+          route.fulfill({
+            status: expired ? 401 : 403,
+            json: { error: expired ? 'authentication_required' : 'password_change_required' },
+          }),
+        )
+        await clickRoute(page, 'history', 'History')
+        const table = page.locator('.remote-history-table')
+        await table.waitFor()
+        const compact = await page.locator('.remote-history-row--touch').first().isVisible()
+        if (width === 390) assert.ok(compact)
+        if (compact) {
+          await page.locator('.remote-history-row--touch').first().tap()
+          const dialog = page.getByRole('dialog', { name: 'History event details' })
+          await dialog.getByRole('button', { name: 'Download' }).click()
+        } else {
+          await table
+            .getByRole('button', { name: /^Download: / })
+            .first()
+            .click()
+        }
+        const input = page.locator(
+          expired ? '.remote-auth-form input[name=username]' : 'input[name=currentPassword]',
+        )
+        await input.waitFor()
+        assert.equal(await page.getByRole('dialog').count(), 0)
+        assert.equal(
+          await page
+            .locator('.remote-history-details-dialog, .remote-history-table, [data-route=history]')
+            .count(),
+          0,
+        )
+        await input.click()
+        await page.keyboard.type('fixture')
+        assert.equal(await input.inputValue(), 'fixture')
+        assert.deepEqual(errors, [])
+        await page.screenshot({
+          path: path.join(output, `session-recovery-${width}-${theme}.png`),
+          animations: 'disabled',
+        })
+        checks.push({ width, theme, compact, status: expired ? 401 : 403 })
+      } finally {
+        releaseFirstQuery()
+        await page.close()
+      }
+    }
+  }
+  return checks
+}
+
 async function adjustRemotePageScroll(page, delta) {
   return page.evaluate(async (scrollDelta) => {
     // Crossing the compact breakpoint animates the chrome and changes scroll geometry.
@@ -1513,6 +1614,11 @@ async function verifyResizeOverlays(browser, base) {
       browser = await chromium.launch({ headless: true })
     }
 
+    if (process.argv.includes('--session-recovery')) {
+      const checks = await verifySessionRecoveryAndSearch(browser, base)
+      console.log(JSON.stringify({ checks, evidence: output }))
+      return
+    }
     await verifyLanNavigationPalettes(browser, base)
     if (process.argv.includes('--navigation-palette-only')) {
       console.log('LAN navigation palette: 12 cases passed')
@@ -1633,6 +1739,7 @@ async function verifyResizeOverlays(browser, base) {
     await page.reload({ waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
     await page.getByText('Scan 2', { exact: true }).waitFor()
+    await verifySessionRecoveryAndSearch(browser, base)
     if (process.argv.includes('--touch-swipe-audit')) {
       const touchGestures = await verifyHistoryTouchGestures(browser, base, { requireSwipe: true })
       console.log(JSON.stringify({ touchGestures, evidence: output }))

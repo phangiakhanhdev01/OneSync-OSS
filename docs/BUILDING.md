@@ -60,7 +60,7 @@ dist/
     manifest.json
 ```
 
-Build scripts create a manifest with artifact sizes and SHA-256 hashes. Preserve previous output and local evidence. A hash verifies bytes, not publisher identity. Setup and Portable are unsigned by default; building from source does not require Authenticode. No external publication or auto-update provider is configured. See the [release security policy](SECURITY-CHECKS.md#windows-packages).
+Build scripts create a manifest with artifact sizes and SHA-256 hashes. Preserve previous output and local evidence. A hash verifies bytes, not publisher identity. Setup and Portable are unsigned by default; building from source does not require Authenticode. Local builds do not publish or enable automatic updates. The [public release workflow](RELEASING.md#configure-updater-signing-once) enables signed updater packages for Setup only. Updater signatures are separate from Authenticode. See the [release security policy](SECURITY-CHECKS.md#windows-packages).
 
 Root build aliases target Tauri Setup and Portable packages. Obsolete runtime build scripts are not part of the active workspace.
 

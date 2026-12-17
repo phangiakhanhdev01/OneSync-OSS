@@ -7,8 +7,9 @@ use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 
+use super::ScanScope;
 use super::compare::{
-    ComparisonMode, ComparisonResult, ConflictPolicy, compare_file_contents, hash_file,
+    ComparisonMode, ComparisonResult, ConflictPolicy, compare_with_source_hash, hash_file,
 };
 use super::copy::{
     AtomicCopyOutcome, ConflictCopyOutcome, align_destination_time, copy_file_atomically,
@@ -175,6 +176,7 @@ enum TreeFileOutcome {
     Unchanged,
     TimestampUpdated,
     Skipped,
+    Oversized,
 }
 
 type ReconciledTreeFile = (TreeFileOutcome, Vec<FileActivity>);
@@ -227,31 +229,12 @@ where
     F: FnMut(FileActivity),
     P: FnMut(TreeReconcileSummary),
 {
-    let reconcile_file = |source: &Path, destination: &Path, relative: &Path| {
-        let mut activities = Vec::new();
-        reconcile_one_way_file_with_activity(source, destination, relative, mode, |activity| {
-            activities.push(activity);
-        })
-        .map(|outcome| {
-            (
-                match outcome {
-                    OneWayOutcome::Copied => TreeFileOutcome::Copied,
-                    OneWayOutcome::Unchanged => TreeFileOutcome::Unchanged,
-                    OneWayOutcome::TimestampUpdated => TreeFileOutcome::TimestampUpdated,
-                    OneWayOutcome::ChangedDuringSync | OneWayOutcome::SourceMissing => {
-                        TreeFileOutcome::Skipped
-                    }
-                },
-                activities,
-            )
-        })
-    };
-
-    reconcile_tree_direction(
+    reconcile_changes(
         source_root.as_ref(),
         destination_root.as_ref(),
-        &options,
-        &reconcile_file,
+        mode,
+        None,
+        (&options, &ScanScope::All),
         &mut on_activity,
         &mut on_progress,
     )
@@ -309,43 +292,60 @@ where
     F: FnMut(FileActivity),
     P: FnMut(TreeReconcileSummary),
 {
-    let source_root = source_root.as_ref();
-    let destination_root = destination_root.as_ref();
-    let mut summary = TreeReconcileSummary::default();
+    reconcile_changes(
+        source_root.as_ref(),
+        destination_root.as_ref(),
+        mode,
+        Some(conflict_policy),
+        (&options, &ScanScope::All),
+        &mut on_activity,
+        &mut on_progress,
+    )
+}
 
-    for (from_root, to_root) in [
-        (source_root, destination_root),
-        (destination_root, source_root),
-    ] {
-        let reconcile_file = |source: &Path, destination: &Path, relative: &Path| {
-            let mut activities = Vec::new();
-            reconcile_two_way_file_with_activity(
-                source,
-                destination,
-                relative,
-                mode,
-                conflict_policy,
-                |activity| activities.push(activity),
-            )
-            .map(|outcome| {
-                (
-                    match outcome {
-                        TwoWayOutcome::Copied | TwoWayOutcome::ConflictPreserved => {
-                            TreeFileOutcome::Copied
-                        }
-                        TwoWayOutcome::Unchanged | TwoWayOutcome::ConflictAlreadyPresent => {
-                            TreeFileOutcome::Unchanged
-                        }
-                        TwoWayOutcome::TimestampUpdated => TreeFileOutcome::TimestampUpdated,
-                        TwoWayOutcome::ChangedDuringSync
-                        | TwoWayOutcome::SourceMissing
-                        | TwoWayOutcome::DestinationNewer
-                        | TwoWayOutcome::EqualTimestampConflict => TreeFileOutcome::Skipped,
-                    },
-                    activities,
-                )
-            })
+/// None means one-way source authority. In two-way mode either file may
+/// become the source, so a size limit protects both peers in either pass.
+pub(crate) fn reconcile_changes(
+    source_root: &Path,
+    destination_root: &Path,
+    mode: ComparisonMode,
+    policy: Option<ConflictPolicy>,
+    (options, scope): (&TreeReconcileOptions, &ScanScope),
+    on_activity: &mut impl FnMut(FileActivity),
+    on_progress: &mut impl FnMut(TreeReconcileSummary),
+) -> io::Result<TreeReconcileSummary> {
+    let mut summary = TreeReconcileSummary::default();
+    let reconcile_file = |source: &Path, destination: &Path, relative: &Path| {
+        let mut activities = Vec::new();
+        let result = reconcile_selected(
+            source,
+            destination,
+            relative,
+            mode,
+            policy,
+            options.max_file_size_bytes,
+            &mut |activity| activities.push(activity),
+        )?;
+        let status = match result {
+            FileResult::SourceTooLarge => TreeFileOutcome::Oversized,
+            // The oversized peer is counted by its own scan.
+            FileResult::PeerTooLarge => TreeFileOutcome::Skipped,
+            FileResult::Done(outcome) => match outcome {
+                TwoWayOutcome::Copied | TwoWayOutcome::ConflictPreserved => TreeFileOutcome::Copied,
+                TwoWayOutcome::Unchanged | TwoWayOutcome::ConflictAlreadyPresent => {
+                    TreeFileOutcome::Unchanged
+                }
+                TwoWayOutcome::TimestampUpdated => TreeFileOutcome::TimestampUpdated,
+                TwoWayOutcome::ChangedDuringSync
+                | TwoWayOutcome::SourceMissing
+                | TwoWayOutcome::DestinationNewer
+                | TwoWayOutcome::EqualTimestampConflict => TreeFileOutcome::Skipped,
+            },
         };
+        Ok((status, activities))
+    };
+    let reverse = policy.map(|_| (destination_root, source_root));
+    for (from_root, to_root) in std::iter::once((source_root, destination_root)).chain(reverse) {
         let completed_directions = summary;
         let mut report_progress = |direction_progress| {
             let mut cumulative = completed_directions;
@@ -355,9 +355,10 @@ where
         let direction_summary = reconcile_tree_direction(
             from_root,
             to_root,
-            &options,
+            options,
+            scope,
             &reconcile_file,
-            &mut on_activity,
+            on_activity,
             &mut report_progress,
         )?;
         add_tree_summary(&mut summary, direction_summary);
@@ -369,10 +370,18 @@ where
     Ok(summary)
 }
 
+fn check_root(path: &Path) -> io::Result<()> {
+    if !fs::metadata(path)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    Ok(())
+}
+
 fn reconcile_tree_direction<F, P>(
     source_root: &Path,
     destination_root: &Path,
     options: &TreeReconcileOptions,
+    scope: &ScanScope,
     reconcile_file: &F,
     on_activity: &mut impl FnMut(FileActivity),
     on_progress: &mut P,
@@ -390,6 +399,7 @@ where
 
     let canonical_source = fs::canonicalize(source_root)?;
     let canonical_destination = fs::canonicalize(destination_root)?;
+    check_root(destination_root)?;
     if canonical_source.starts_with(&canonical_destination)
         || canonical_destination.starts_with(&canonical_source)
     {
@@ -402,7 +412,7 @@ where
     let batch_size = options.batch_size.max(1);
     let exclusions = compile_patterns(&options.exclusions);
     let include_patterns = compile_patterns(&options.include_patterns);
-    let mut pending_directories = vec![std::path::PathBuf::new()];
+    let mut pending_directories = vec![(std::path::PathBuf::new(), scope)];
     let mut batch = Vec::with_capacity(batch_size);
     let mut summary = TreeReconcileSummary::default();
     let batch_config = TreeBatchConfig {
@@ -412,7 +422,7 @@ where
         cancellation: options.cancellation.as_ref(),
     };
 
-    while let Some(relative_directory) = pending_directories.pop() {
+    while let Some((relative_directory, branch)) = pending_directories.pop() {
         if is_cancelled(options) {
             summary.cancelled = true;
             break;
@@ -420,6 +430,7 @@ where
         let directory = source_root.join(&relative_directory);
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
+            Err(error) if relative_directory.as_os_str().is_empty() => return Err(error),
             Err(error) => {
                 record_scan_error(
                     &mut summary,
@@ -453,6 +464,10 @@ where
                     continue;
                 }
             };
+            let file_name = entry.file_name();
+            let Some(child) = branch.child(&file_name) else {
+                continue;
+            };
             let file_type = match entry.file_type() {
                 Ok(file_type) => file_type,
                 Err(error) => {
@@ -469,8 +484,7 @@ where
                     continue;
                 }
             };
-            let relative_path = relative_directory.join(entry.file_name());
-            let file_name = entry.file_name();
+            let relative_path = relative_directory.join(&file_name);
             let is_internal_file = file_name.to_string_lossy().starts_with(".onesync-");
             summary.entries_scanned += 1;
             if summary.entries_scanned % 250 == 0 {
@@ -519,7 +533,7 @@ where
 
             if file_type.is_dir() {
                 if options.include_subfolders {
-                    pending_directories.push(relative_path);
+                    pending_directories.push((relative_path, child));
                 } else {
                     summary.filtered += 1;
                 }
@@ -588,6 +602,12 @@ where
         &batch_config,
         on_progress,
     )?;
+    // If a root went offline during the pass, let the watcher reattach
+    // instead of reporting only per-file errors and returning to idle.
+    if summary.errors != 0 && !summary.cancelled {
+        check_root(source_root)?;
+        check_root(destination_root)?;
+    }
     Ok(summary)
 }
 
@@ -612,7 +632,7 @@ fn record_scan_error(
     on_progress(*summary);
 }
 
-fn add_tree_summary(total: &mut TreeReconcileSummary, next: TreeReconcileSummary) {
+pub(crate) fn add_tree_summary(total: &mut TreeReconcileSummary, next: TreeReconcileSummary) {
     total.total += next.total;
     total.scanned += next.scanned;
     total.entries_scanned += next.entries_scanned;
@@ -666,7 +686,9 @@ fn path_matches_pattern(path: &[char], pattern: &[char]) -> bool {
             }
         }
 
-        if states[pattern.len()] && (position == path.len() || path[position] == '/') {
+        // Directories are matched separately when the scanner decides to descend.
+        // A matching parent alone must never include a non-matching child.
+        if states[pattern.len()] && position == path.len() {
             return true;
         }
 
@@ -835,6 +857,7 @@ fn apply_reconciled_tree_file<P, A>(
                 TreeFileOutcome::Unchanged => summary.unchanged += 1,
                 TreeFileOutcome::TimestampUpdated => summary.timestamp_updated += 1,
                 TreeFileOutcome::Skipped => summary.skipped += 1,
+                TreeFileOutcome::Oversized => summary.oversized += 1,
             }
         }
         Err(error) => {
@@ -877,75 +900,22 @@ pub fn reconcile_one_way_file_with_activity<F>(
 where
     F: FnMut(FileActivity),
 {
-    let source = source.as_ref();
-    let destination_root = destination_root.as_ref();
-    let relative_destination = relative_destination.as_ref();
-    let Some(source_snapshot) = snapshot_file(source)? else {
-        return Ok(OneWayOutcome::SourceMissing);
-    };
-    let resolved = resolve_destination(destination_root, relative_destination)?;
-    let destination = resolved.path.clone();
-    let Some(destination_snapshot) = snapshot_file(&destination)? else {
-        let outcome = copy_file_atomically(
-            source,
-            destination_root,
-            relative_destination,
-            &source_snapshot,
-            None,
-        )?;
-        emit_copy_activity(
-            &mut on_activity,
-            "copiedFile",
-            relative_destination,
-            destination_root.join(relative_destination),
-            source_snapshot.size(),
-            outcome,
-        );
-        return map_copy_outcome(outcome);
-    };
-
-    let comparison = compare_file_contents(
-        source,
-        &destination,
-        &source_snapshot.comparison_metadata(),
-        &destination_snapshot.comparison_metadata(),
+    let result = reconcile_unlimited(
+        source.as_ref(),
+        destination_root.as_ref(),
+        relative_destination.as_ref(),
         mode,
-        super::ConflictPolicy::Newest,
+        None,
+        &mut on_activity,
     )?;
-
-    match comparison {
-        ComparisonResult::Unchanged => Ok(OneWayOutcome::Unchanged),
-        ComparisonResult::SameContent => {
-            if source_snapshot.modified() == destination_snapshot.modified() {
-                return Ok(OneWayOutcome::Unchanged);
-            }
-            map_copy_outcome(align_destination_time(
-                source,
-                destination_root,
-                relative_destination,
-                &source_snapshot,
-                &destination_snapshot,
-            )?)
-        }
-        ComparisonResult::DifferentContent | ComparisonResult::CopyByMetadata => {
-            let outcome = copy_file_atomically(
-                source,
-                destination_root,
-                relative_destination,
-                &source_snapshot,
-                Some(&destination_snapshot),
-            )?;
-            emit_copy_activity(
-                &mut on_activity,
-                "copiedFile",
-                relative_destination,
-                destination_root.join(relative_destination),
-                source_snapshot.size(),
-                outcome,
-            );
-            map_copy_outcome(outcome)
-        }
-    }
+    Ok(match result {
+        TwoWayOutcome::Copied => OneWayOutcome::Copied,
+        TwoWayOutcome::Unchanged => OneWayOutcome::Unchanged,
+        TwoWayOutcome::TimestampUpdated => OneWayOutcome::TimestampUpdated,
+        TwoWayOutcome::SourceMissing => OneWayOutcome::SourceMissing,
+        TwoWayOutcome::ChangedDuringSync => OneWayOutcome::ChangedDuringSync,
+        _ => unreachable!("one-way sync never resolves two-way conflicts"),
+    })
 }
 
 pub fn reconcile_two_way_newest_file(
@@ -973,81 +943,24 @@ pub fn reconcile_two_way_newest_file_with_activity<F>(
 where
     F: FnMut(FileActivity),
 {
-    let source = source.as_ref();
-    let destination_root = destination_root.as_ref();
-    let relative_destination = relative_destination.as_ref();
-    let Some(source_snapshot) = snapshot_file(source)? else {
-        return Ok(TwoWayNewestOutcome::SourceMissing);
-    };
-    let resolved = resolve_destination(destination_root, relative_destination)?;
-    let destination = resolved.path.clone();
-    let Some(destination_snapshot) = snapshot_file(&destination)? else {
-        let outcome = copy_file_atomically(
-            source,
-            destination_root,
-            relative_destination,
-            &source_snapshot,
-            None,
-        )?;
-        emit_copy_activity(
-            &mut on_activity,
-            "copiedFile",
-            relative_destination,
-            destination_root.join(relative_destination),
-            source_snapshot.size(),
-            outcome,
-        );
-        return map_two_way_copy_outcome(outcome);
-    };
-
-    let comparison = compare_file_contents(
-        source,
-        &destination,
-        &source_snapshot.comparison_metadata(),
-        &destination_snapshot.comparison_metadata(),
+    let result = reconcile_unlimited(
+        source.as_ref(),
+        destination_root.as_ref(),
+        relative_destination.as_ref(),
         mode,
-        super::ConflictPolicy::Newest,
+        Some(ConflictPolicy::Newest),
+        &mut on_activity,
     )?;
-
-    match comparison {
-        ComparisonResult::Unchanged => Ok(TwoWayNewestOutcome::Unchanged),
-        ComparisonResult::SameContent => {
-            if source_snapshot.modified() == destination_snapshot.modified() {
-                return Ok(TwoWayNewestOutcome::Unchanged);
-            }
-            map_two_way_copy_outcome(align_destination_time(
-                source,
-                destination_root,
-                relative_destination,
-                &source_snapshot,
-                &destination_snapshot,
-            )?)
-        }
-        ComparisonResult::DifferentContent | ComparisonResult::CopyByMetadata => {
-            if destination_snapshot.modified() > source_snapshot.modified() {
-                return Ok(TwoWayNewestOutcome::DestinationNewer);
-            }
-            if destination_snapshot.modified() == source_snapshot.modified() {
-                return Ok(TwoWayNewestOutcome::EqualTimestampConflict);
-            }
-            let outcome = copy_file_atomically(
-                source,
-                destination_root,
-                relative_destination,
-                &source_snapshot,
-                Some(&destination_snapshot),
-            )?;
-            emit_copy_activity(
-                &mut on_activity,
-                "copiedFile",
-                relative_destination,
-                destination_root.join(relative_destination),
-                source_snapshot.size(),
-                outcome,
-            );
-            map_two_way_copy_outcome(outcome)
-        }
-    }
+    Ok(match result {
+        TwoWayOutcome::Copied => TwoWayNewestOutcome::Copied,
+        TwoWayOutcome::Unchanged => TwoWayNewestOutcome::Unchanged,
+        TwoWayOutcome::TimestampUpdated => TwoWayNewestOutcome::TimestampUpdated,
+        TwoWayOutcome::SourceMissing => TwoWayNewestOutcome::SourceMissing,
+        TwoWayOutcome::ChangedDuringSync => TwoWayNewestOutcome::ChangedDuringSync,
+        TwoWayOutcome::DestinationNewer => TwoWayNewestOutcome::DestinationNewer,
+        TwoWayOutcome::EqualTimestampConflict => TwoWayNewestOutcome::EqualTimestampConflict,
+        _ => unreachable!("newest never creates conflict copies"),
+    })
 }
 
 fn emit_copy_activity<F>(
@@ -1100,82 +1013,112 @@ pub fn reconcile_two_way_file_with_activity<F>(
 where
     F: FnMut(FileActivity),
 {
-    let source = source.as_ref();
-    let destination_root = destination_root.as_ref();
-    let relative_destination = relative_destination.as_ref();
-    if conflict_policy == ConflictPolicy::Newest {
-        return reconcile_two_way_newest_file_with_activity(
-            source,
-            destination_root,
-            relative_destination,
-            mode,
-            &mut on_activity,
-        )
-        .map(|outcome| match outcome {
-            TwoWayNewestOutcome::Copied => TwoWayOutcome::Copied,
-            TwoWayNewestOutcome::Unchanged => TwoWayOutcome::Unchanged,
-            TwoWayNewestOutcome::TimestampUpdated => TwoWayOutcome::TimestampUpdated,
-            TwoWayNewestOutcome::ChangedDuringSync => TwoWayOutcome::ChangedDuringSync,
-            TwoWayNewestOutcome::SourceMissing => TwoWayOutcome::SourceMissing,
-            TwoWayNewestOutcome::DestinationNewer => TwoWayOutcome::DestinationNewer,
-            TwoWayNewestOutcome::EqualTimestampConflict => TwoWayOutcome::EqualTimestampConflict,
-        });
-    }
-
-    let Some(source_snapshot) = snapshot_file(source)? else {
-        return Ok(TwoWayOutcome::SourceMissing);
-    };
-    let resolved = resolve_destination(destination_root, relative_destination)?;
-    let destination = resolved.path.clone();
-    let Some(destination_snapshot) = snapshot_file(&destination)? else {
-        let outcome = copy_file_atomically(
-            source,
-            destination_root,
-            relative_destination,
-            &source_snapshot,
-            None,
-        )?;
-        emit_copy_activity(
-            &mut on_activity,
-            "copiedFile",
-            relative_destination,
-            destination_root.join(relative_destination),
-            source_snapshot.size(),
-            outcome,
-        );
-        return map_atomic_outcome(outcome);
-    };
-
-    let comparison = compare_file_contents(
-        source,
-        &destination,
-        &source_snapshot.comparison_metadata(),
-        &destination_snapshot.comparison_metadata(),
+    reconcile_unlimited(
+        source.as_ref(),
+        destination_root.as_ref(),
+        relative_destination.as_ref(),
         mode,
-        conflict_policy,
-    )?;
+        Some(conflict_policy),
+        &mut on_activity,
+    )
+}
 
-    match comparison {
-        ComparisonResult::Unchanged => Ok(TwoWayOutcome::Unchanged),
-        ComparisonResult::SameContent => {
-            if source_snapshot.modified() == destination_snapshot.modified() {
-                return Ok(TwoWayOutcome::Unchanged);
+enum FileResult {
+    Done(TwoWayOutcome),
+    SourceTooLarge,
+    PeerTooLarge,
+}
+
+fn reconcile_unlimited(
+    source: &Path,
+    destination_root: &Path,
+    relative: &Path,
+    mode: ComparisonMode,
+    policy: Option<ConflictPolicy>,
+    on_activity: &mut impl FnMut(FileActivity),
+) -> io::Result<TwoWayOutcome> {
+    match reconcile_selected(
+        source,
+        destination_root,
+        relative,
+        mode,
+        policy,
+        None,
+        on_activity,
+    )? {
+        FileResult::Done(outcome) => Ok(outcome),
+        _ => unreachable!("single file calls have no size limit"),
+    }
+}
+
+fn reconcile_selected(
+    source: &Path,
+    destination_root: &Path,
+    relative_destination: &Path,
+    mode: ComparisonMode,
+    policy: Option<ConflictPolicy>,
+    limit: Option<u64>,
+    on_activity: &mut impl FnMut(FileActivity),
+) -> io::Result<FileResult> {
+    use FileResult::Done;
+    let Some(source_snapshot) = snapshot_file(source)? else {
+        return Ok(Done(TwoWayOutcome::SourceMissing));
+    };
+    // A file may grow while queued. Check the very snapshots passed to
+    // copy/align/preserve, not a separate metadata read before dispatch.
+    if limit.is_some_and(|bytes| source_snapshot.size() > bytes) {
+        return Ok(FileResult::SourceTooLarge);
+    }
+    let resolved = resolve_destination(destination_root, relative_destination)?;
+    let destination = snapshot_file(&resolved.path)?;
+    if let Some(peer) = destination.as_ref() {
+        if policy.is_some() && limit.is_some_and(|bytes| peer.size() > bytes) {
+            return Ok(FileResult::PeerTooLarge);
+        }
+        let (comparison, digest) = compare_with_source_hash(
+            source,
+            &resolved.path,
+            &source_snapshot.comparison_metadata(),
+            &peer.comparison_metadata(),
+            mode,
+            policy.unwrap_or(ConflictPolicy::Newest),
+        )?;
+        if comparison == ComparisonResult::Unchanged {
+            return Ok(Done(TwoWayOutcome::Unchanged));
+        }
+        if comparison == ComparisonResult::SameContent {
+            if source_snapshot.modified() == peer.modified() {
+                return Ok(Done(TwoWayOutcome::Unchanged));
             }
-            map_atomic_outcome(align_destination_time(
+            let outcome = align_destination_time(
                 source,
                 destination_root,
                 relative_destination,
                 &source_snapshot,
-                &destination_snapshot,
-            )?)
+                peer,
+            )?;
+            return map_atomic_outcome(outcome).map(Done);
         }
-        ComparisonResult::DifferentContent | ComparisonResult::CopyByMetadata => {
+        if policy == Some(ConflictPolicy::Newest) {
+            match peer.modified().cmp(&source_snapshot.modified()) {
+                std::cmp::Ordering::Greater => return Ok(Done(TwoWayOutcome::DestinationNewer)),
+                std::cmp::Ordering::Equal => {
+                    return Ok(Done(TwoWayOutcome::EqualTimestampConflict));
+                }
+                std::cmp::Ordering::Less => {}
+            }
+        }
+        if policy == Some(ConflictPolicy::KeepBoth) {
+            let hash = match digest {
+                Some(hash) => hash,
+                None => hash_file(source)?,
+            };
             let outcome = preserve_conflict_copy_with_path(
                 source,
                 destination_root,
                 relative_destination,
                 &source_snapshot,
-                &hash_file(source)?,
+                &hash,
             )?;
             if let ConflictCopyOutcome::CreatedAt(file_path) = &outcome {
                 let file_name = file_path.file_name().unwrap_or_default();
@@ -1192,25 +1135,25 @@ where
                     diagnostic: None,
                 });
             }
-            map_conflict_outcome(outcome)
+            return map_conflict_outcome(outcome).map(Done);
         }
     }
-}
-
-fn map_copy_outcome(outcome: AtomicCopyOutcome) -> io::Result<OneWayOutcome> {
-    match outcome {
-        AtomicCopyOutcome::Copied => Ok(OneWayOutcome::Copied),
-        AtomicCopyOutcome::TimestampUpdated => Ok(OneWayOutcome::TimestampUpdated),
-        AtomicCopyOutcome::Changed => Ok(OneWayOutcome::ChangedDuringSync),
-    }
-}
-
-fn map_two_way_copy_outcome(outcome: AtomicCopyOutcome) -> io::Result<TwoWayNewestOutcome> {
-    match outcome {
-        AtomicCopyOutcome::Copied => Ok(TwoWayNewestOutcome::Copied),
-        AtomicCopyOutcome::TimestampUpdated => Ok(TwoWayNewestOutcome::TimestampUpdated),
-        AtomicCopyOutcome::Changed => Ok(TwoWayNewestOutcome::ChangedDuringSync),
-    }
+    let outcome = copy_file_atomically(
+        source,
+        destination_root,
+        relative_destination,
+        &source_snapshot,
+        destination.as_ref(),
+    )?;
+    emit_copy_activity(
+        on_activity,
+        "copiedFile",
+        relative_destination,
+        destination_root.join(relative_destination),
+        source_snapshot.size(),
+        outcome,
+    );
+    map_atomic_outcome(outcome).map(Done)
 }
 
 fn map_atomic_outcome(outcome: AtomicCopyOutcome) -> io::Result<TwoWayOutcome> {

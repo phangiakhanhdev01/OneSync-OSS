@@ -1,6 +1,9 @@
 mod compare;
 mod copy;
 mod reconcile;
+mod selection;
+pub(crate) use reconcile::{add_tree_summary, reconcile_changes};
+pub(crate) use selection::ScanScope;
 #[cfg(windows)]
 mod windows_hash;
 #[cfg(windows)]

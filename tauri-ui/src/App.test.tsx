@@ -2854,7 +2854,11 @@ describe('OneSync application shell', () => {
       firstItem: 1,
       lastItem: 1,
     })
-    desktopApi.previewHistoryDeletion.mockResolvedValue(1)
+    desktopApi.previewHistoryDeletion.mockImplementation(async (scope) => ({
+      scope,
+      count: 1,
+      throughId: '12',
+    }))
     desktopApi.deleteHistory.mockResolvedValue(1)
 
     render(<App />)
@@ -2877,13 +2881,15 @@ describe('OneSync application shell', () => {
     fireEvent.click(confirmDeletion)
 
     await waitFor(() =>
-      expect(desktopApi.deleteHistory).toHaveBeenCalledWith(
-        expect.objectContaining({
+      expect(desktopApi.deleteHistory).toHaveBeenCalledWith({
+        scope: {
           startMs: null,
           endExclusiveMs: null,
           types: ['success', 'warning', 'error', 'info'],
-        }),
-      ),
+        },
+        count: 1,
+        throughId: '12',
+      }),
     )
   })
 
@@ -2923,7 +2929,11 @@ describe('OneSync application shell', () => {
       firstItem: 0,
       lastItem: 0,
     })
-    desktopApi.previewHistoryDeletion.mockResolvedValue(0)
+    desktopApi.previewHistoryDeletion.mockImplementation(async (scope) => ({
+      scope,
+      count: 0,
+      throughId: '0',
+    }))
 
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'History' }))
@@ -2989,7 +2999,11 @@ describe('OneSync application shell', () => {
       .mockResolvedValueOnce(historyBeforeDeletion)
       .mockResolvedValueOnce(historyBeforeDeletion)
       .mockResolvedValue(emptyHistory)
-    desktopApi.previewHistoryDeletion.mockResolvedValue(1)
+    desktopApi.previewHistoryDeletion.mockImplementation(async (scope) => ({
+      scope,
+      count: 1,
+      throughId: '12',
+    }))
     desktopApi.deleteHistory.mockResolvedValue(1)
 
     const { container } = render(<App />)
@@ -3340,6 +3354,67 @@ describe('OneSync application shell', () => {
     expect(
       await screen.findByText('Sync finished with issues: 1 copied, 1 file errors'),
     ).toBeTruthy()
+  })
+
+  it('keeps manual runs, pauses and results independent while another profile is watching', async () => {
+    configureHistoryDesktop()
+    desktopApi.listProfiles.mockResolvedValue(
+      ['Archive', 'Work'].map((name) => ({
+        id: name,
+        name,
+        source: `C:/${name}`,
+        destination: `D:/${name}`,
+        mode: 'one-way',
+        status: 'idle',
+      })),
+    )
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((done) => {
+        resolve = done
+      })
+      return { promise, resolve }
+    }
+    const archive = deferred<unknown>()
+    const work = deferred<unknown>()
+    const stop = deferred<boolean>()
+    desktopApi.runSyncProfile.mockReturnValueOnce(archive.promise).mockReturnValueOnce(work.promise)
+    desktopApi.stopSyncProfile.mockReturnValueOnce(stop.promise)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run sync for Archive' }))
+    await waitFor(() => expect(desktopApi.runSyncProfile).toHaveBeenCalledWith('Archive'))
+    act(() =>
+      desktopApi.onSyncProgress.mock.calls[0][0]({
+        profileId: 'Archive',
+        runId: 'run-a',
+        phase: 'watching',
+        scanned: 1,
+        copied: 1,
+      }),
+    )
+    const startWork = screen.getByRole('button', { name: 'Run sync for Work' })
+    expect(startWork.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(startWork)
+    await waitFor(() => expect(desktopApi.runSyncProfile).toHaveBeenCalledWith('Work'))
+    const pauseArchive = screen.getByRole('button', { name: 'Pause sync for Archive' })
+    fireEvent.click(pauseArchive)
+    await waitFor(() => expect(desktopApi.stopSyncProfile).toHaveBeenCalledWith('Archive'))
+    await act(async () => work.resolve({ copied: 2, unchanged: 0, skipped: 0, errors: 0 }))
+    expect(pauseArchive.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText('Sync complete: 2 copied, 0 unchanged, 0 skipped')).toBeTruthy()
+    await act(async () => {
+      stop.resolve(true)
+      archive.resolve({ cancelled: true })
+      desktopApi.onSyncProgress.mock.calls[0][0]({
+        profileId: 'Archive',
+        runId: 'run-a',
+        phase: 'cancelled',
+      })
+    })
+    expect(screen.getByRole('button', { name: 'Resume sync for Archive' })).toBeTruthy()
+    expect(screen.getByText('Sync cancelled')).toBeTruthy()
+    expect(screen.getByText('Sync complete: 2 copied, 0 unchanged, 0 skipped')).toBeTruthy()
   })
 
   it('pauses an active profile and offers resume after cancellation', async () => {

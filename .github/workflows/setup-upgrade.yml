@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/setup-upgrade.yml'
       - 'config/setup-upgrade-baseline.json'
+      - 'scripts/prepare-release-assets.ps1'
       - 'tauri-ui/scripts/test-hosted-setup-upgrade*.cjs'
       - 'tauri-ui/scripts/test-hosted-uninstall-dialog.ps1'
   workflow_dispatch:
@@ -128,7 +129,7 @@ jobs:
           name: ${{ steps.release-package.outputs.name }}
           path: ${{ runner.temp }}/onesync-upgrade-artifact
           digest-mismatch: error
-      - name: Match the test installer to the exact GitHub draft bytes
+      - name: Verify both package manifests and stage the matching draft Setup and Portable
         if: inputs.mode == 'draft'
         shell: pwsh
         env:
@@ -137,6 +138,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $name = "OneSync-$env:ONESYNC_UPGRADE_VERSION-win-x64-setup.exe"
           $root = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-artifact'
+          # Reuse the release checks for both x64 manifests, versions, exact
+          # file sets, sizes and SHA-256s, including the Portable marker.
+          $verified = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-verified'
+          ./scripts/prepare-release-assets.ps1 -Source $root -Output $verified -Version $env:ONESYNC_UPGRADE_VERSION
           $files = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Name -ceq $name })
           if ($files.Count -ne 1 -or (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash -ine $env:SETUP_SHA256) {
             throw 'Expected exactly one matching Setup from the verified release artifact; SHA-256 must match the GitHub draft.'
@@ -144,6 +149,10 @@ jobs:
           $candidate = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-assets/candidate.exe'
           Copy-Item -LiteralPath $files[0].FullName -Destination $candidate
           Write-Output "Verified draft Setup SHA-256: $env:SETUP_SHA256"
+          $portable = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-assets/portable'
+          $stem = "OneSync-$env:ONESYNC_UPGRADE_VERSION-win-x64-portable"
+          Expand-Archive -LiteralPath (Join-Path $verified "$stem.zip") -DestinationPath $portable
+          Rename-Item -LiteralPath (Join-Path $portable "$stem.exe") -NewName 'OneSync.exe'
       - name: Exercise real Setup and preserve user data
         run: node tauri-ui/scripts/test-hosted-setup-upgrade.cjs
       - name: Upload Setup test evidence

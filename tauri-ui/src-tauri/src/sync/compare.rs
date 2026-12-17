@@ -75,17 +75,39 @@ pub fn compare_file_contents(
     mode: ComparisonMode,
     conflict_policy: ConflictPolicy,
 ) -> io::Result<ComparisonResult> {
+    compare_with_source_hash(
+        source_path.as_ref(),
+        destination_path.as_ref(),
+        source,
+        destination,
+        mode,
+        conflict_policy,
+    )
+    .map(|(result, _)| result)
+}
+
+/// Keep Both needs the source digest to name a conflict. Reuse only this
+/// comparison's digest; publishing still verifies the actual staged bytes.
+pub(super) fn compare_with_source_hash(
+    source_path: &Path,
+    destination_path: &Path,
+    source: &FileMetadata,
+    destination: &FileMetadata,
+    mode: ComparisonMode,
+    conflict_policy: ConflictPolicy,
+) -> io::Result<(ComparisonResult, Option<[u8; 32]>)> {
     match plan_file_comparison(source, destination, mode, conflict_policy) {
-        ComparisonDecision::Skip => Ok(ComparisonResult::Unchanged),
-        ComparisonDecision::CopyByMetadata => Ok(ComparisonResult::CopyByMetadata),
+        ComparisonDecision::Skip => Ok((ComparisonResult::Unchanged, None)),
+        ComparisonDecision::CopyByMetadata => Ok((ComparisonResult::CopyByMetadata, None)),
         ComparisonDecision::Hash => {
             let source_hash = hash_file(source_path)?;
             let destination_hash = hash_file(destination_path)?;
-            if source_hash == destination_hash {
-                Ok(ComparisonResult::SameContent)
+            let result = if source_hash == destination_hash {
+                ComparisonResult::SameContent
             } else {
-                Ok(ComparisonResult::DifferentContent)
-            }
+                ComparisonResult::DifferentContent
+            };
+            Ok((result, Some(source_hash)))
         }
     }
 }

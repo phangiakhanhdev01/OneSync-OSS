@@ -480,6 +480,108 @@ fn two_way_tree_emits_monotonic_progress_across_both_roots() {
 }
 
 #[test]
+fn limits_protect_either_two_way_peer_before_overwrite_or_conflict() {
+    for policy in [ConflictPolicy::Newest, ConflictPolicy::KeepBoth] {
+        for reverse in [false, true] {
+            let f = Fixture::new();
+            let (small, large) = if reverse {
+                (&f.destination, &f.source)
+            } else {
+                (&f.source, &f.destination)
+            };
+            fs::write(large, b"large payload").unwrap();
+            fs::write(small, b"new").unwrap();
+            set_modified(large, SystemTime::now() - Duration::from_secs(60));
+            let summary = reconcile_two_way_tree(
+                &f.source_root,
+                &f.destination_root,
+                ComparisonMode::Fast,
+                policy,
+                limited_options(),
+            )
+            .unwrap();
+            assert_eq!(fs::read(large).unwrap(), b"large payload");
+            assert_eq!(fs::read(small).unwrap(), b"new");
+            assert_eq!(summary.copied, 0);
+            assert_eq!(summary.errors, 0);
+            assert_eq!(summary.oversized, 1);
+        }
+    }
+}
+
+fn limited_options() -> TreeReconcileOptions {
+    TreeReconcileOptions {
+        include_subfolders: true,
+        include_hidden: false,
+        max_file_size_bytes: Some(8),
+        batch_size: 512,
+        max_concurrent_files: 1,
+        exclusions: vec![],
+        include_patterns: vec![],
+        cancellation: None,
+    }
+}
+
+#[test]
+fn limits_are_rechecked_when_a_queued_source_grows() {
+    let f = Fixture::new();
+    for name in ["a", "b"] {
+        fs::write(f.source_root.join(name), b"tiny").unwrap();
+    }
+    let summary = reconcile_one_way_tree_with_activity(
+        &f.source_root,
+        &f.destination_root,
+        ComparisonMode::Fast,
+        limited_options(),
+        |event| {
+            let queued = if event.detail == "a" { "b" } else { "a" };
+            fs::write(f.source_root.join(queued), b"over the limit").unwrap();
+        },
+    )
+    .unwrap();
+    assert_eq!(summary.copied, 1);
+    assert_eq!(summary.oversized, 1);
+}
+
+#[test]
+fn include_patterns_must_match_the_file_not_only_a_directory() {
+    let f = Fixture::new();
+    let dir = f.source_root.join("archive.jpg");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("notes.pdf"), b"private").unwrap();
+    fs::write(dir.join("photo.JPG"), b"picture").unwrap();
+    let mut options = limited_options();
+    options.include_patterns = vec!["*.jpg".into()];
+    reconcile_one_way_tree(
+        &f.source_root,
+        &f.destination_root,
+        ComparisonMode::Fast,
+        options,
+    )
+    .unwrap();
+    assert!(!f.destination_root.join("archive.jpg/notes.pdf").exists());
+    assert_eq!(
+        fs::read(f.destination_root.join("archive.jpg/photo.JPG")).unwrap(),
+        b"picture"
+    );
+}
+
+#[test]
+fn a_file_in_place_of_a_destination_root_is_not_a_healthy_pass() {
+    let fixture = Fixture::new();
+    fs::write(&fixture.destination, b"unrelated").unwrap();
+    let error = reconcile_one_way_tree(
+        &fixture.source_root,
+        &fixture.destination,
+        ComparisonMode::Fast,
+        limited_options(),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+    assert_eq!(fs::read(&fixture.destination).unwrap(), b"unrelated");
+}
+
+#[test]
 fn one_way_tree_honors_depth_hidden_and_file_size_options() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.source_root.join(".hidden")).unwrap();

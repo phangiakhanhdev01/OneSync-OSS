@@ -82,6 +82,76 @@ fn copies_bytes_and_preserves_source_modification_time() {
 
 #[cfg(windows)]
 #[test]
+fn replacement_before_copy_with_identical_size_and_times_keeps_the_user_edit() {
+    use std::os::windows::fs::FileTimesExt;
+    let fixture = Fixture::new();
+    let target = fixture.destination.join("report.txt");
+    fs::write(&fixture.source, b"source revision").unwrap();
+    fs::write(&target, b"original").unwrap();
+    let source = snapshot_file(&fixture.source).unwrap().unwrap();
+    let previous = snapshot_file(&target).unwrap().unwrap();
+    let old = fs::metadata(&target).unwrap();
+    let edit = fixture.destination.join("edit.txt");
+    fs::write(&edit, b"modified").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&edit)
+        .unwrap()
+        .set_times(
+            fs::FileTimes::new()
+                .set_created(old.created().unwrap())
+                .set_modified(old.modified().unwrap()),
+        )
+        .unwrap();
+    fs::rename(edit, &target).unwrap();
+    let current = fs::metadata(&target).unwrap();
+    assert_eq!(old.len(), current.len());
+    assert_eq!(old.created().unwrap(), current.created().unwrap());
+    assert_eq!(old.modified().unwrap(), current.modified().unwrap());
+
+    let result = copy_file_atomically(
+        &fixture.source,
+        &fixture.destination,
+        "report.txt",
+        &source,
+        Some(&previous),
+    )
+    .unwrap();
+    assert_eq!(result, AtomicCopyOutcome::Changed);
+    assert_eq!(fs::read(&target).unwrap(), b"modified");
+    assert_eq!(fs::read_dir(&fixture.destination).unwrap().count(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn publishes_new_and_existing_files_beyond_max_path() {
+    let fixture = Fixture::new();
+    let relative = PathBuf::from("folder".repeat(24))
+        .join("nested".repeat(24))
+        .join("report.txt");
+    let target = fixture.destination.join(&relative);
+    assert!(target.as_os_str().len() > 260);
+
+    for bytes in [b"first revision".as_slice(), b"a longer second revision"] {
+        fs::write(&fixture.source, bytes).unwrap();
+        let source = snapshot_file(&fixture.source).unwrap().unwrap();
+        let previous = snapshot_file(&target).unwrap();
+        let result = copy_file_atomically(
+            &fixture.source,
+            &fixture.destination,
+            &relative,
+            &source,
+            previous.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(result, AtomicCopyOutcome::Copied);
+        assert_eq!(fs::read(&target).unwrap(), bytes);
+        assert_eq!(fs::read_dir(target.parent().unwrap()).unwrap().count(), 1);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn copies_large_files_and_preserves_timestamps() {
     let fixture = Fixture::new();
     let contents = vec![0x5A; 2 * 1024 * 1024];

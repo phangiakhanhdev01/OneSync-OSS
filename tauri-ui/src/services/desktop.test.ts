@@ -63,6 +63,7 @@ const deleteScope: HistoryDeleteScope = {
   endExclusiveMs: 2,
   types: ['error', 'warning'],
 }
+const deletePreview = { scope: deleteScope, count: 3, throughId: '9007199254740993' }
 
 const commandCases: Array<{
   name: string
@@ -104,9 +105,9 @@ const commandCases: Array<{
   },
   {
     name: 'history deletion',
-    run: () => desktop.deleteHistory(deleteScope),
+    run: () => desktop.deleteHistory(deletePreview),
     command: 'delete_history',
-    args: { scope: deleteScope },
+    args: { preview: deletePreview },
   },
   {
     name: 'recorded file open',

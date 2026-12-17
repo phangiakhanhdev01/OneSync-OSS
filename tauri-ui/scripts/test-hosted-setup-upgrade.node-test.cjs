@@ -1,6 +1,11 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { setupTarget, hostedRunner } = require('./test-hosted-setup-upgrade.cjs')
+const {
+  setupTarget,
+  hostedRunner,
+  uninstallChoice,
+  verifyAutostartIsolation,
+} = require('./test-hosted-setup-upgrade.cjs')
 
 test('runner guard rejects a local session or an unsupported runner', () => {
   for (const env of [
@@ -26,11 +31,93 @@ test('target validation refuses same or older builds, prereleases and non-versio
   assert.throws(() => setupTarget('unknown', '1.0.7'))
 })
 
-const { uninstallChoice } = require('./test-hosted-setup-upgrade.cjs')
 test('only supported hosted run modes can request an uninstall', () => {
   assert.equal(uninstallChoice('baseline', 'keep'), 'keep')
   assert.equal(uninstallChoice('draft', 'delete'), 'delete')
   assert.equal(uninstallChoice('public', 'none'), 'none')
   assert.throws(() => uninstallChoice('public', 'delete'))
   assert.throws(() => uninstallChoice('draft', 'anything'))
+})
+
+// Model the two independent preference files and the shared Windows Run keys.
+// Never launch an EXE or inspect the local machine's registry in the unit suite.
+function sharedMachine(hive, fault) {
+  const binary = 'C:\\Hosted VM\\app\\OneSync.exe'
+  const portable = 'C:\\Hosted VM\\portable\\OneSync.exe'
+  const target = '1.0.8'
+  const run = { HKLM: null, HKCU: null }
+  const setup = { launchAtLogin: false, startInTray: false }
+  const sidecar = { launchAtLogin: false, startInTray: false }
+  let current = setup
+  const syncRegistration = () => {
+    const exe = fault === 'wrong target' ? portable : binary
+    run[hive] = setup.launchAtLogin ? '"' + exe + '" --hidden' : null
+  }
+  return {
+    setup,
+    sidecar,
+    run,
+    probe: {
+      binary,
+      portable,
+      target,
+      readRunValues: async () => ({ ...run }),
+      async launch(exe) {
+        assert.ok([binary, portable].includes(exe))
+        current = exe === portable ? sidecar : setup
+        // Setup repairs its own entry on launch: checking only after relaunch
+        // would hide both regressions.
+        if (current === setup) syncRegistration()
+        else if (fault === 'startup') run[hive] = null
+      },
+      async invoke(command, args) {
+        assert.ok(current)
+        switch (command) {
+          case 'get_app_info':
+            return { name: 'OneSync', version: target, portable: current === sidecar }
+          case 'list_profiles':
+            return current === sidecar ? [] : [{ id: 'fixture' }]
+          case 'get_settings':
+            return { ...current }
+          case 'update_application_preferences':
+            current.startInTray = args.startInTray
+            current.launchAtLogin = current === setup && args.launchAtLogin
+            if (current === setup) syncRegistration()
+            else if (fault === 'preferences') run[hive] = null
+            else if (fault === 'settings leak') setup.startInTray = args.startInTray
+            return { ...current }
+          default:
+            throw new Error('Unexpected IPC command: ' + command)
+        }
+      },
+    },
+  }
+}
+
+for (const hive of ['HKLM', 'HKCU']) {
+  test(
+    'Portable keeps the Setup ' + hive + ' registration and uses its own preferences',
+    async () => {
+      const machine = sharedMachine(hive)
+      await verifyAutostartIsolation(machine.probe)
+      assert.deepEqual(machine.sidecar, { launchAtLogin: false, startInTray: true })
+      assert.deepEqual(machine.setup, { launchAtLogin: false, startInTray: false })
+      assert.deepEqual(machine.run, { HKLM: null, HKCU: null })
+    },
+  )
+}
+
+for (const fault of ['startup', 'preferences', 'wrong target']) {
+  test('detects a bad Run value before Setup repairs it: ' + fault, async () => {
+    const machine = sharedMachine('HKLM', fault)
+    await assert.rejects(verifyAutostartIsolation(machine.probe), /Run/)
+    assert.equal(machine.setup.launchAtLogin, false)
+    assert.deepEqual(machine.run, { HKLM: null, HKCU: null })
+  })
+}
+
+test('checks Setup preferences after relaunch before restoring them', async () => {
+  const machine = sharedMachine('HKCU', 'settings leak')
+  await assert.rejects(verifyAutostartIsolation(machine.probe), /Setup preferences/)
+  assert.deepEqual(machine.setup, { launchAtLogin: false, startInTray: false })
 })

@@ -43,6 +43,64 @@ function uninstallChoice(mode, choice = 'none') {
   return choice
 }
 
+// Exercise both Portable paths before relaunching Setup: its startup routine
+// would otherwise repair the registration and hide the regression.
+async function verifyAutostartIsolation({
+  binary,
+  portable,
+  target,
+  launch,
+  invoke,
+  readRunValues,
+}) {
+  const setup = await invoke('get_app_info')
+  assert.equal(setup.portable, false)
+  assert.equal(setup.version, target)
+  const { launchAtLogin, startInTray } = await invoke('get_settings')
+  const original = await readRunValues()
+  let switched = false
+  try {
+    const saved = await invoke('update_application_preferences', {
+      launchAtLogin: true,
+      startInTray,
+    })
+    assert.equal(saved.launchAtLogin, true)
+    const registered = await readRunValues()
+    const command = '"' + binary.toLowerCase() + '" --hidden'
+    assert.ok(
+      Object.values(registered).some((value) => value?.toLowerCase() === command),
+      'Expected the Setup Run value to start the installed OneSync in hidden mode',
+    )
+
+    switched = true
+    await launch(portable)
+    const info = await invoke('get_app_info')
+    assert.equal(info.portable, true, 'The package must use its Portable marker')
+    assert.equal(info.version, target)
+    assert.deepEqual(await readRunValues(), registered, 'Portable startup changed Setup Run')
+    assert.deepEqual(await invoke('list_profiles'), [], 'Portable loaded Setup profiles')
+    const sidecar = await invoke('get_settings')
+    assert.equal(sidecar.launchAtLogin, false)
+    const updated = await invoke('update_application_preferences', {
+      launchAtLogin: true,
+      startInTray: !sidecar.startInTray,
+    })
+    assert.equal(updated.startInTray, !sidecar.startInTray)
+    assert.equal(updated.launchAtLogin, false)
+    assert.deepEqual(await readRunValues(), registered, 'Portable preferences changed Setup Run')
+
+    await launch(binary)
+    switched = false
+    const reloaded = await invoke('get_settings')
+    assert.equal(reloaded.launchAtLogin, true, 'Portable changed Setup preferences')
+    assert.equal(reloaded.startInTray, startInTray, 'Portable changed Setup preferences')
+  } finally {
+    if (switched) await launch(binary)
+    await invoke('update_application_preferences', { launchAtLogin, startInTray })
+    assert.deepEqual(await readRunValues(), original, 'Setup Run was not restored')
+  }
+}
+
 async function exists(file) {
   try {
     await fs.lstat(file)
@@ -132,6 +190,27 @@ async function main() {
   let browser
   let child
   let page
+  let activeBinary = binary
+  async function readRunValues() {
+    const { stdout } = await exec(
+      'pwsh.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        [
+          "$ErrorActionPreference = 'Stop'",
+          "$key = '\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+          '@{',
+          "  HKCU = [Microsoft.Win32.Registry]::GetValue(('HKEY_CURRENT_USER' + $key), 'OneSync', $null)",
+          "  HKLM = [Microsoft.Win32.Registry]::GetValue(('HKEY_LOCAL_MACHINE' + $key), 'OneSync', $null)",
+          '} | ConvertTo-Json -Compress',
+        ].join('\n'),
+      ],
+      { timeout: 15_000 },
+    )
+    return JSON.parse(stdout)
+  }
   async function runningPid() {
     const { stdout } = await exec(
       'pwsh.exe',
@@ -141,7 +220,7 @@ async function main() {
         '-Command',
         'Get-CimInstance Win32_Process -Filter "Name=\'OneSync.exe\'" | Where-Object { $_.ExecutablePath -eq $env:ONESYNC_EXPECTED_EXE } | Select-Object -First 1 -ExpandProperty ProcessId',
       ],
-      { env: { ...process.env, ONESYNC_EXPECTED_EXE: binary }, timeout: 15_000 },
+      { env: { ...process.env, ONESYNC_EXPECTED_EXE: activeBinary }, timeout: 15_000 },
     )
     return Number(stdout.trim()) || 0
   }
@@ -157,15 +236,19 @@ async function main() {
     }
     await until(async () => !(await runningPid()), 'OneSync process to exit')
   }
-  async function launch() {
+  async function launch(executable = binary) {
     await stop()
+    activeBinary = executable
     const debug = await port()
-    child = spawn(binary, [], {
-      cwd: install,
+    child = spawn(executable, [], {
+      cwd: path.dirname(executable),
       windowsHide: true,
       env: {
         ...process.env,
-        WEBVIEW2_USER_DATA_FOLDER: path.join(root, 'webview'),
+        WEBVIEW2_USER_DATA_FOLDER: path.join(
+          root,
+          executable === binary ? 'webview' : 'portable-webview',
+        ),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + debug,
       },
       stdio: 'ignore',
@@ -186,6 +269,7 @@ async function main() {
       'OneSync window',
     )
     page.setDefaultTimeout(30_000)
+    await page.waitForFunction(() => typeof globalThis.__TAURI_INTERNALS__?.invoke === 'function')
   }
   const button = (name) => page.getByRole('button', { name, exact: true })
   const navigate = async (name) => {
@@ -280,6 +364,25 @@ async function main() {
     await launch()
     await showVersion(target)
     await verifyData()
+    if (mode === 'draft') {
+      const portable = path.join(assets, 'portable', 'OneSync.exe')
+      await fs.access(portable)
+      await fs.access(path.join(path.dirname(portable), 'OneSyncPortable.flag'))
+      await verifyAutostartIsolation({
+        binary,
+        portable,
+        target,
+        launch,
+        readRunValues,
+        invoke: (command, args) =>
+          page.evaluate(
+            ([name, payload]) => globalThis.__TAURI_INTERNALS__.invoke(name, payload),
+            [command, args],
+          ),
+      })
+      await verifyData()
+      mark('Portable startup and preference changes preserved Setup autostart and data')
+    }
     if (mode === 'public') {
       await showVersion(target)
       await button('Check for updates').click()
@@ -364,4 +467,4 @@ if (require.main === module) {
     process.exitCode = 1
   })
 }
-module.exports = { hostedRunner, setupTarget, uninstallChoice }
+module.exports = { hostedRunner, setupTarget, uninstallChoice, verifyAutostartIsolation }

@@ -38,3 +38,9 @@ This check rejects unsigned or untrusted executables, missing timestamp signatur
 ## Sync path policy on Windows
 
 Windows holds the source and destination directory chain open while copying or publishing files and rejects reparse points rather than following them. This includes directory junctions and may include paths managed by cloud placeholder providers. Use a regular local directory with fully available files; do not run sync from folders whose contents or directory structure you do not trust. The LAN download path uses its checked open file and does not reopen by path during streaming.
+
+### Recovering an interrupted replacement
+
+OneSync stages the new file in the destination directory. On Windows it locks and rechecks the previous version, moves that version aside and publishes the staged file. Neither rename can overwrite an entry created by another writer. Readers can briefly see a missing name between these two operations, but never a partly copied file at that name.
+
+If another writer claims the name, OneSync does not overwrite it to roll back. An interruption or a failed rollback or cleanup can leave the old version beside it as `.onesync-recovery-<uuid>-<name>`. The name suffix may be shortened. These files are ignored by sync even when hidden files are included. Pause the profile, copy the recovery file outside both roots and compare it with the current versions before restoring anything. Do not remove it until the desired contents are backed up.

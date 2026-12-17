@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 const HISTORY_MIGRATION_KEY: &str = "history_json_migrated";
 const RESTORE_MIGRATION_KEY: &str = "history_retention_backfill_v1";
+const RECORD_LEGACY_EVENT: &str =
+    "INSERT OR IGNORE INTO processed_legacy_events(id_hash) VALUES (?1)";
 const MAX_HISTORY_QUERY_CHARS: usize = 1_024;
 
 // Use canonical caseless matching without making accented and unaccented text
@@ -71,6 +73,15 @@ pub struct HistoryDeleteScope {
     pub start_ms: Option<i64>,
     pub end_exclusive_ms: Option<i64>,
     pub types: Vec<HistoryEventType>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDeletePreview {
+    pub scope: HistoryDeleteScope,
+    pub count: usize,
+    // SQLite row IDs are 64-bit; round-trip them losslessly through JavaScript.
+    through_id: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -164,6 +175,11 @@ impl HistoryStore {
              CREATE TABLE IF NOT EXISTS imported_history_events (
                event_id TEXT PRIMARY KEY NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS legacy_sqlite_progress (
+               source_hash BLOB PRIMARY KEY NOT NULL,
+               last_id INTEGER NOT NULL,
+               last_payload_hash BLOB NOT NULL
+             ) WITHOUT ROWID;
              CREATE INDEX IF NOT EXISTS history_events_time
                ON history_events(timestamp_ms DESC, id DESC);
              CREATE INDEX IF NOT EXISTS history_events_sync_time
@@ -177,6 +193,7 @@ impl HistoryStore {
         )?;
 
         ensure_file_name_column(&mut connection)?;
+        ensure_legacy_event_ledger(&mut connection)?;
 
         let mut store = Self {
             connection,
@@ -306,26 +323,72 @@ impl HistoryStore {
             return Ok(0);
         }
 
-        let source = Connection::open_with_flags(
+        let source_hash = Sha256::digest(source_path.as_os_str().as_encoded_bytes());
+        let mut source = Connection::open_with_flags(
             source_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        let mut statement = source.prepare("SELECT payload FROM history_events ORDER BY id")?;
-        let mut rows = statement.query([])?;
+        let source = source.transaction()?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Check the last immutable source record before resuming, in case a
+        // backup replaced the database at this path. One indexed probe avoids
+        // replaying the entire SQLite journal on every Setup launch.
+        let checkpoint = transaction
+            .query_row(
+                "SELECT last_id, last_payload_hash FROM legacy_sqlite_progress WHERE source_hash = ?1",
+                [source_hash.as_slice()],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        let mut after_id = i64::MIN;
+        if let Some((id, expected)) = checkpoint {
+            let anchor = source
+                .query_row(
+                    "SELECT payload FROM history_events WHERE id = ?1",
+                    [id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            if anchor.is_some_and(|payload| Sha256::digest(payload).as_slice() == expected) {
+                after_id = id;
+            }
+        }
+        let mut statement =
+            source.prepare("SELECT id, payload FROM history_events WHERE id > ?1 ORDER BY id")?;
+        let mut rows = statement.query([after_id])?;
+        let mut last_row = None;
         let mut imported = 0;
         while let Some(row) = rows.next()? {
-            let payload = row.get::<_, String>(0)?;
-            let event = serde_json::from_str(&payload).map_err(|error| {
+            let id = row.get::<_, i64>(0)?;
+            let payload = row.get::<_, String>(1)?;
+            let mut event: Value = serde_json::from_str(&payload).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(
                     payload.len(),
                     rusqlite::types::Type::Text,
                     Box::new(error),
                 )
             })?;
+            if event.is_object()
+                && event["eventId"]
+                    .as_str()
+                    .is_none_or(|v| v.trim().is_empty())
+            {
+                event["eventId"] = Value::String(format!(
+                    "legacy-sqlite-v1-{id}-{}",
+                    sha256_hex(payload.as_bytes())
+                ));
+            }
             imported += usize::from(Self::insert_in_transaction(&transaction, &event)?);
+            last_row = Some((id, payload));
+        }
+        if let Some((id, payload)) = last_row {
+            transaction.execute(
+                "INSERT OR REPLACE INTO legacy_sqlite_progress(source_hash, last_id, last_payload_hash)
+                 VALUES (?1, ?2, ?3)",
+                params![source_hash.as_slice(), id, Sha256::digest(payload).as_slice()],
+            )?;
         }
         transaction.commit()?;
         Ok(imported)
@@ -791,18 +854,41 @@ impl HistoryStore {
         })
     }
 
-    pub fn preview_delete(&self, scope: &HistoryDeleteScope) -> rusqlite::Result<usize> {
+    pub fn preview_delete(
+        &self,
+        scope: &HistoryDeleteScope,
+    ) -> rusqlite::Result<HistoryDeletePreview> {
         let (where_clause, parameters) = delete_conditions(scope)?;
-        let count = self.connection.query_row(
-            &format!("SELECT COUNT(*) FROM history_events {where_clause}"),
+        self.connection.query_row(
+            &format!("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM history_events {where_clause}"),
             rusqlite::params_from_iter(parameters.iter()),
-            |row| row.get::<_, i64>(0),
-        )?;
-        Ok(count.max(0) as usize)
+            |row| {
+                Ok(HistoryDeletePreview {
+                    scope: scope.clone(),
+                    count: row.get::<_, i64>(0)? as usize,
+                    through_id: row.get::<_, i64>(1)?.to_string(),
+                })
+            },
+        )
     }
 
-    pub fn delete_scope(&mut self, scope: &HistoryDeleteScope) -> rusqlite::Result<usize> {
-        let (where_clause, parameters) = delete_conditions(scope)?;
+    pub fn delete_scope(&mut self, preview: &HistoryDeletePreview) -> rusqlite::Result<usize> {
+        let scope = &preview.scope;
+        let (mut where_clause, mut parameters) = delete_conditions(scope)?;
+        let through_id = preview
+            .through_id
+            .parse::<i64>()
+            .ok()
+            .filter(|id| *id > 0 && preview.count > 0)
+            .ok_or_else(invalid_delete_scope)?;
+        // Events are immutable. AUTOINCREMENT never reuses row IDs, even after
+        // clearing the whole table, so later/backdated arrivals are excluded.
+        where_clause.push_str(if where_clause.is_empty() {
+            "WHERE id <= ?"
+        } else {
+            " AND id <= ?"
+        });
+        parameters.push(through_id.into());
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -810,6 +896,11 @@ impl HistoryStore {
             &format!("DELETE FROM history_events {where_clause}"),
             rusqlite::params_from_iter(parameters.iter()),
         )?;
+        if deleted != preview.count {
+            // A concurrent deletion changed the reviewed set. Roll back rather
+            // than committing a partial deletion or removing the legacy backup.
+            return Err(rusqlite::Error::StatementChangedRows(deleted));
+        }
         transaction.execute(
             "DELETE FROM imported_history_events
              WHERE event_id NOT IN (SELECT event_id FROM history_events)",
@@ -935,6 +1026,16 @@ impl HistoryStore {
             .filter(|value| !value.trim().is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
+        // Live provenance is cleared on deletion. Keep only identity hashes in
+        // the import ledger, including collisions with pre-existing local rows.
+        // This also handles repaired JSON and moved/replaced SQLite backups.
+        if transaction
+            .prepare_cached(RECORD_LEGACY_EVENT)?
+            .execute([Sha256::digest(&event_id).as_slice()])?
+            == 0
+        {
+            return Ok(false);
+        }
         let mut normalized = payload.clone();
         normalized.insert("eventId".to_string(), Value::String(event_id.clone()));
         let payload_value = Value::Object(normalized.clone());
@@ -992,6 +1093,29 @@ fn file_name_from_path(path: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+fn ensure_legacy_event_ledger(connection: &mut Connection) -> rusqlite::Result<()> {
+    if connection.table_exists(None, c"processed_legacy_events")? {
+        return Ok(());
+    }
+    // Upgrade the live provenance from older builds before any deletion can
+    // discard it. Table creation and backfill are one retryable transaction.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS processed_legacy_events (
+           id_hash BLOB PRIMARY KEY NOT NULL
+         ) WITHOUT ROWID;",
+    )?;
+    {
+        let mut previous = transaction.prepare("SELECT event_id FROM imported_history_events")?;
+        let mut record = transaction.prepare(RECORD_LEGACY_EVENT)?;
+        let mut rows = previous.query([])?;
+        while let Some(row) = rows.next()? {
+            record.execute([Sha256::digest(row.get::<_, String>(0)?).as_slice()])?;
+        }
+    }
+    transaction.commit()
+}
+
 fn ensure_file_name_column(connection: &mut Connection) -> rusqlite::Result<()> {
     let has_file_name = {
         let mut statement = connection.prepare("PRAGMA table_info(history_events)")?;
@@ -1026,16 +1150,17 @@ fn ensure_file_name_column(connection: &mut Connection) -> rusqlite::Result<()> 
     Ok(())
 }
 
+fn invalid_delete_scope() -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "history deletion scope is invalid",
+    )))
+}
+
 fn delete_conditions(
     scope: &HistoryDeleteScope,
 ) -> rusqlite::Result<(String, Vec<rusqlite::types::Value>)> {
     const MAX_DATE_MILLIS: i64 = 8_640_000_000_000_000;
-    let invalid_scope = || {
-        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "history deletion scope is invalid",
-        )))
-    };
     if scope
         .start_ms
         .into_iter()
@@ -1052,7 +1177,7 @@ fn delete_conditions(
             .enumerate()
             .any(|(index, event_type)| scope.types[..index].contains(event_type))
     {
-        return Err(invalid_scope());
+        return Err(invalid_delete_scope());
     }
 
     let mut conditions = Vec::new();

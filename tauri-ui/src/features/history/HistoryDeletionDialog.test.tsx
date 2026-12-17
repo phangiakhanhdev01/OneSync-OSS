@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
 import { ThemeScope } from '@/components/primitives'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HistoryDeleteScope, HistoryEventType } from '../../services/desktop'
+import type {
+  HistoryDeletePreview,
+  HistoryDeleteScope,
+  HistoryEventType,
+} from '../../services/desktop'
 
 const desktopApi = vi.hoisted(() => ({
   previewHistoryDeletion: vi.fn(),
@@ -14,15 +18,28 @@ import HistoryDeletionDialog from './HistoryDeletionDialog'
 
 const allTypes: HistoryEventType[] = ['success', 'warning', 'error', 'info']
 
+function preview(
+  count: number,
+  scope: HistoryDeleteScope = { startMs: null, endExclusiveMs: null, types: allTypes },
+): HistoryDeletePreview {
+  return { scope, count, throughId: '9007199254740993' }
+}
+
 function renderDialog() {
   const onClose = vi.fn()
   const onDeleted = vi.fn()
-  const result = render(
+  const dialog = (open: boolean) => (
     <ThemeScope dark={false}>
-      <HistoryDeletionDialog open locale="en" onClose={onClose} onDeleted={onDeleted} />
-    </ThemeScope>,
+      <HistoryDeletionDialog open={open} locale="en" onClose={onClose} onDeleted={onDeleted} />
+    </ThemeScope>
   )
-  return { ...result, onClose, onDeleted }
+  const result = render(dialog(true))
+  return {
+    ...result,
+    onClose,
+    onDeleted,
+    setOpen: (open: boolean) => result.rerender(dialog(open)),
+  }
 }
 
 async function choosePeriod(optionName: string) {
@@ -54,8 +71,10 @@ function deferred<T>() {
 
 describe('HistoryDeletionDialog', () => {
   beforeEach(() => {
-    desktopApi.previewHistoryDeletion.mockReset().mockResolvedValue(2)
-    desktopApi.deleteHistory.mockReset().mockResolvedValue(1)
+    desktopApi.previewHistoryDeletion
+      .mockReset()
+      .mockImplementation(async (scope: HistoryDeleteScope) => preview(2, scope))
+    desktopApi.deleteHistory.mockReset().mockResolvedValue(2)
   })
 
   afterEach(() => cleanup())
@@ -129,8 +148,14 @@ describe('HistoryDeletionDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBe(document.activeElement)
     fireEvent.click(screen.getByRole('button', { name: 'Delete history' }))
 
-    await waitFor(() => expect(desktopApi.deleteHistory).toHaveBeenCalledWith(expectedScope))
-    expect(onDeleted).toHaveBeenCalledWith(1)
+    await waitFor(() =>
+      expect(desktopApi.deleteHistory).toHaveBeenCalledWith({
+        scope: expectedScope,
+        count: 2,
+        throughId: '9007199254740993',
+      }),
+    )
+    expect(onDeleted).toHaveBeenCalledWith(2)
     expect(onClose).toHaveBeenCalledOnce()
   })
 
@@ -150,7 +175,7 @@ describe('HistoryDeletionDialog', () => {
   })
 
   it('does not preview or allow deletion after all event types are deselected', async () => {
-    const stalePreview = deferred<number>()
+    const stalePreview = deferred<HistoryDeletePreview>()
     desktopApi.previewHistoryDeletion.mockReturnValueOnce(stalePreview.promise)
     renderDialog()
     await choosePeriod('Any date')
@@ -167,7 +192,7 @@ describe('HistoryDeletionDialog', () => {
     ).toBe(true)
 
     await act(async () => {
-      stalePreview.resolve(7)
+      stalePreview.resolve(preview(7))
       await stalePreview.promise
     })
     expect(screen.getByRole('status').textContent).toBe('Select at least one history type.')
@@ -269,8 +294,8 @@ describe('HistoryDeletionDialog', () => {
   })
 
   it('ignores an older preview response after a newer scope is selected', async () => {
-    const older = deferred<number>()
-    const newer = deferred<number>()
+    const older = deferred<HistoryDeletePreview>()
+    const newer = deferred<HistoryDeletePreview>()
     desktopApi.previewHistoryDeletion
       .mockReturnValueOnce(older.promise)
       .mockReturnValueOnce(newer.promise)
@@ -281,19 +306,19 @@ describe('HistoryDeletionDialog', () => {
     await waitFor(() => expect(desktopApi.previewHistoryDeletion).toHaveBeenCalledTimes(2))
 
     await act(async () => {
-      older.resolve(1)
+      older.resolve(preview(1))
       await older.promise
     })
     expect(screen.getByRole('status').textContent).toBe('Calculating preview')
     await act(async () => {
-      newer.resolve(3)
+      newer.resolve(preview(3))
       await newer.promise
     })
     expect(await screen.findByText('3 history events will be deleted.')).toBeTruthy()
   })
 
   it('invalidates a pending preview when the dialog is closed', async () => {
-    const pending = deferred<number>()
+    const pending = deferred<HistoryDeletePreview>()
     desktopApi.previewHistoryDeletion.mockReturnValueOnce(pending.promise)
     const { onClose } = renderDialog()
     await choosePeriod('Any date')
@@ -302,11 +327,36 @@ describe('HistoryDeletionDialog', () => {
     expect(onClose).toHaveBeenCalledOnce()
 
     await act(async () => {
-      pending.resolve(9)
+      pending.resolve(preview(9))
       await pending.promise
     })
     expect(screen.queryByText('9 history events will be deleted.')).toBeNull()
   })
+
+  it.each([false, true])(
+    'requires a fresh preview after reopening (pending: %s)',
+    async (pending) => {
+      const old = deferred<HistoryDeletePreview>()
+      if (pending) desktopApi.previewHistoryDeletion.mockReturnValueOnce(old.promise)
+      const { setOpen } = renderDialog()
+      await choosePeriod('Any date')
+      await screen.findByText(pending ? 'Calculating preview' : '2 history events will be deleted.')
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      setOpen(false)
+      setOpen(true)
+      await act(async () => {
+        old.resolve(preview(8))
+        await old.promise
+      })
+      expect(screen.getByRole('status').textContent).toBe('Choose a time period')
+      expect(
+        (screen.getByRole('button', { name: 'Review deletion' }) as HTMLButtonElement).disabled,
+      ).toBe(true)
+      await choosePeriod('Any date')
+      expect(await screen.findByText('2 history events will be deleted.')).toBeTruthy()
+      expect(desktopApi.previewHistoryDeletion).toHaveBeenCalledTimes(2)
+    },
+  )
 
   it('closes through the Radix dialog dismiss event', async () => {
     const { onClose } = renderDialog()
