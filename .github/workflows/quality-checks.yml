@@ -128,6 +128,31 @@ jobs:
         run: cargo clippy --manifest-path tauri-ui/src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - name: Run Rust unit and integration tests
         run: cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --all-features --locked
+      - name: Verify compiled Setup and Portable package modes
+        shell: pwsh
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          $cases = [ordered]@{
+            setup = 'tests::setup_package_ignores_a_stray_portable_marker'
+            portable = 'tests::portable_package_requires_marker_even_when_renamed_like_setup'
+          }
+          foreach ($case in $cases.GetEnumerator()) {
+            $env:ONESYNC_PACKAGE_MODE = $case.Key
+            if ($case.Key -eq 'portable') {
+              # Pass Cargo the same Tauri override as the Portable build script.
+              $env:TAURI_CONFIG = Get-Content -Raw -LiteralPath 'tauri-ui/src-tauri/tauri.portable.conf.json'
+            }
+            $test = $case.Value
+            cargo test --manifest-path tauri-ui/src-tauri/Cargo.toml --lib --all-features --locked $test -- --ignored --exact |
+              Tee-Object -Variable testOutput
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            # Cargo returns success even when an exact filter finds no tests.
+            if ($testOutput -cnotcontains "test $test ... ok") {
+              throw "Expected the compiled $($case.Key) test to run and pass: $test"
+            }
+          }
+          Remove-Item Env:TAURI_CONFIG -ErrorAction SilentlyContinue
       - name: Exercise Windows publication with a long temp directory
         shell: pwsh
         run: |

@@ -14,6 +14,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -90,7 +91,11 @@ import HelpPopover from './components/HelpPopover'
 import { PasswordInput } from './components/PasswordInput'
 import { useVisualViewportSafety } from './components/useVisualViewportSafety'
 import { useScrollAwareChrome } from './components/useScrollAwareChrome'
-import { useProfileRuns, type ProfileRun } from './features/profiles/useProfileRuns'
+import {
+  profilePathIssue,
+  useProfileRuns,
+  type ProfileRun,
+} from './features/profiles/useProfileRuns'
 import { useOverviewStats } from './features/overview/useOverviewStats'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
@@ -334,6 +339,14 @@ function getDesktopWindow() {
   }
 }
 
+type RemoteActionFailure = 'enable' | 'disable' | 'pairing' | 'revoke'
+const remoteFailureKeys = {
+  enable: 'setting.remote_access_failed',
+  disable: 'setting.remote_access_disable_failed',
+  pairing: 'setting.remote_pairing_failed',
+  revoke: 'setting.remote_revoke_failed',
+} as const
+
 function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   useVisualViewportSafety()
   const profileDeleteTrigger = useRef<HTMLButtonElement>(null)
@@ -383,9 +396,15 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [remoteAccess, setRemoteAccess] = useState<RemoteAccessSnapshot | null>(null)
   const [remoteAccountStatus, setRemoteAccountStatus] = useState<RemoteAccountStatus | null>(null)
   const [isUpdatingRemoteAccess, setIsUpdatingRemoteAccess] = useState(false)
-  const [remoteAccessFailed, setRemoteAccessFailed] = useState(false)
+  const [remoteAccessFailure, setRemoteAccessFailure] = useState<RemoteActionFailure | null>(null)
+  const [remoteAccessStatusFailed, setRemoteAccessStatusFailed] = useState(false)
+  const remoteAccessUpdating = useRef(false)
+  const remoteAccessReadRevision = useRef(0)
   const [isUpdatingRemoteAccount, setIsUpdatingRemoteAccount] = useState(false)
-  const [remoteAccountFailed, setRemoteAccountFailed] = useState(false)
+  const remoteAccountUpdating = useRef(false)
+  const remoteAccountRevision = useRef(0)
+  const [remoteAccountReadFailed, setRemoteAccountReadFailed] = useState(false)
+  const [remoteAccountWriteFailed, setRemoteAccountWriteFailed] = useState(false)
   const settingsRef = useRef<SettingsSnapshot | null>(null)
   const pendingCopyEvents = useRef<SyncCopyEvent[]>([])
   const isDark = themePreference === 'dark' || (themePreference === 'system' && systemPrefersDark)
@@ -393,7 +412,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [profileDialogOpen, setProfileDialogOpen] = useState(false)
   const [editingProfile, setEditingProfile] = useState<ProfileSummary | null>(null)
   const [isSavingProfile, setIsSavingProfile] = useState(false)
-  const [profileSaveFailed, setProfileSaveFailed] = useState(false)
+  const [profileSaveError, setProfileSaveError] = useState<string | null>(null)
   const [profileValidationIssue, setProfileValidationIssue] =
     useState<ProfileValidationIssue | null>(null)
   const [profileToDelete, setProfileToDelete] = useState<ProfileSummary | null>(null)
@@ -413,7 +432,9 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   const [bridgeError, setBridgeError] = useState(false)
   const [profilesLoadFailed, setProfilesLoadFailed] = useState(false)
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false)
-  const [settingsRecoveryBackup, setSettingsRecoveryBackup] = useState<string | null>(null)
+  const [settingsRecoveryBackup, setSettingsRecoveryBackup] = useState<string | null>(
+    initialSettings?.recoveryBackup ?? null,
+  )
   const [historyWriteFailed, setHistoryWriteFailed] = useState(false)
   const [issuesDialogOpen, setIssuesDialogOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ id: number; file: string } | null>(null)
@@ -455,6 +476,9 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   )
   const overviewRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const locale = normalizeLocale(settings?.language ?? null)
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
   const softwareUpdate = useSoftwareUpdateCheck(appInfo?.updateMode === 'setup')
   const readySetupVersion = appInfo?.updateMode === 'setup' ? softwareUpdate.version : undefined
   const notifiedSetupVersion = useRef<string | undefined>(undefined)
@@ -489,26 +513,49 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
   useEffect(() => {
     if (page !== 'settings' || !isDesktopRuntime()) return
     let active = true
+    let accessPollRevision: number | undefined
+    let accountPollRevision: number | undefined
     const refreshRemoteAccess = () => {
-      void getRemoteAccessStatus()
-        .then((snapshot) => {
-          if (active) setRemoteAccess(snapshot)
-        })
-        .catch((error) => {
-          if (!active) return
-          setRemoteAccessFailed(true)
-          recordDiagnostic('remote_access_status', error)
-        })
+      if (
+        !remoteAccessUpdating.current &&
+        accessPollRevision !== remoteAccessReadRevision.current
+      ) {
+        const revision = remoteAccessReadRevision.current
+        accessPollRevision = revision
+        const isCurrent = () => active && revision === remoteAccessReadRevision.current
+        void getRemoteAccessStatus()
+          .then((snapshot) => {
+            if (!isCurrent()) return
+            setRemoteAccess(snapshot)
+            setRemoteAccessStatusFailed(false)
+          })
+          .catch((error) => {
+            if (!isCurrent()) return
+            setRemoteAccessStatusFailed(true)
+            recordDiagnostic('remote_access_status', error)
+          })
+          .finally(() => {
+            if (accessPollRevision === revision) accessPollRevision = undefined
+          })
+      }
+      if (remoteAccountUpdating.current || accountPollRevision === remoteAccountRevision.current)
+        return
+      const revision = remoteAccountRevision.current
+      accountPollRevision = revision
+      const accountCurrent = () => active && revision === remoteAccountRevision.current
       void getRemoteAccountStatus()
         .then((snapshot) => {
-          if (!active) return
+          if (!accountCurrent()) return
           setRemoteAccountStatus(snapshot)
-          setRemoteAccountFailed(false)
+          setRemoteAccountReadFailed(false)
         })
         .catch((error) => {
-          if (!active) return
-          setRemoteAccountFailed(true)
+          if (!accountCurrent()) return
+          setRemoteAccountReadFailed(true)
           recordDiagnostic('remote_account_status', error)
+        })
+        .finally(() => {
+          if (accountPollRevision === revision) accountPollRevision = undefined
         })
     }
     refreshRemoteAccess()
@@ -689,7 +736,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         setSyncProgress(activeRuns)
         for (const run of activeRuns) latestRunIds.current.set(run.profileId, run.runId)
       }
-      if (settingsResult.ok && settingsResult.value) {
+      if (!initialSettings && settingsResult.ok && settingsResult.value) {
         setSettings(settingsResult.value)
         setThemePreference(settingsResult.value.theme)
         setSettingsRecoveryBackup(settingsResult.value.recoveryBackup ?? null)
@@ -914,7 +961,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         Number(profilesLoadFailed) +
         profiles.filter((profile) => profile.status === 'error').length +
         Number(bulkSyncFailed) +
-        Number(profileSaveFailed) +
+        Number(profileSaveError !== null) +
         Number(profileDeleteFailed) +
         Array.from(runs.values()).filter(
           ({ result }) => result?.failed || (result?.summary?.errors ?? 0) > 0,
@@ -1024,14 +1071,14 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
 
   const handleAddProfile = () => {
     setEditingProfile(null)
-    setProfileSaveFailed(false)
+    setProfileSaveError(null)
     setProfileValidationIssue(null)
     setProfileDialogOpen(true)
   }
 
   const handleEditProfile = useCallback((profile: ProfileSummary) => {
     setEditingProfile(profile)
-    setProfileSaveFailed(false)
+    setProfileSaveError(null)
     setProfileValidationIssue(null)
     setProfileDialogOpen(true)
   }, [])
@@ -1049,12 +1096,12 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     if (isSavingProfile) return
     setProfileDialogOpen(false)
     setEditingProfile(null)
-    setProfileSaveFailed(false)
+    setProfileSaveError(null)
     setProfileValidationIssue(null)
   }
 
   const handleSaveProfile = async (draft: ProfileDraft) => {
-    setProfileSaveFailed(false)
+    setProfileSaveError(null)
     const validationIssue = validateProfileDraft(draft)
     if (validationIssue) {
       setProfileValidationIssue(validationIssue)
@@ -1078,8 +1125,8 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
       )
       setProfileDialogOpen(false)
       setEditingProfile(null)
-    } catch {
-      setProfileSaveFailed(true)
+    } catch (error) {
+      setProfileSaveError(profilePathIssue(error) ?? 'dialog.save_failed')
     } finally {
       setIsSavingProfile(false)
     }
@@ -1127,6 +1174,12 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     try {
       await syncProgressListenerReady.current
       const results = await startAllSyncProfiles()
+      for (const result of results) {
+        if (result.error)
+          updateRun(result.profileId, {
+            result: { failed: true, issue: profilePathIssue(result.error) },
+          })
+      }
       if (results.some((result) => result.error)) setBulkSyncFailed(true)
       await refreshSyncStatus()
     } catch {
@@ -1235,50 +1288,67 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     }
   }
 
-  const handleRemoteAccessChange = async (enabled: boolean) => {
-    if (!isDesktopRuntime()) return
+  const beginRemoteAccessUpdate = () => {
+    if (!isDesktopRuntime() || remoteAccessUpdating.current) return false
+    remoteAccessUpdating.current = true
+    remoteAccessReadRevision.current += 1
     setIsUpdatingRemoteAccess(true)
-    setRemoteAccessFailed(false)
+    setRemoteAccessFailure(null)
+    return true
+  }
+
+  const endRemoteAccessUpdate = () => {
+    remoteAccessUpdating.current = false
+    setIsUpdatingRemoteAccess(false)
+  }
+
+  const handleRemoteAccessChange = async (enabled: boolean) => {
+    if (!beginRemoteAccessUpdate()) return
     try {
       const snapshot = await setRemoteAccessEnabled(enabled)
       setRemoteAccess(snapshot)
-      setSettings((current) => (current ? { ...current, remoteAccessEnabled: enabled } : current))
+      setRemoteAccessStatusFailed(false)
+      setSettings((current) =>
+        current ? { ...current, remoteAccessEnabled: snapshot.enabled } : current,
+      )
     } catch (error) {
-      setRemoteAccessFailed(true)
+      setRemoteAccessFailure(enabled ? 'enable' : 'disable')
       recordDiagnostic('remote_access_toggle', error)
       try {
         setRemoteAccess(await getRemoteAccessStatus())
+        setRemoteAccessStatusFailed(false)
       } catch (statusError) {
+        setRemoteAccessStatusFailed(true)
         recordDiagnostic('remote_access_status', statusError)
       }
     } finally {
-      setIsUpdatingRemoteAccess(false)
+      endRemoteAccessUpdate()
     }
   }
 
   const handleRefreshRemotePairing = async () => {
-    setIsUpdatingRemoteAccess(true)
-    setRemoteAccessFailed(false)
+    if (!beginRemoteAccessUpdate()) return
     try {
       setRemoteAccess(await refreshRemoteAccessPairing())
+      setRemoteAccessStatusFailed(false)
     } catch (error) {
-      setRemoteAccessFailed(true)
+      setRemoteAccessFailure('pairing')
       recordDiagnostic('remote_access_pairing_refresh', error)
     } finally {
-      setIsUpdatingRemoteAccess(false)
+      endRemoteAccessUpdate()
     }
   }
 
   const handleRevokeRemoteSessions = async () => {
-    setIsUpdatingRemoteAccess(true)
-    setRemoteAccessFailed(false)
+    if (!beginRemoteAccessUpdate()) return
     try {
       setRemoteAccess(await revokeRemoteAccessSessions())
+      setRemoteAccessStatusFailed(false)
     } catch (error) {
-      setRemoteAccessFailed(true)
+      setRemoteAccessFailure('revoke')
       recordDiagnostic('remote_access_sessions_revoke', error)
     } finally {
-      setIsUpdatingRemoteAccess(false)
+      endRemoteAccessUpdate()
     }
   }
 
@@ -1286,16 +1356,20 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     username: string,
     password: string,
   ): Promise<boolean> => {
+    if (remoteAccountUpdating.current) return false
+    remoteAccountUpdating.current = true
+    remoteAccountRevision.current += 1
     setIsUpdatingRemoteAccount(true)
-    setRemoteAccountFailed(false)
+    setRemoteAccountWriteFailed(false)
     try {
       setRemoteAccountStatus(await createInitialRemoteAdministrator(username, password))
       return true
     } catch (error) {
-      setRemoteAccountFailed(true)
+      setRemoteAccountWriteFailed(true)
       recordDiagnostic('remote_admin_bootstrap', error)
       return false
     } finally {
+      remoteAccountUpdating.current = false
       setIsUpdatingRemoteAccount(false)
     }
   }
@@ -1304,16 +1378,20 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
     username: string,
     password: string,
   ): Promise<boolean> => {
+    if (remoteAccountUpdating.current) return false
+    remoteAccountUpdating.current = true
+    remoteAccountRevision.current += 1
     setIsUpdatingRemoteAccount(true)
-    setRemoteAccountFailed(false)
+    setRemoteAccountWriteFailed(false)
     try {
       setRemoteAccountStatus(await resetRemoteAdministratorPassword(username, password))
       return true
     } catch (error) {
-      setRemoteAccountFailed(true)
+      setRemoteAccountWriteFailed(true)
       recordDiagnostic('remote_admin_password_reset', error)
       return false
     } finally {
+      remoteAccountUpdating.current = false
       setIsUpdatingRemoteAccount(false)
     }
   }
@@ -1718,13 +1796,15 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
                 onApplicationPreferenceChange={handleApplicationPreferenceChange}
                 remoteAccess={remoteAccess}
                 isUpdatingRemoteAccess={isUpdatingRemoteAccess}
-                remoteAccessFailed={remoteAccessFailed}
+                remoteAccessFailure={remoteAccessFailure}
+                remoteAccessStatusFailed={remoteAccessStatusFailed}
                 onRemoteAccessChange={(enabled) => void handleRemoteAccessChange(enabled)}
                 onRefreshRemotePairing={() => void handleRefreshRemotePairing()}
                 onRevokeRemoteSessions={() => void handleRevokeRemoteSessions()}
                 remoteAccountStatus={remoteAccountStatus}
                 isUpdatingRemoteAccount={isUpdatingRemoteAccount}
-                remoteAccountFailed={remoteAccountFailed}
+                remoteAccountReadFailed={remoteAccountReadFailed}
+                remoteAccountWriteFailed={remoteAccountWriteFailed}
                 onCreateInitialRemoteAdministrator={handleCreateInitialRemoteAdministrator}
                 onResetRemoteAdministratorPassword={handleResetRemoteAdministratorPassword}
                 onUserPreferencesChange={handleUserPreferencesChange}
@@ -1950,7 +2030,7 @@ function App({ initialSettings }: { initialSettings?: SettingsSnapshot }) {
         open={profileDialogOpen}
         profile={editingProfile}
         isSaving={isSavingProfile}
-        saveFailed={profileSaveFailed}
+        saveError={profileSaveError}
         validationIssue={profileValidationIssue}
         onValidationClear={() => setProfileValidationIssue(null)}
         locale={locale}
@@ -2484,7 +2564,7 @@ const ProfileCard = memo(function ProfileCard({
         {syncRunState && (
           <span role={syncRunState.failed ? 'alert' : 'status'}>
             {syncRunState.failed
-              ? t(locale, 'profile.sync_failed')
+              ? t(locale, syncRunState.issue ?? 'profile.sync_failed')
               : syncRunState.summary?.cancelled
                 ? t(locale, 'profile.sync_cancelled')
                 : (syncRunState.summary?.errors ?? 0) > 0
@@ -2729,7 +2809,7 @@ function ProfileEditorDialog({
   open: isOpen,
   profile,
   isSaving,
-  saveFailed,
+  saveError,
   validationIssue,
   onValidationClear,
   onClose,
@@ -2740,7 +2820,7 @@ function ProfileEditorDialog({
   open: boolean
   profile: ProfileSummary | null
   isSaving: boolean
-  saveFailed: boolean
+  saveError: string | null
   validationIssue: ProfileValidationIssue | null
   onValidationClear: () => void
   onClose: () => void
@@ -2805,6 +2885,7 @@ function ProfileEditorDialog({
     onSave(pending)
   }
 
+  const modeWarningId = useId()
   const modeDescription = t(
     locale,
     draft.mode === 'two-way' ? 'profile.mode_two_way_help' : 'profile.mode_one_way_help',
@@ -2950,6 +3031,7 @@ function ProfileEditorDialog({
                     >
                       <Dropdown
                         aria-label={t(locale, 'dialog.mode')}
+                        aria-describedby={draft.mode === 'one-way' ? modeWarningId : undefined}
                         value={t(
                           locale,
                           draft.mode === 'two-way'
@@ -2967,6 +3049,11 @@ function ProfileEditorDialog({
                         <Option value="one-way">{t(locale, 'profile.mode_one_way')}</Option>
                         <Option value="two-way">{t(locale, 'profile.mode_two_way')}</Option>
                       </Dropdown>
+                      {draft.mode === 'one-way' && (
+                        <p id={modeWarningId} className="text-sm text-muted-foreground">
+                          {t(locale, 'profile.mode_one_way_overwrite')}
+                        </p>
+                      )}
                     </ProfileEditorHelpField>
                   </div>
                   {draft.mode === 'two-way' && (
@@ -3184,10 +3271,13 @@ function ProfileEditorDialog({
                 </FieldGroup>
               </TabsContent>
             </Tabs>
-            {(saveFailed || browseFailed) && (
+            {(saveError || browseFailed) && (
               <Alert variant="destructive" className="border-0 bg-transparent p-0">
                 <AlertDescription>
-                  {t(locale, browseFailed ? 'dialog.browse_failed' : 'dialog.save_failed')}
+                  {t(
+                    locale,
+                    browseFailed ? 'dialog.browse_failed' : (saveError ?? 'dialog.save_failed'),
+                  )}
                 </AlertDescription>
               </Alert>
             )}
@@ -3226,13 +3316,15 @@ function SettingsPage({
   onApplicationPreferenceChange,
   remoteAccess,
   isUpdatingRemoteAccess,
-  remoteAccessFailed,
+  remoteAccessFailure,
+  remoteAccessStatusFailed,
   onRemoteAccessChange,
   onRefreshRemotePairing,
   onRevokeRemoteSessions,
   remoteAccountStatus,
   isUpdatingRemoteAccount,
-  remoteAccountFailed,
+  remoteAccountReadFailed,
+  remoteAccountWriteFailed,
   onCreateInitialRemoteAdministrator,
   onResetRemoteAdministratorPassword,
   onUserPreferencesChange,
@@ -3267,13 +3359,15 @@ function SettingsPage({
   ) => void
   remoteAccess: RemoteAccessSnapshot | null
   isUpdatingRemoteAccess: boolean
-  remoteAccessFailed: boolean
+  remoteAccessFailure: RemoteActionFailure | null
+  remoteAccessStatusFailed: boolean
   onRemoteAccessChange: (enabled: boolean) => void
   onRefreshRemotePairing: () => void
   onRevokeRemoteSessions: () => void
   remoteAccountStatus: RemoteAccountStatus | null
   isUpdatingRemoteAccount: boolean
-  remoteAccountFailed: boolean
+  remoteAccountReadFailed: boolean
+  remoteAccountWriteFailed: boolean
   onCreateInitialRemoteAdministrator: (username: string, password: string) => Promise<boolean>
   onResetRemoteAdministratorPassword: (username: string, password: string) => Promise<boolean>
   onUserPreferencesChange: (
@@ -3457,10 +3551,38 @@ function SettingsPage({
           <Switch
             aria-label={t(locale, 'setting.remote_access')}
             checked={remoteAccess?.enabled ?? false}
-            disabled={isUpdatingRemoteAccess || remoteAccess === null || !isDesktopRuntime()}
+            disabled={
+              isUpdatingRemoteAccess ||
+              remoteAccess === null ||
+              remoteAccessStatusFailed ||
+              !isDesktopRuntime()
+            }
             onChange={(_, data) => onRemoteAccessChange(data.checked)}
           />
         </div>
+        {isDesktopRuntime() && remoteAccessStatusFailed ? (
+          <Alert className="border-0 bg-transparent p-0">
+            <AlertDescription>{t(locale, 'setting.remote_access_status_failed')}</AlertDescription>
+          </Alert>
+        ) : isDesktopRuntime() && !remoteAccess ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(locale, 'setting.remote_access_status_loading')}
+          </p>
+        ) : remoteAccess && !remoteAccess.enabled && settings?.remoteAccessEnabled === true ? (
+          <div className="grid justify-items-start gap-2" role="status">
+            <p className="text-sm text-muted-foreground">
+              {t(locale, 'setting.remote_access_saved_listener_off')}
+            </p>
+            <Button
+              appearance="secondary"
+              size="small"
+              disabled={isUpdatingRemoteAccess}
+              onClick={() => onRemoteAccessChange(false)}
+            >
+              {t(locale, 'setting.remote_access_disable_saved')}
+            </Button>
+          </div>
+        ) : null}
         {remoteAccess?.enabled && (
           <div className="remote-access-panel">
             <div className="remote-access-detail">
@@ -3547,9 +3669,9 @@ function SettingsPage({
             )}
           </div>
         )}
-        {remoteAccessFailed && (
+        {remoteAccessFailure && (
           <Alert variant="destructive" className="border-0 bg-transparent p-0">
-            <AlertDescription>{t(locale, 'setting.remote_access_failed')}</AlertDescription>
+            <AlertDescription>{t(locale, remoteFailureKeys[remoteAccessFailure])}</AlertDescription>
           </Alert>
         )}
         <Dialog
@@ -3574,12 +3696,14 @@ function SettingsPage({
               </div>
             </div>
             {remoteAccountStatus === null ? (
-              remoteAccountFailed ? (
+              remoteAccountReadFailed ? (
                 <Alert
                   variant="destructive"
                   className="remote-account-setup__error border-0 bg-transparent p-0"
                 >
-                  <AlertDescription>{t(locale, 'setting.remote_admin_failed')}</AlertDescription>
+                  <AlertDescription>
+                    {t(locale, 'setting.remote_account_status_failed')}
+                  </AlertDescription>
                 </Alert>
               ) : (
                 <div className="remote-account-setup__loading" role="status">
@@ -3696,7 +3820,7 @@ function SettingsPage({
                         {t(locale, 'setting.remote_admin_validation')}
                       </FieldError>
                     )}
-                    {remoteAccountFailed && (
+                    {remoteAccountWriteFailed && (
                       <Alert
                         variant="destructive"
                         className="remote-admin-dialog-error border-0 bg-transparent p-0"

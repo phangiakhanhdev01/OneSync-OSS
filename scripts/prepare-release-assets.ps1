@@ -31,6 +31,11 @@ foreach ($file in $manifests) {
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
       throw "Expected a regular artifact file: $name."
     }
+    # Match MAX_CACHED_INSTALLER_BYTES in the public Setup updater. Check the file,
+    # not only its manifest, before hashing or creating any release output.
+    if ($name -ceq $setupName -and $item.Length -gt 128MB) {
+      throw "Setup exceeds the updater's 128 MiB installer limit: $name."
+    }
     if ($item.Length -ne [long]$match[0].size) { throw "Size mismatch for $name." }
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $item.FullName).Hash -ine $match[0].sha256) {
       throw "SHA-256 mismatch for $name."

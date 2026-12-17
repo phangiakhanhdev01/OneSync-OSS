@@ -12,12 +12,32 @@ export type RemoteIdentity = {
 export type RemoteSession<T = RemoteIdentity> = { identity: T }
 
 const readDeadlineMs = 10000
+const writeDeadlineMs = 30000
 
 export async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
-  // Scope deadlines to JSON reads. Never replay an ambiguous mutation.
-  if ((options.method ?? 'GET').toUpperCase() !== 'GET') {
-    return fetchJson<T>(path, options)
+  // Waiting is bounded; a timed-out write must never be automatically replayed.
+  const isWrite = (options.method ?? 'GET').toUpperCase() !== 'GET'
+  try {
+    return await fetchJsonWithDeadline<T>(path, options, isWrite ? writeDeadlineMs : readDeadlineMs)
+  } catch (error) {
+    if (
+      isWrite &&
+      !options.signal?.aborted &&
+      (error instanceof TypeError || (error as Error)?.name === 'TimeoutError')
+    ) {
+      throw Object.assign(new Error('mutation_outcome_unknown'), {
+        code: 'mutation_outcome_unknown',
+      })
+    }
+    throw error
   }
+}
+
+async function fetchJsonWithDeadline<T>(
+  path: string,
+  options: RequestInit,
+  deadlineMs = readDeadlineMs,
+): Promise<T> {
   const parent = options.signal
   const controller = new AbortController()
   const { signal } = controller
@@ -26,15 +46,15 @@ export async function requestJson<T>(path: string, options: RequestInit = {}): P
   if (signal.aborted) throw signal.reason
   parent?.addEventListener('abort', cancel, { once: true })
   const deadline = window.setTimeout(() => {
-    controller.abort(new DOMException('LAN read timed out', 'TimeoutError'))
-  }, readDeadlineMs)
+    controller.abort(new DOMException('LAN request timed out', 'TimeoutError'))
+  }, deadlineMs)
   let reject: () => void = () => {}
   const aborted = new Promise<never>((_, fail) => {
     reject = () => fail(signal.reason)
     signal.addEventListener('abort', reject, { once: true })
   })
   try {
-    // The read includes both headers and body; release the caller even if
+    // The request includes both headers and body; release the caller even if
     // the transport never settles in response to cancellation.
     return await Promise.race([fetchJson<T>(path, { ...options, signal }), aborted])
   } finally {
@@ -68,6 +88,23 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
   return data as T
 }
 
+export async function requestSignOut() {
+  // Relinquish the wait on a lost response; never replay the mutation.
+  const result = await fetchJsonWithDeadline<{ signedOut: boolean } | null>('/api/logout', {
+    method: 'POST',
+  })
+  return result?.signedOut === true
+}
+
+export async function isSignedOut() {
+  try {
+    await requestJson('/api/v1/session')
+    return false
+  } catch (error) {
+    return (error as Partial<ApiError>).status === 401
+  }
+}
+
 export function readStartup(signal: AbortSignal) {
   return Promise.all([
     requestJson<RemoteBootstrap>('/api/bootstrap', { signal }),
@@ -84,12 +121,14 @@ export function jsonBody(value: unknown): RequestInit {
   return { method: 'POST', body: JSON.stringify(value) }
 }
 
-export type SessionFailure = 'expired' | 'restricted'
+export type SessionFailure = 'expired' | 'restricted' | 'administrator-required'
 
 function sessionFailure(error: unknown): SessionFailure | undefined {
   const apiError = error as Partial<ApiError>
   if (apiError.status === 401) return 'expired'
   if (apiError.status === 403 && apiError.code === 'password_change_required') return 'restricted'
+  if (apiError.status === 403 && apiError.code === 'administrator_required')
+    return 'administrator-required'
 }
 
 // Degrade independently when optional data is unavailable, but propagate an

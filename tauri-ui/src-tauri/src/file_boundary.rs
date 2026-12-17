@@ -4,6 +4,11 @@ use std::io;
 use std::path::Path;
 
 #[cfg(windows)]
+mod windows_access;
+#[cfg(windows)]
+pub(crate) use windows_access::{FileAccessPolicy, read_file_access_policy};
+
+#[cfg(windows)]
 pub(crate) struct DirectoryGuard {
     // Holding the ancestors open without write/delete sharing prevents them from
     // being renamed or turned into reparse points during the operation.
@@ -173,16 +178,32 @@ mod windows {
         })
     }
 
+    pub(crate) fn open_replacement_for_access_check(path: &Path) -> io::Result<File> {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, READ_CONTROL};
+        open_replacement_target(
+            path,
+            FILE_READ_ATTRIBUTES | READ_CONTROL,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        )
+    }
+
     pub(crate) fn lock_for_replacement(path: &Path) -> io::Result<File> {
-        use windows_sys::Win32::Storage::FileSystem::DELETE;
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, READ_CONTROL};
+        // Deny ordinary writers and renames while operating on this entry.
+        open_replacement_target(
+            path,
+            FILE_READ_ATTRIBUTES | READ_CONTROL | DELETE,
+            FILE_SHARE_READ,
+        )
+    }
+
+    fn open_replacement_target(path: &Path, access: u32, share: u32) -> io::Result<File> {
         if !path.file_name().is_some_and(plain_component) {
             return Err(blocked_path());
         }
-        // DELETE participates in Windows sharing checks. Deny both writers and
-        // renamers until we have finished with this exact directory entry.
         let file = OpenOptions::new()
-            .access_mode(FILE_READ_ATTRIBUTES | DELETE)
-            .share_mode(FILE_SHARE_READ)
+            .access_mode(access)
+            .share_mode(share)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)?;
         let metadata = file.metadata()?;
@@ -298,7 +319,8 @@ mod windows {
 #[cfg(windows)]
 pub(crate) use windows::{
     FileVersion, create_staged_file, delete_by_handle, file_version, guard_directory,
-    lock_for_replacement, open_for_snapshot, open_plain_file, plain_component, rename_no_replace,
+    lock_for_replacement, open_for_snapshot, open_plain_file, open_replacement_for_access_check,
+    plain_component, rename_no_replace,
 };
 
 #[cfg(windows)]

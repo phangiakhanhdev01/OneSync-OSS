@@ -1,4 +1,5 @@
 use super::*;
+use futures_util::StreamExt;
 use std::path::PathBuf;
 
 #[test]
@@ -31,12 +32,7 @@ fn only_a_successful_upgrade_or_newer_installed_version_clears_the_cache() {
     );
 }
 
-fn verify_installer(
-    public_key: &str,
-    version: &str,
-    signature: &str,
-    bytes: &[u8],
-) -> Result<(), Error> {
+fn fixture_update(public_key: &str, version: &str, signature: &str) -> Result<Update, Error> {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().plugins.0.insert(
         "updater".to_owned(),
@@ -60,7 +56,60 @@ fn verify_installer(
             }
         }))?
         .expect("update version must be accepted by the test comparator");
-    update.verify(bytes)
+    Ok(update)
+}
+
+fn verify_installer(
+    public_key: &str,
+    version: &str,
+    signature: &str,
+    bytes: &[u8],
+) -> Result<(), Error> {
+    fixture_update(public_key, version, signature)?.verify(bytes)
+}
+
+// Public throwaway "test" fixture from tauri-plugin-updater 2.14.1 (MIT/Apache-2.0).
+// Only public verification data is embedded. No release secrets or network are used.
+#[tokio::test]
+async fn signed_http_response_is_verified_then_atomically_cached() {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().join("setup.bin");
+    let version = "2.0.0";
+    let key = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE0OUVGNDc0NkZBNkU2RDcKUldUWDVxWnZkUFNlcERHV2cyYno4bjZBclFuQk13Z1FLMWdlVm9zb3JjYkx6Y3VuRCtLSitjWWU=";
+    let signature = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUWDVxWnZkUFNlcFBGMnpzanZQL0wvVFF0QkxSbldSdmFxKzRvbUsxVUV1Z3RRcC9VU3JHaUkxdjc2MnNEeTNpZDNhb3I3YlJDOUVUeWVvdDZsTUhIcldvWjVoalVNMVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkxNjQ5MDUxCWZpbGU6cGF5bG9hZAl2ZXJzaW9uOjIuMC4wCkREcTJDTE9FbDVjUW1DMmVKUkhsblpQVlZpT1pzdTFDanBQS1FvZWk0QS9YQmZrRHFHTzBCK1FNcmNySGdFUTVxVjNtbmU3NXRkRldoSnBxVVhoOUFBPT0=";
+    let update = fixture_update(key, version, signature).unwrap();
+    let response = axum::http::Response::builder()
+        .status(200)
+        .body(reqwest::Body::from(b"test".to_vec()))
+        .unwrap()
+        .into();
+    cache_installer_response(&update, &path, response, |_| {})
+        .await
+        .unwrap();
+    let stored = read_cached_installer(&path, version, 4).unwrap();
+    assert_eq!(stored, b"test");
+    update.verify(&stored).unwrap();
+    let stale_response = axum::http::Response::builder()
+        .status(503)
+        .body(reqwest::Body::from("unavailable"))
+        .unwrap()
+        .into();
+    assert!(
+        cache_installer_response(&update, &path, stale_response, |_| {})
+            .await
+            .is_err()
+    );
+    let bad_signature_response = axum::http::Response::builder()
+        .status(200)
+        .body(reqwest::Body::from("different fixture"))
+        .unwrap()
+        .into();
+    assert!(
+        cache_installer_response(&update, &path, bad_signature_response, |_| {})
+            .await
+            .is_err()
+    );
+    assert_eq!(read_cached_installer(&path, version, 4).unwrap(), b"test");
 }
 
 #[test]
@@ -230,11 +279,12 @@ fn a_real_filesystem_change_waits_for_handoff_then_syncs() {
     let token = registry.begin("profile").unwrap();
     let (idle_tx, idle_rx) = mpsc::channel();
     let (claim_tx, claim_rx) = mpsc::channel();
+    let directory = root.path().join("app-data");
+    fs::create_dir(&directory).unwrap();
     thread::scope(|scope| {
-        let directory = root.path();
         let watcher = scope.spawn(move || {
             let result = crate::run_profile_with_phases(
-                directory,
+                &directory,
                 "profile",
                 profile,
                 token.clone(),
@@ -299,4 +349,51 @@ fn install_progress_matches_the_frontend_channel_contract() {
         serde_json::to_value(InstallProgress::Installing).unwrap(),
         serde_json::json!({"phase": "installing"})
     );
+}
+
+#[tokio::test]
+async fn installer_stream_returns_exact_bytes_at_or_below_limit() {
+    for (chunks, expected) in [
+        (vec![b"ab".as_slice(), b"c".as_slice()], b"abc".as_slice()),
+        (vec![b"ab".as_slice(), b"cd".as_slice()], b"abcd".as_slice()),
+    ] {
+        let chunks = futures_util::stream::iter(chunks.into_iter().map(Ok::<_, io::Error>));
+        let bytes = read_installer_stream(chunks, None, 4, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(bytes, expected);
+        assert!(bytes.capacity() <= 4);
+    }
+}
+
+#[tokio::test]
+async fn installer_stream_rejects_oversize_length_without_polling_body() {
+    let body =
+        futures_util::stream::poll_fn(|_| -> std::task::Poll<Option<io::Result<&'static [u8]>>> {
+            panic!("an oversized response must not poll the body");
+        });
+
+    let error = read_installer_stream(body, Some(5), 4, |_| {})
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+}
+
+#[tokio::test]
+async fn installer_stream_stops_before_consuming_chunks_after_the_limit() {
+    for total in [None, Some(4)] {
+        let chunks = futures_util::stream::iter([
+            Ok::<_, io::Error>(b"abc".as_slice()),
+            Ok(b"de".as_slice()),
+        ])
+        .chain(futures_util::stream::poll_fn(|_| {
+            panic!("must stop reading as soon as a chunk exceeds the limit");
+        }));
+        let mut progress = Vec::new();
+        let error = read_installer_stream(chunks, total, 4, |len| progress.push(len))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(progress, [3], "must not accept or report the excess chunk");
+    }
 }

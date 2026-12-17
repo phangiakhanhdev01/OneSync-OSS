@@ -98,11 +98,20 @@ function buildPortable() {
     `tauri-portable-${buildId}`,
   )
   prepareCargoTargetDirectory(stagingDirectory)
-  const build = spawnSync(process.execPath, [cliPath, 'build', '--no-bundle'], {
-    cwd: appDirectory,
-    stdio: 'inherit',
-    env: { ...process.env, CARGO_TARGET_DIR: stagingDirectory },
-  })
+  const portableConfig = path.join(appDirectory, 'src-tauri', 'tauri.portable.conf.json')
+  const build = spawnSync(
+    process.execPath,
+    [cliPath, 'build', '--no-bundle', '--config', portableConfig],
+    {
+      cwd: appDirectory,
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        CARGO_TARGET_DIR: stagingDirectory,
+        ONESYNC_PACKAGE_MODE: 'portable',
+      },
+    },
+  )
   if (build.error) throw build.error
   if (build.status !== 0) {
     throw new Error(`Tauri Portable compilation failed with exit code ${build.status}.`)

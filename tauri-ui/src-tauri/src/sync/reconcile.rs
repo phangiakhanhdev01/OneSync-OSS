@@ -104,6 +104,7 @@ pub enum OneWayOutcome {
     Unchanged,
     TimestampUpdated,
     ChangedDuringSync,
+    SkippedAccessPolicy,
     SourceMissing,
 }
 
@@ -113,6 +114,7 @@ pub enum TwoWayNewestOutcome {
     Unchanged,
     TimestampUpdated,
     ChangedDuringSync,
+    SkippedAccessPolicy,
     SourceMissing,
     DestinationNewer,
     EqualTimestampConflict,
@@ -124,6 +126,7 @@ pub enum TwoWayOutcome {
     Unchanged,
     TimestampUpdated,
     ChangedDuringSync,
+    SkippedAccessPolicy,
     SourceMissing,
     DestinationNewer,
     EqualTimestampConflict,
@@ -337,6 +340,7 @@ pub(crate) fn reconcile_changes(
                 }
                 TwoWayOutcome::TimestampUpdated => TreeFileOutcome::TimestampUpdated,
                 TwoWayOutcome::ChangedDuringSync
+                | TwoWayOutcome::SkippedAccessPolicy
                 | TwoWayOutcome::SourceMissing
                 | TwoWayOutcome::DestinationNewer
                 | TwoWayOutcome::EqualTimestampConflict => TreeFileOutcome::Skipped,
@@ -914,6 +918,7 @@ where
         TwoWayOutcome::TimestampUpdated => OneWayOutcome::TimestampUpdated,
         TwoWayOutcome::SourceMissing => OneWayOutcome::SourceMissing,
         TwoWayOutcome::ChangedDuringSync => OneWayOutcome::ChangedDuringSync,
+        TwoWayOutcome::SkippedAccessPolicy => OneWayOutcome::SkippedAccessPolicy,
         _ => unreachable!("one-way sync never resolves two-way conflicts"),
     })
 }
@@ -957,6 +962,7 @@ where
         TwoWayOutcome::TimestampUpdated => TwoWayNewestOutcome::TimestampUpdated,
         TwoWayOutcome::SourceMissing => TwoWayNewestOutcome::SourceMissing,
         TwoWayOutcome::ChangedDuringSync => TwoWayNewestOutcome::ChangedDuringSync,
+        TwoWayOutcome::SkippedAccessPolicy => TwoWayNewestOutcome::SkippedAccessPolicy,
         TwoWayOutcome::DestinationNewer => TwoWayNewestOutcome::DestinationNewer,
         TwoWayOutcome::EqualTimestampConflict => TwoWayNewestOutcome::EqualTimestampConflict,
         _ => unreachable!("newest never creates conflict copies"),
@@ -973,15 +979,37 @@ fn emit_copy_activity<F>(
 ) where
     F: FnMut(FileActivity),
 {
-    if outcome == AtomicCopyOutcome::Copied {
+    if outcome == AtomicCopyOutcome::SkippedAccessPolicy {
+        on_activity(FileActivity {
+            message_key: "syncAccessPolicyWarning",
+            detail: relative_path.to_string_lossy().into_owned(),
+            file_path,
+            bytes: 0,
+            error_code: None,
+            diagnostic: None,
+        });
+    } else if matches!(
+        outcome,
+        AtomicCopyOutcome::Copied | AtomicCopyOutcome::CopiedWithCleanupWarning
+    ) {
         on_activity(FileActivity {
             message_key,
             detail: relative_path.to_string_lossy().into_owned(),
-            file_path,
+            file_path: file_path.clone(),
             bytes,
             error_code: None,
             diagnostic: None,
         });
+        if outcome == AtomicCopyOutcome::CopiedWithCleanupWarning {
+            on_activity(FileActivity {
+                message_key: "syncCleanupWarning",
+                detail: relative_path.to_string_lossy().into_owned(),
+                file_path,
+                bytes: 0,
+                error_code: None,
+                diagnostic: None,
+            });
+        }
     }
 }
 
@@ -1158,9 +1186,12 @@ fn reconcile_selected(
 
 fn map_atomic_outcome(outcome: AtomicCopyOutcome) -> io::Result<TwoWayOutcome> {
     match outcome {
-        AtomicCopyOutcome::Copied => Ok(TwoWayOutcome::Copied),
+        AtomicCopyOutcome::Copied | AtomicCopyOutcome::CopiedWithCleanupWarning => {
+            Ok(TwoWayOutcome::Copied)
+        }
         AtomicCopyOutcome::TimestampUpdated => Ok(TwoWayOutcome::TimestampUpdated),
         AtomicCopyOutcome::Changed => Ok(TwoWayOutcome::ChangedDuringSync),
+        AtomicCopyOutcome::SkippedAccessPolicy => Ok(TwoWayOutcome::SkippedAccessPolicy),
     }
 }
 

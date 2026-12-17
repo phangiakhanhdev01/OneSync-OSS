@@ -109,6 +109,8 @@ impl FileSnapshot {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AtomicCopyOutcome {
     Copied,
+    CopiedWithCleanupWarning,
+    SkippedAccessPolicy,
     TimestampUpdated,
     Changed,
 }
@@ -126,6 +128,8 @@ struct TemporaryFile {
     path: PathBuf,
     #[cfg(windows)]
     file: File,
+    #[cfg(windows)]
+    verified_access: Option<crate::file_boundary::FileAccessPolicy>,
     published: bool,
 }
 
@@ -230,6 +234,17 @@ pub fn copy_file_atomically(
         return Ok(AtomicCopyOutcome::Changed);
     }
     let (temporary, mut temporary_file) = create_temporary_file(parent)?;
+    #[cfg(windows)]
+    let temporary = {
+        let mut temporary = temporary;
+        if let Some(expected) = expected_destination
+            && let Err(outcome) =
+                publication::verify_empty_replacement(&mut temporary, &resolved, expected)
+        {
+            return Ok(outcome);
+        }
+        temporary
+    };
 
     let copied_bytes = copy(&mut &source_file, &mut temporary_file)?;
 
@@ -704,6 +719,7 @@ fn create_temporary_file(parent: &Path) -> io::Result<(TemporaryFile, File)> {
             Ok(file) => {
                 let temporary = TemporaryFile {
                     file,
+                    verified_access: None,
                     published: false,
                 };
                 let writer = temporary.file.try_clone()?;

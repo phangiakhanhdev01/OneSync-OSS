@@ -109,7 +109,9 @@ fn serve_for_playwright() {
             certificate_authority_pem: ca.certificate_pem.clone(),
             auth: Arc::new(Mutex::new(pairing)),
             download_slots: Arc::new(Semaphore::new(3)),
-            login_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_LOGIN_ATTEMPTS)),
+            password_verification_slots: Arc::new(Semaphore::new(
+                MAX_CONCURRENT_PASSWORD_VERIFICATIONS,
+            )),
             registration_slots: Arc::new(Semaphore::new(MAX_CONCURRENT_REGISTRATIONS)),
         });
         let handle = Handle::new();

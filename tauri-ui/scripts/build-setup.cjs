@@ -104,7 +104,11 @@ function buildSetup() {
   const build = spawnSync(process.execPath, args, {
     cwd: appDirectory,
     stdio: 'inherit',
-    env: { ...process.env, CARGO_TARGET_DIR: stagingDirectory },
+    env: {
+      ...process.env,
+      CARGO_TARGET_DIR: stagingDirectory,
+      ONESYNC_PACKAGE_MODE: 'setup',
+    },
   })
   if (build.error) throw build.error
   if (build.status !== 0) {

@@ -70,6 +70,33 @@ try {
   Assert-Rejected 'tampered executable' 'SHA-256 mismatch' {
     & $script -Source $source -Output (Join-Path $testRoot 'tampered') -Version $version
   }
+  $bytes[0] = $bytes[0] -bxor 1
+  [IO.File]::WriteAllBytes($binary, $bytes)
+  # Exercise the actual release-preparation entry point with benign files; do not
+  # allocate the installer in memory or depend on signing credentials/real binaries.
+  $setupFile = Join-Path $setup "$prefix-setup.exe"
+  $setupManifest = Join-Path $setup 'manifest.json'
+  $manifest = Get-Content -LiteralPath $setupManifest -Raw | ConvertFrom-Json
+  $entry = @($manifest.artifacts | Where-Object name -CEQ "$prefix-setup.exe")[0]
+  foreach ($size in @(128MB, (128MB + 1))) {
+    $stream = [IO.File]::OpenWrite($setupFile)
+    try { $stream.SetLength($size) } finally { $stream.Dispose() }
+    $entry.size = $size
+    $entry.sha256 = (Get-FileHash -LiteralPath $setupFile).Hash.ToLowerInvariant()
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $setupManifest
+    $limitOutput = Join-Path $testRoot "setup-$size"
+    if ($size -eq 128MB) {
+      & $script -Source $source -Output $limitOutput -Version $version
+      if ((Get-Item -LiteralPath (Join-Path $limitOutput "$prefix-setup.exe")).Length -ne $size) {
+        throw 'A Setup at the exact 128 MiB updater limit must be published intact.'
+      }
+    } else {
+      Assert-Rejected 'oversized Setup' '128 MiB' {
+        & $script -Source $source -Output $limitOutput -Version $version
+      }
+      if (Test-Path -LiteralPath $limitOutput) { throw 'Oversized Setup left partial release output.' }
+    }
+  }
   Write-Host 'Release asset fixture passed.'
 } finally {
   if (Test-Path -LiteralPath $testRoot) {

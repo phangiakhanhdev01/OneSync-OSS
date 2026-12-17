@@ -11,7 +11,7 @@ npm ci
 npm ci --prefix tauri-ui
 ```
 
-Root [package.json](../package.json) is the OneSync SemVer source. `tauri-ui/scripts/sync-product-version.cjs` copies the root version to `tauri.conf.json`, `Cargo.toml`, and `Cargo.lock` before packaging. English and Vietnamese release notes are read from [config/release-notes.json](../config/release-notes.json); [RELEASE_NOTES.md](../RELEASE_NOTES.md) is intentionally empty in the current beta checkout.
+Root [package.json](../package.json) is the OneSync SemVer source. `tauri-ui/scripts/sync-product-version.cjs` copies the root version to `tauri.conf.json`, `Cargo.toml`, and `Cargo.lock` before packaging. English and Vietnamese release notes are read from [config/release-notes.json](../config/release-notes.json); [RELEASE_NOTES.md](../RELEASE_NOTES.md) contains the human-readable release history.
 
 Use the root version scripts when changing a stable SemVer version. They intentionally reject prerelease versions: for a beta, update the root version and matching root lockfile metadata together, then update the bilingual release metadata and run `npm run version:sync --prefix tauri-ui`.
 
@@ -35,7 +35,7 @@ npm run test:tauri:rust
 npm run test:tauri:wdio
 ```
 
-`npm test` covers React components and build scripts. Cargo tests cover Rust unit/integration behavior. WDIO compiles and drives a debug app; none of these commands is a packaged-installer test.
+`npm test` covers React components and build scripts. Cargo tests cover Rust unit/integration behavior. The Windows quality workflow also compiles separate Setup and Portable test modes and runs the marker regression for each; the generic Cargo run skips those two mode-specific tests. WDIO compiles and drives a debug app; none of these commands is a packaged-installer test.
 
 ## Build Setup and Portable
 
@@ -60,7 +60,7 @@ dist/
     manifest.json
 ```
 
-Build scripts create a manifest with artifact sizes and SHA-256 hashes. Preserve previous output and local evidence. A hash verifies bytes, not publisher identity. Setup and Portable are unsigned by default; building from source does not require Authenticode. Local builds do not publish or enable automatic updates. The [public release workflow](RELEASING.md#configure-updater-signing-once) enables signed updater packages for Setup only. Updater signatures are separate from Authenticode. See the [release security policy](SECURITY-CHECKS.md#windows-packages).
+Build scripts create a manifest with artifact sizes and SHA-256 hashes. Preserve previous output and local evidence. A hash verifies bytes, not publisher identity. Setup and Portable are unsigned by default; building from source does not require Authenticode. Local builds do not publish or enable automatic updates. The [public release workflow](RELEASING.md#configure-updater-signing-once) enables signed updater packages for Setup only. Release preparation rejects Setup executables larger than 128 MiB, matching the updater's download limit. The limit does not apply to the Portable ZIP. Updater signatures are separate from Authenticode. See the [release security policy](SECURITY-CHECKS.md#windows-packages).
 
 Root build aliases target Tauri Setup and Portable packages. Obsolete runtime build scripts are not part of the active workspace.
 
@@ -74,4 +74,4 @@ For a direct folder handoff outside GitHub, run this on the build machine for ea
 Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/releases/<build-id>/manifest.json'
 ```
 
-Share each complete release folder over a trusted internal channel. Send the build ID and manifest SHA-256 separately over a trusted channel. On the receiving machine, run the same hash command against the received manifest. If it does not match the separately received value, stop. Once the manifest is trusted, compare the sizes and SHA-256 values of the actual files with their entries in the manifest before running them. Keep `OneSyncPortable.flag` beside the Portable EXE.
+Share each complete release folder over a trusted internal channel. Send the build ID and manifest SHA-256 separately over a trusted channel. On the receiving machine, run the same hash command against the received manifest. If it does not match the separately received value, stop. Once the manifest is trusted, compare the sizes and SHA-256 values of the actual files with their entries in the manifest before running them. Keep `OneSyncPortable.flag` beside the Portable EXE. If the marker is missing or unreadable, the Portable package stops before creating its window or opening application data. The Setup package ignores stray Portable markers. Setup and Portable use separate Windows single-instance identities and WebView2 profiles; one copy of each can run at the same time. The Portable build uses a separate Tauri identifier only for its runtime and leaves Setup migration and login startup unchanged. Keep Portable and Setup data in separate directory trees. Windows Portable refuses redirected folders in its data path and holds that path in place while running; exit Portable before moving its parent folder or ejecting the drive.

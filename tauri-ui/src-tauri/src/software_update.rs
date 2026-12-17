@@ -5,6 +5,8 @@ use std::{
     time::Duration,
 };
 
+use futures_util::{Stream, StreamExt};
+use reqwest::header::{ACCEPT, HeaderValue};
 use semver::Version;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Channel};
@@ -200,7 +202,7 @@ pub(crate) async fn check_software_update(
         })?;
 
     match updater.check().await {
-        Ok(Some(mut update)) => {
+        Ok(Some(update)) => {
             if update.download_url.as_str() != expected_setup_url(&update.version) {
                 return Err("update_check_failed");
             }
@@ -213,15 +215,11 @@ pub(crate) async fn check_software_update(
                     read_cached_installer(&path, &update.version, MAX_CACHED_INSTALLER_BYTES)
                         .is_ok_and(|bytes| update.verify(&bytes).is_ok());
                 if !cached {
-                    update.timeout = Some(Duration::from_secs(300));
-                    let bytes = download_installer(&update, &progress).await?;
-                    if bytes.len() as u64 > MAX_CACHED_INSTALLER_BYTES {
-                        return Err("update_download_failed");
-                    }
-                    write_cached_installer(&path, &update.version, &bytes).map_err(|error| {
-                        log::warn!("Unable to cache the OneSync installer: {error}");
-                        "update_cache_unavailable"
-                    })?;
+                    let response = request_installer(&update).await.map_err(download_error)?;
+                    cache_installer_response(&update, &path, response, |event| {
+                        let _ = progress.send(event);
+                    })
+                    .await?;
                 }
                 *offer = Some(update);
             }
@@ -262,32 +260,125 @@ fn download_percent(received: u64, total: Option<u64>) -> Option<u8> {
     Some((u128::from(received.min(total)) * 100 / u128::from(total)) as u8)
 }
 
-async fn download_installer(
-    update: &Update,
-    progress: &Channel<InstallProgress>,
-) -> Result<Vec<u8>, &'static str> {
-    let mut received = 0_u64;
-    let mut last_percent = None;
-    update
-        .download(
-            |chunk, total| {
-                received = received.saturating_add(chunk as u64);
-                if let Some(percent) = download_percent(received, total)
-                    && last_percent.is_none_or(|last| last < percent)
-                {
-                    last_percent = Some(percent);
-                    let _ = progress.send(InstallProgress::Downloading { percent });
-                }
-            },
-            || {
-                let _ = progress.send(InstallProgress::Verifying);
-            },
+async fn read_installer_stream<B: AsRef<[u8]>>(
+    body: impl Stream<Item = io::Result<B>>,
+    content_length: Option<u64>,
+    limit: usize,
+    mut on_received: impl FnMut(u64),
+) -> io::Result<Vec<u8>> {
+    let too_large = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "installer exceeds the size limit",
         )
+    };
+    if content_length.is_some_and(|length| length > limit as u64) {
+        return Err(too_large());
+    }
+
+    let mut body = std::pin::pin!(body);
+    let mut bytes = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk?;
+        let chunk = chunk.as_ref();
+        let new_len = bytes
+            .len()
+            .checked_add(chunk.len())
+            .filter(|&len| len <= limit)
+            .ok_or_else(too_large)?;
+        if new_len > bytes.capacity() {
+            let capacity = new_len.max(bytes.capacity().saturating_mul(2)).min(limit);
+            bytes
+                .try_reserve_exact(capacity - bytes.len())
+                .map_err(io::Error::other)?;
+        }
+        bytes.extend_from_slice(chunk);
+        on_received(new_len as u64);
+    }
+    Ok(bytes)
+}
+
+fn download_error(error: Error) -> &'static str {
+    log::warn!("Unable to download and verify the OneSync update: {error}");
+    "update_download_failed"
+}
+
+async fn request_installer(update: &Update) -> Result<reqwest::Response, Error> {
+    // The updater's own downloader has no size limit or fallible progress hook.
+    // Use the same HTTP client and updater metadata, but bound the stream before verification.
+    let mut headers = update.headers.clone();
+    headers
+        .entry(ACCEPT)
+        .or_insert(HeaderValue::from_static("application/octet-stream"));
+    let mut client = reqwest::Client::builder()
+        .https_only(true)
+        .user_agent(concat!("OneSync/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(300));
+    if update.no_proxy {
+        client = client.no_proxy();
+    } else if let Some(proxy) = &update.proxy {
+        client = client.proxy(reqwest::Proxy::all(proxy.as_str())?);
+    }
+    Ok(client
+        .build()?
+        .get(update.download_url.clone())
+        .headers(headers)
+        .send()
         .await
-        .map_err(|error| {
-            log::warn!("Unable to download and verify the OneSync update: {error}");
-            "update_download_failed"
-        })
+        .map_err(reqwest::Error::without_url)?)
+}
+
+async fn cache_installer_response(
+    update: &Update,
+    path: &Path,
+    response: reqwest::Response,
+    notify: impl FnMut(InstallProgress),
+) -> Result<(), &'static str> {
+    let bytes = verify_installer_response(update, response, notify)
+        .await
+        .map_err(download_error)?;
+    write_cached_installer(path, &update.version, &bytes).map_err(|error| {
+        log::warn!("Unable to cache the OneSync installer: {error}");
+        "update_cache_unavailable"
+    })
+}
+
+async fn verify_installer_response(
+    update: &Update,
+    response: reqwest::Response,
+    mut notify: impl FnMut(InstallProgress),
+) -> Result<Vec<u8>, Error> {
+    if !response.status().is_success() {
+        return Err(Error::Network(format!(
+            "installer download returned status {}",
+            response.status()
+        )));
+    }
+
+    let total = response.content_length();
+    let body = response
+        .bytes_stream()
+        .map(|chunk| chunk.map_err(|error| io::Error::other(error.without_url())));
+    let mut last_percent = None;
+    let bytes = read_installer_stream(
+        body,
+        total,
+        MAX_CACHED_INSTALLER_BYTES as usize,
+        |received| {
+            if let Some(percent) = download_percent(received, total)
+                && last_percent.is_none_or(|last| last < percent)
+            {
+                last_percent = Some(percent);
+                notify(InstallProgress::Downloading { percent });
+            }
+        },
+    )
+    .await?;
+
+    notify(InstallProgress::Verifying);
+    // Preserve Tauri's checks for the configured public key and signed version.
+    update.verify(&bytes)?;
+    Ok(bytes)
 }
 
 #[tauri::command]

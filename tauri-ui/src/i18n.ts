@@ -2,6 +2,40 @@ export type SupportedLocale = 'en' | 'vi'
 
 const translations: Record<SupportedLocale, Record<string, string>> = {
   en: {
+    'remote.logout_pending': 'Waiting for the host to confirm sign-out…',
+    'remote.logout_confirmed': 'The host confirmed sign-out for this session.',
+    'remote.logout_no_session':
+      'The host found no active session for this browser. Previous sessions were not verified.',
+    'remote.logout_unconfirmed': 'This tab is locked. The host has not confirmed sign-out.',
+    'remote.logout_check': 'Check sign-out',
+    'remote.password_change_busy':
+      'The host is busy verifying passwords. Wait a moment and try again.',
+    'remote.logout_revoke_help':
+      'To end all remote sessions from the host, open Remote access in OneSync Desktop Settings and select Revoke sessions.',
+    'remote.page_refresh_failed':
+      'Could not refresh this page. The information shown may be out of date.',
+    'profile.path_unverified':
+      'Reconnect the unavailable folder or pause the other running profile, then try again.',
+    'profile.data_overlap':
+      'Choose different folders. OneSync cannot sync its own application data.',
+    'setting.remote_pairing_failed':
+      'Could not refresh the pairing code. Check Remote access on the host.',
+    'setting.remote_revoke_failed':
+      'The host did not confirm revocation. Remote sessions may still be active.',
+    'setting.remote_account_status_failed': 'Could not read the remote account status.',
+    'history.activity_cleanup_warning':
+      'File copied; the previous version could not be cleaned up.',
+    'history.activity_access_policy_warning':
+      'File not replaced because OneSync could not verify matching Windows access permissions.',
+    'remote.mutation_unknown':
+      'The host did not confirm the result. Check the current state before trying again.',
+    'remote.password_session_pending':
+      'Your password was updated, but the session could not be refreshed.',
+    'remote.refresh_session': 'Refresh session',
+    'remote.session_capacity':
+      'The host has reached its session limit. Sign out of unused sessions or ask the administrator to revoke them.',
+    'remote.password_work_busy':
+      'The host is busy processing password requests. Wait a moment and try again.',
     'global.alerts_aria': 'Application alerts',
     'global.dismiss_alert': 'Dismiss alert',
     'global.network_title': 'Internet connection unavailable',
@@ -201,6 +235,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'profile.bulk_sync_failed': 'Some profiles could not be updated.',
     'profile.mode_one_way': 'One-way',
     'profile.mode_two_way': 'Two-way',
+    'profile.mode_one_way_overwrite':
+      'A file from the source can overwrite a file at the same path in the destination, even if the destination copy is newer.',
     'profile.mode_one_way_help':
       'Copy changes from the source folder to the destination. Deletions and empty folders are not copied.',
     'profile.mode_two_way_help':
@@ -312,6 +348,11 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'history.delete_selected': 'Review deletion',
     'history.delete_confirm_button': 'Delete history',
     'history.delete_success': 'Deleted {count} history events.',
+    'history.delete_legacy_retained':
+      'The legacy History file was kept because its full import could not be verified.',
+    'history.delete_legacy_outside_selection':
+      'The legacy History file was kept because some history events were outside this deletion.',
+    'history.delete_legacy_cleanup_failed': 'The legacy History file could not be removed.',
     'history.open_file_aria': 'Open file with the default app: {path}',
     'history.open_file_failed': 'File could not be opened.',
     'dialog.delete_profile': 'Delete {name}? Your folders, files, and sync history will stay.',
@@ -404,6 +445,14 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'setting.remote_access_certificate_download': 'Download OneSync root certificate',
     'setting.remote_access_sessions': 'Active browser sessions: {count}',
     'setting.remote_access_code_expiry': 'Pairing code expires at {time}.',
+    'setting.remote_access_status_failed':
+      'Could not verify Remote access status. The information shown may be out of date.',
+    'setting.remote_access_status_loading': 'Checking Remote access status…',
+    'setting.remote_access_saved_listener_off':
+      'Remote access is enabled in saved settings, but the listener is not running.',
+    'setting.remote_access_disable_saved': 'Turn off in saved settings',
+    'setting.remote_access_disable_failed':
+      'Could not turn off Remote access in saved settings. If it is still enabled there, Remote access can start again when OneSync opens.',
     'setting.remote_access_failed':
       'Could not turn on remote access. Check your connection and make sure port 443 is available, then try again.',
     'setting.launch_at_sign_in': 'Launch at sign-in',
@@ -525,6 +574,38 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'Check that both folders are available. Review the error, fix access or settings, then select Run now.',
   },
   vi: {
+    'remote.logout_pending': 'Đang chờ máy chủ xác nhận đăng xuất…',
+    'remote.logout_confirmed': 'Máy chủ đã xác nhận đăng xuất phiên này.',
+    'remote.logout_no_session':
+      'Máy chủ không tìm thấy phiên đang hoạt động trên trình duyệt này. Các phiên trước đó chưa được xác minh.',
+    'remote.logout_unconfirmed': 'Thẻ này đã khóa. Máy chủ chưa xác nhận đăng xuất.',
+    'remote.logout_check': 'Kiểm tra đăng xuất',
+    'remote.password_change_busy':
+      'Máy chủ đang bận xác minh mật khẩu. Hãy đợi một lát rồi thử lại.',
+    'remote.logout_revoke_help':
+      'Để kết thúc tất cả các phiên từ xa, trên máy chủ hãy mở Cài đặt > Truy cập từ xa trong OneSync và chọn Thu hồi phiên.',
+    'remote.page_refresh_failed':
+      'Không thể cập nhật trang này. Thông tin đang hiển thị có thể đã cũ.',
+    'profile.path_unverified':
+      'Hãy kết nối lại thư mục đang ngoại tuyến hoặc tạm dừng hồ sơ khác đang chạy, rồi thử lại.',
+    'profile.data_overlap':
+      'Hãy chọn thư mục khác. OneSync không thể đồng bộ thư mục dữ liệu của chính ứng dụng.',
+    'setting.remote_pairing_failed':
+      'Không thể làm mới mã ghép đôi. Hãy kiểm tra Truy cập từ xa trên máy chủ.',
+    'setting.remote_revoke_failed':
+      'Máy chủ chưa xác nhận thu hồi. Các phiên từ xa có thể vẫn hoạt động.',
+    'setting.remote_account_status_failed': 'Không đọc được trạng thái tài khoản từ xa.',
+    'history.activity_cleanup_warning': 'Đã ghi tệp mới nhưng chưa dọn được phiên bản cũ.',
+    'history.activity_access_policy_warning':
+      'Không thay tệp vì OneSync không thể xác minh quyền truy cập Windows giống nhau.',
+    'remote.mutation_unknown':
+      'Máy chủ chưa xác nhận kết quả. Hãy kiểm tra trạng thái hiện tại trước khi thử lại.',
+    'remote.password_session_pending': 'Mật khẩu đã được cập nhật nhưng chưa làm mới được phiên.',
+    'remote.refresh_session': 'Làm mới phiên',
+    'remote.session_capacity':
+      'Máy chủ đã đạt giới hạn phiên. Hãy đăng xuất khỏi các phiên không dùng hoặc nhờ quản trị viên thu hồi chúng.',
+    'remote.password_work_busy':
+      'Máy chủ đang bận xử lý yêu cầu mật khẩu. Hãy đợi một lát rồi thử lại.',
     'global.alerts_aria': 'Cảnh báo ứng dụng',
     'global.dismiss_alert': 'Đóng cảnh báo',
     'global.network_title': 'Không có kết nối Internet',
@@ -725,6 +806,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'profile.bulk_sync_failed': 'Không thể cập nhật một số hồ sơ.',
     'profile.mode_one_way': 'Một chiều',
     'profile.mode_two_way': 'Hai chiều',
+    'profile.mode_one_way_overwrite':
+      'Tệp từ thư mục nguồn có thể ghi đè tệp ở cùng đường dẫn trong thư mục đích, ngay cả khi bản ở thư mục đích mới hơn.',
     'profile.mode_one_way_help':
       'Sao chép thay đổi từ thư mục nguồn sang thư mục đích. Không đồng bộ thao tác xóa hoặc sao chép thư mục rỗng.',
     'profile.mode_two_way_help':
@@ -836,6 +919,11 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'history.delete_selected': 'Xem trước khi xóa',
     'history.delete_confirm_button': 'Xóa lịch sử',
     'history.delete_success': 'Đã xóa {count} sự kiện lịch sử.',
+    'history.delete_legacy_retained':
+      'Đã giữ lại tệp lịch sử cũ vì không thể xác minh rằng toàn bộ nội dung đã được nhập.',
+    'history.delete_legacy_outside_selection':
+      'Đã giữ lại tệp lịch sử cũ vì một số sự kiện không thuộc phạm vi xóa lần này.',
+    'history.delete_legacy_cleanup_failed': 'Không thể xóa tệp lịch sử cũ.',
     'history.open_file_aria': 'Mở tệp bằng ứng dụng mặc định: {path}',
     'history.open_file_failed': 'Không mở được tệp.',
     'dialog.delete_profile': 'Xóa hồ sơ {name}? Thư mục, tệp và lịch sử đồng bộ vẫn được giữ lại.',
@@ -928,6 +1016,14 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'setting.remote_access_certificate_download': 'Tải chứng chỉ CA gốc OneSync',
     'setting.remote_access_sessions': 'Phiên trình duyệt đang hoạt động: {count}',
     'setting.remote_access_code_expiry': 'Mã ghép đôi hết hạn lúc {time}.',
+    'setting.remote_access_status_failed':
+      'Không thể xác minh trạng thái truy cập từ xa. Thông tin đang hiển thị có thể đã cũ.',
+    'setting.remote_access_status_loading': 'Đang kiểm tra trạng thái truy cập từ xa…',
+    'setting.remote_access_saved_listener_off':
+      'Đã bật truy cập từ xa trong cài đặt, nhưng dịch vụ hiện không chạy.',
+    'setting.remote_access_disable_saved': 'Tắt trong cài đặt',
+    'setting.remote_access_disable_failed':
+      'Không thể tắt truy cập từ xa trong cài đặt. Nếu tùy chọn này vẫn bật, truy cập từ xa có thể tự khởi động lại khi mở OneSync.',
     'setting.remote_access_failed':
       'Không bật được truy cập từ xa. Kiểm tra kết nối mạng và cổng HTTPS 443 rồi thử lại.',
     'setting.launch_at_sign_in': 'Khởi chạy khi đăng nhập',
@@ -1071,6 +1167,8 @@ export function historyMessageKeys(locale: string | null | undefined, query: str
   return [
     ['copiedFile', 'history.activity_copied_file'],
     ['savedConflict', 'history.activity_saved_conflict'],
+    ['syncCleanupWarning', 'history.activity_cleanup_warning'],
+    ['syncAccessPolicyWarning', 'history.activity_access_policy_warning'],
     ['syncFileFailed', 'history.activity_sync_file_failed'],
     ['syncFolderFailed', 'history.activity_sync_folder_failed'],
     ['syncCompleted', 'history.activity_sync_completed'],

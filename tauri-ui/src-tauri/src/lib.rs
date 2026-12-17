@@ -12,8 +12,8 @@ mod tray;
 mod watch_inbox;
 
 use history_store::{
-    DashboardStats, HistoryDeletePreview, HistoryDeleteScope, HistoryFilters, HistoryPage,
-    HistoryQueryOptions, HistoryStore,
+    DashboardStats, HistoryDeletePreview, HistoryDeleteResult, HistoryDeleteScope, HistoryFilters,
+    HistoryPage, HistoryQueryOptions, HistoryStore,
 };
 use profile_watcher::run_profile_with_phases;
 #[cfg(test)]
@@ -23,7 +23,7 @@ use profile_watcher::{
 use setup_migration::migrate_previous_tauri_setup_data;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -38,7 +38,10 @@ use watch_inbox::{WatchInbox, WatchSignal};
 static NEXT_SETTINGS_IMPORT: AtomicU64 = AtomicU64::new(0);
 static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 static APPLICATION_PREFERENCES_LOCK: Mutex<()> = Mutex::new(());
+const PACKAGE_MODE: Option<&str> = option_env!("ONESYNC_PACKAGE_MODE");
 const PORTABLE_MARKER_FILE: &str = "OneSyncPortable.flag";
+const PORTABLE_MARKER_UNAVAILABLE: &str =
+    "OneSync Portable cannot read OneSyncPortable.flag. Keep the marker beside the executable.";
 const LEGACY_ELECTRON_DATA_DIRECTORY: &str = "onesync";
 const LEGACY_TAURI_DATA_DIRECTORY: &str = "com.onesync.desktop";
 const SHARED_DATA_DIRECTORY: &str = "OneSync";
@@ -60,32 +63,138 @@ fn starts_hidden(arguments: &[String]) -> bool {
 fn portable_directory_for(
     executable_path: &Path,
     test_portable_directory: Option<&Path>,
-) -> Option<PathBuf> {
-    test_portable_directory.map(Path::to_path_buf).or_else(|| {
-        executable_path
-            .parent()
-            .filter(|directory| directory.join(PORTABLE_MARKER_FILE).is_file())
-            .map(Path::to_path_buf)
-    })
+) -> std::io::Result<Option<PathBuf>> {
+    // Compiled into the artifact; a renamed executable or a missing sidecar
+    // must never let a packaged Portable process use Setup's data.
+    let requires_marker = PACKAGE_MODE == Some("portable");
+    if PACKAGE_MODE == Some("setup") {
+        return Ok(None);
+    }
+    if !requires_marker && let Some(directory) = test_portable_directory {
+        return Ok(Some(directory.to_path_buf()));
+    }
+    let Some(directory) = executable_path.parent() else {
+        return if requires_marker {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Portable executable must have a parent directory",
+            ))
+        } else {
+            Ok(None)
+        };
+    };
+    let marker = directory.join(PORTABLE_MARKER_FILE);
+    if requires_marker {
+        if !fs::symlink_metadata(&marker)?.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Portable marker must be a regular file",
+            ));
+        }
+        // A real marker is just the word "portable". Bound the read even for
+        // malformed files; never fall back to the installed state.
+        let mut contents = Vec::new();
+        fs::File::open(&marker)?
+            .take(11)
+            .read_to_end(&mut contents)?;
+        if !matches!(
+            contents.as_slice(),
+            b"portable" | b"portable\n" | b"portable\r\n"
+        ) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Portable marker is invalid",
+            ));
+        }
+        return Ok(Some(directory.to_path_buf()));
+    }
+    Ok(marker.is_file().then(|| directory.to_path_buf()))
 }
 
+#[cfg(test)]
 fn resolve_data_directory(
     setup_directory: &Path,
     executable_path: &Path,
     test_portable_directory: Option<&Path>,
 ) -> std::io::Result<PathBuf> {
-    let portable_directory = portable_directory_for(executable_path, test_portable_directory);
-    let Some(portable_directory) = portable_directory else {
-        return Ok(setup_directory.to_path_buf());
-    };
+    match portable_directory_for(executable_path, test_portable_directory)? {
+        Some(directory) => prepare_portable_data_directory(
+            &directory,
+            (PACKAGE_MODE == Some("portable")).then_some(setup_directory),
+        )
+        .map(|prepared| prepared.path),
+        None => Ok(setup_directory.to_path_buf()),
+    }
+}
+
+struct PortableDataDirectory {
+    path: PathBuf,
+    #[cfg(windows)]
+    _guard: Option<file_boundary::DirectoryGuard>,
+}
+
+fn installed_data_location(setup_directory: &Path) -> std::io::Result<PathBuf> {
+    match setup_directory.canonicalize() {
+        Ok(resolved) => Ok(resolved),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Only project the name under the real parent if the Setup leaf
+            // is genuinely absent, not a broken redirect or inaccessible.
+            match fs::symlink_metadata(setup_directory) {
+                Err(metadata_error) if metadata_error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(metadata_error) => return Err(metadata_error),
+                Ok(_) => return Err(error),
+            }
+            let (Some(parent), Some(name)) =
+                (setup_directory.parent(), setup_directory.file_name())
+            else {
+                return Err(std::io::ErrorKind::InvalidInput.into());
+            };
+            Ok(parent.canonicalize()?.join(name))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn prepare_portable_data_directory(
+    portable_directory: &Path,
+    setup_directory: Option<&Path>,
+) -> std::io::Result<PortableDataDirectory> {
     if !portable_directory.is_absolute() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "Portable executable directory must be absolute",
         ));
     }
-
     let data_directory = portable_directory.join("OneSyncData");
+    // The temporary guard stabilizes the parent across the native-data overlap
+    // check and the no-follow open/create of OneSyncData. Guard only packaged
+    // Portable; raw/debug builds retain their existing fixture behavior.
+    #[cfg(windows)]
+    let _parent_guard = setup_directory
+        .map(|_| file_boundary::guard_directory(portable_directory, None))
+        .transpose()?;
+    if let Some(setup_directory) = setup_directory {
+        let prospective = portable_directory.canonicalize()?.join("OneSyncData");
+        if paths_overlap(&prospective, &installed_data_location(setup_directory)?) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Portable and Setup cannot share or contain each other's data directory",
+            ));
+        }
+    }
+    #[cfg(windows)]
+    let guard = if setup_directory.is_some() {
+        // Pin only this Portable path chain; otherwise entry or ancestor
+        // redirection could invalidate the startup decision after the probe.
+        Some(file_boundary::guard_directory(
+            &data_directory,
+            Some(portable_directory),
+        )?)
+    } else {
+        fs::create_dir_all(&data_directory)?;
+        None
+    };
+    #[cfg(not(windows))]
     fs::create_dir_all(&data_directory)?;
     let probe_path = data_directory.join(format!(
         ".onesync-write-test-{}-{}.tmp",
@@ -97,7 +206,11 @@ fn resolve_data_directory(
         .create_new(true)
         .open(&probe_path)?;
     fs::remove_file(probe_path)?;
-    Ok(data_directory)
+    Ok(PortableDataDirectory {
+        path: data_directory,
+        #[cfg(windows)]
+        _guard: guard,
+    })
 }
 
 fn setup_data_directory(config_base_directory: &Path) -> PathBuf {
@@ -139,30 +252,42 @@ fn application_data_directory(
         std::env::var_os("ONESYNC_TEST_PORTABLE_EXECUTABLE_DIR").map(PathBuf::from);
     #[cfg(not(debug_assertions))]
     let test_portable_directory: Option<PathBuf> = None;
-    let is_portable =
-        portable_directory_for(&executable, test_portable_directory.as_deref()).is_some();
-    let (setup_directory, previous_tauri_directory) = if is_portable {
-        (PathBuf::new(), None)
-    } else {
-        let config_base_directory = app
-            .path()
-            .config_dir()
-            .map_err(|_| "app_data_unavailable".to_string())?;
-        let previous_tauri_directory = app
-            .path()
-            .app_data_dir()
-            .map_err(|_| "app_data_unavailable".to_string())?;
-        let setup_directory = setup_data_directory(&config_base_directory);
-        fs::create_dir_all(&setup_directory).map_err(|_| "app_data_unavailable".to_string())?;
-        (setup_directory, Some(previous_tauri_directory))
-    };
-    let data_directory = resolve_data_directory(
-        &setup_directory,
-        &executable,
-        test_portable_directory.as_deref(),
-    )
-    .map_err(|_| "app_data_unavailable".to_string())?;
-    Ok((data_directory, is_portable, previous_tauri_directory))
+    let portable_directory =
+        portable_directory_for(&executable, test_portable_directory.as_deref())
+            .map_err(|_| "portable_marker_unavailable".to_string())?;
+    if let Some(directory) = portable_directory {
+        let setup_directory = if PACKAGE_MODE == Some("portable") {
+            Some(setup_data_directory(
+                &app.path()
+                    .config_dir()
+                    .map_err(|_| "portable_data_unavailable".to_string())?,
+            ))
+        } else {
+            None
+        };
+        let prepared = prepare_portable_data_directory(&directory, setup_directory.as_deref())
+            .map_err(|error| {
+                log::warn!("Unable to prepare isolated Portable data: {error}");
+                "portable_data_unavailable".to_string()
+            })?;
+        let data_directory = prepared.path.clone();
+        // Retain the Portable guard until app shutdown, including while its
+        // watchers, settings and History still use the sidecar.
+        app.manage(prepared);
+        return Ok((data_directory, true, None));
+    }
+
+    let config_base_directory = app
+        .path()
+        .config_dir()
+        .map_err(|_| "app_data_unavailable".to_string())?;
+    let previous_tauri_directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "app_data_unavailable".to_string())?;
+    let setup_directory = setup_data_directory(&config_base_directory);
+    fs::create_dir_all(&setup_directory).map_err(|_| "app_data_unavailable".to_string())?;
+    Ok((setup_directory, false, Some(previous_tauri_directory)))
 }
 
 #[cfg(desktop)]
@@ -1240,6 +1365,22 @@ fn write_settings_document(directory: &Path, settings: &serde_json::Value) -> st
     Ok(())
 }
 
+fn canonical_profile_directory(path: &Path) -> std::io::Result<PathBuf> {
+    let directory = fs::canonicalize(path)?;
+    if fs::metadata(&directory)?.is_dir() {
+        Ok(directory)
+    } else {
+        Err(std::io::ErrorKind::NotADirectory.into())
+    }
+}
+
+fn profile_path_resolution_error(error: std::io::Error) -> std::io::Error {
+    match error.kind() {
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::NotConnected => error,
+        _ => std::io::Error::new(std::io::ErrorKind::NotConnected, error),
+    }
+}
+
 fn resolve_profile_path(path: &str) -> std::io::Result<PathBuf> {
     let path = Path::new(path);
     if !path.is_absolute() {
@@ -1248,8 +1389,10 @@ fn resolve_profile_path(path: &str) -> std::io::Result<PathBuf> {
             "profile paths must be absolute",
         ));
     }
-    if let Ok(resolved) = fs::canonicalize(path) {
-        return Ok(resolved);
+    match canonical_profile_directory(path) {
+        Ok(resolved) => return Ok(resolved),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
     if path
         .components()
@@ -1264,7 +1407,7 @@ fn resolve_profile_path(path: &str) -> std::io::Result<PathBuf> {
     let mut candidate = path.to_path_buf();
     let mut missing = Vec::new();
     loop {
-        match fs::canonicalize(&candidate) {
+        match canonical_profile_directory(&candidate) {
             Ok(mut resolved) => {
                 for component in missing.iter().rev() {
                     resolved.push(component);
@@ -1273,11 +1416,13 @@ fn resolve_profile_path(path: &str) -> std::io::Result<PathBuf> {
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let Some(name) = candidate.file_name() else {
-                    return Ok(path.to_path_buf());
+                    // The volume/share itself couldn't be resolved. A raw spelling
+                    // isn't evidence that this root is disjoint from another one.
+                    return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, error));
                 };
                 missing.push(name.to_os_string());
                 if !candidate.pop() {
-                    return Ok(path.to_path_buf());
+                    return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, error));
                 }
             }
             Err(error) => return Err(error),
@@ -1286,10 +1431,22 @@ fn resolve_profile_path(path: &str) -> std::io::Result<PathBuf> {
 }
 
 fn path_key(path: &Path) -> String {
-    path.to_string_lossy()
+    let path = path.components().collect::<PathBuf>();
+    let key = path
+        .to_string_lossy()
         .replace('/', "\\")
         .trim_end_matches('\\')
-        .to_lowercase()
+        .to_lowercase();
+    if let Some(unc) = key.strip_prefix("\\\\?\\unc\\") {
+        return format!("\\\\{unc}");
+    }
+    if let Some(disk) = key
+        .strip_prefix("\\\\?\\")
+        .filter(|suffix| suffix.as_bytes().get(1) == Some(&b':'))
+    {
+        return disk.to_string();
+    }
+    key
 }
 
 fn paths_overlap(first: &Path, second: &Path) -> bool {
@@ -1309,6 +1466,12 @@ const MAX_PROFILE_PATH_UTF16_UNITS: usize = 32_767;
 const MAX_PROFILE_PATTERN_CHARS: usize = 4_096;
 
 fn profile_value(draft: ProfileDraft, id: &str) -> std::io::Result<serde_json::Value> {
+    let profile = profile_value_for_save(draft, id)?;
+    validate_profile_root_configuration(&profile)?;
+    Ok(profile)
+}
+
+fn profile_value_for_save(draft: ProfileDraft, id: &str) -> std::io::Result<serde_json::Value> {
     let name = draft.name.trim();
     if name.is_empty()
         || name.encode_utf16().count() > MAX_PROFILE_NAME_UTF16_UNITS
@@ -1358,15 +1521,6 @@ fn profile_value(draft: ProfileDraft, id: &str) -> std::io::Result<serde_json::V
         ));
     }
 
-    let source = resolve_profile_path(&draft.source)?;
-    let destination = resolve_profile_path(&draft.destination)?;
-    if paths_overlap(&source, &destination) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "profile source and destination overlap",
-        ));
-    }
-
     Ok(serde_json::json!({
         "id": id,
         "name": name,
@@ -1385,10 +1539,90 @@ fn profile_value(draft: ProfileDraft, id: &str) -> std::io::Result<serde_json::V
     }))
 }
 
+fn validate_profile_root_configuration(
+    profile: &serde_json::Value,
+) -> std::io::Result<(PathBuf, PathBuf)> {
+    let source = resolve_profile_path(profile["source"].as_str().unwrap_or_default())
+        .map_err(profile_path_resolution_error)?;
+    let destination = resolve_profile_path(profile["destination"].as_str().unwrap_or_default())
+        .map_err(profile_path_resolution_error)?;
+    if paths_overlap(&source, &destination) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "profile source and destination overlap",
+        ));
+    }
+    Ok((source, destination))
+}
+
+struct ConfiguredProfileRoot<'a> {
+    lexical: Option<&'a Path>,
+    resolved: Option<PathBuf>,
+}
+
+impl<'a> ConfiguredProfileRoot<'a> {
+    fn from_value(profile: &'a serde_json::Value, field: &str) -> Option<Self> {
+        let root = profile.get(field)?;
+        if root.is_null() || root.as_str().is_some_and(|path| path.trim().is_empty()) {
+            return None;
+        }
+
+        let resolved = root
+            .as_str()
+            .and_then(|path| resolve_profile_path(path).ok());
+        let lexical = root.as_str().map(Path::new).filter(|path| {
+            path.is_absolute()
+                && !path
+                    .components()
+                    .any(|part| matches!(part, Component::ParentDir))
+        });
+        Some(Self { lexical, resolved })
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        if let (Some(first), Some(second)) = (&self.resolved, &other.resolved) {
+            return paths_overlap(first, second);
+        }
+        // A known identical or nested spelling still conflicts if a canonical
+        // comparison can't be made. Don't infer disjointness from this fallback.
+        self.lexical
+            .into_iter()
+            .chain(self.resolved.as_deref())
+            .any(|first| {
+                other
+                    .lexical
+                    .into_iter()
+                    .chain(other.resolved.as_deref())
+                    .any(|second| paths_overlap(first, second))
+            })
+    }
+}
+
+fn configured_profile_roots(
+    profile: &serde_json::Value,
+) -> impl Iterator<Item = (ConfiguredProfileRoot<'_>, bool)> {
+    let source_is_writable =
+        normalize_profile_mode(profile["mode"].as_str()) == ProfileMode::TwoWay;
+    [("source", source_is_writable), ("destination", true)]
+        .into_iter()
+        .filter_map(|(field, writable)| {
+            ConfiguredProfileRoot::from_value(profile, field).map(|root| (root, writable))
+        })
+}
+
 fn validate_profile_conflicts(
     settings: &serde_json::Value,
     next_profile: &serde_json::Value,
     ignored_id: Option<&str>,
+) -> std::io::Result<()> {
+    validate_profile_conflicts_with_active(settings, next_profile, ignored_id, &[])
+}
+
+fn validate_profile_conflicts_with_active(
+    settings: &serde_json::Value,
+    next_profile: &serde_json::Value,
+    ignored_id: Option<&str>,
+    active_profiles: &[String],
 ) -> std::io::Result<()> {
     let Some(profiles) = settings.get("syncs").and_then(serde_json::Value::as_array) else {
         if settings.get("syncs").is_some() {
@@ -1400,40 +1634,37 @@ fn validate_profile_conflicts(
         return Ok(());
     };
 
-    let source = resolve_profile_path(next_profile["source"].as_str().unwrap_or_default())?;
-    let destination =
-        resolve_profile_path(next_profile["destination"].as_str().unwrap_or_default())?;
-    let source_is_writable =
-        normalize_profile_mode(next_profile["mode"].as_str()) == ProfileMode::TwoWay;
+    let next_roots = configured_profile_roots(next_profile).collect::<Vec<_>>();
+    let mut active_root_unverified = false;
     for existing in profiles {
-        if ignored_id.is_some_and(|id| existing["id"].as_str() == Some(id)) {
+        let existing_id = existing["id"].as_str();
+        if ignored_id.is_some() && existing_id == ignored_id {
             continue;
         }
-        let Some(existing_source) = existing["source"].as_str() else {
-            continue;
-        };
-        let Some(existing_destination) = existing["destination"].as_str() else {
-            continue;
-        };
-        let (Ok(existing_source), Ok(existing_destination)) = (
-            resolve_profile_path(existing_source),
-            resolve_profile_path(existing_destination),
-        ) else {
-            continue;
-        };
-        let existing_source_is_writable =
-            normalize_profile_mode(existing["mode"].as_str()) == ProfileMode::TwoWay;
-        if paths_overlap(&destination, &existing_destination)
-            || paths_overlap(&destination, &existing_source)
-            || paths_overlap(&existing_destination, &source)
-            || ((source_is_writable || existing_source_is_writable)
-                && paths_overlap(&source, &existing_source))
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                "profile paths overlap another profile",
-            ));
+        let active =
+            existing_id.is_some_and(|id| active_profiles.iter().any(|active| active == id));
+        for (existing_root, existing_writable) in configured_profile_roots(existing) {
+            for (next_root, next_writable) in &next_roots {
+                if !(existing_writable || *next_writable) {
+                    continue;
+                }
+                if existing_root.overlaps(next_root) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::AlreadyExists,
+                        "profile paths overlap another profile",
+                    ));
+                }
+                if active && (existing_root.resolved.is_none() || next_root.resolved.is_none()) {
+                    active_root_unverified = true;
+                }
+            }
         }
+    }
+    if active_root_unverified {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "cannot verify a configured root of another active profile is disjoint",
+        ));
     }
     Ok(())
 }
@@ -1442,7 +1673,9 @@ fn create_profile_in_dir(directory: &Path, draft: ProfileDraft) -> std::io::Resu
     let _settings_write_guard = lock_settings_for_write();
     let mut settings = read_settings_document(directory)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let profile = profile_value(draft, &id)?;
+    let profile = profile_value_for_save(draft, &id)?;
+    let (source, destination) = validate_profile_root_configuration(&profile)?;
+    reject_profile_data_overlap(directory, &source, &destination)?;
     validate_profile_conflicts(&settings, &profile, None)?;
     if settings.get("syncs").is_none() {
         settings["syncs"] = serde_json::json!([]);
@@ -1497,8 +1730,20 @@ fn update_profile_in_dir(
         .ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "profile was not found")
         })?;
-    let mut updated_profile = profiles[index].clone();
-    let replacement = profile_value(draft, profile_id)?;
+    let old_profile = &profiles[index];
+    let replacement = profile_value_for_save(draft, profile_id)?;
+    let topology_changed = old_profile["source"] != replacement["source"]
+        || old_profile["destination"] != replacement["destination"]
+        || normalize_profile_mode(old_profile["mode"].as_str())
+            != normalize_profile_mode(replacement["mode"].as_str());
+    if topology_changed {
+        let (source, destination) = validate_profile_root_configuration(&replacement)?;
+        reject_profile_data_overlap(directory, &source, &destination)?;
+        validate_profile_conflicts(&settings, &replacement, Some(profile_id))?;
+    }
+    // Keeping the same paths and mode doesn't make an unavailable root claim
+    // a new location. Start still validates the actual roots before reserving.
+    let mut updated_profile = old_profile.clone();
     let Some(updated_object) = updated_profile.as_object_mut() else {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -1514,7 +1759,6 @@ fn update_profile_in_dir(
     for (key, value) in replacement_object {
         updated_object.insert(key.clone(), value.clone());
     }
-    validate_profile_conflicts(&settings, &updated_profile, Some(profile_id))?;
     settings["syncs"][index] = updated_profile.clone();
     write_settings_document(directory, &settings)?;
     profile_summary_from_value(&updated_profile)
@@ -1622,14 +1866,17 @@ fn record_file_activity(
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     let failed = activity.error_code.is_some();
-    let watcher_lost = activity.message_key == "watchLost";
+    let warning = matches!(
+        activity.message_key,
+        "watchLost" | "syncCleanupWarning" | "syncAccessPolicyWarning"
+    );
     let event = serde_json::json!({
         "eventId": uuid::Uuid::new_v4().to_string(),
         "time": time,
         "syncId": profile_id,
         "syncName": profile_name,
-        "level": if failed { "error" } else if watcher_lost { "warning" } else { "success" },
-        "operation": if failed || watcher_lost { "sync" } else { "copy" },
+        "level": if failed { "error" } else if warning { "warning" } else { "success" },
+        "operation": if failed || warning { "sync" } else { "copy" },
         "messageKey": activity.message_key,
         "detail": activity.detail,
         "filePath": activity.file_path.to_string_lossy(),
@@ -1709,9 +1956,50 @@ fn record_settings_recovery(directory: &Path, backup_path: &str) -> rusqlite::Re
     Ok(())
 }
 
+#[derive(Debug)]
+struct ProfileDataOverlap;
+
+impl std::fmt::Display for ProfileDataOverlap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("profile roots must be disjoint from OneSync's live data folder")
+    }
+}
+
+impl std::error::Error for ProfileDataOverlap {}
+
+fn reject_profile_data_overlap(
+    directory: &Path,
+    resolved_source: &Path,
+    resolved_destination: &Path,
+) -> std::io::Result<()> {
+    let canonical_directory = fs::canonicalize(directory)?;
+    if [resolved_source, resolved_destination]
+        .into_iter()
+        .any(|root| paths_overlap(root, &canonical_directory))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            ProfileDataOverlap,
+        ));
+    }
+    Ok(())
+}
+
+fn check_profile_data_boundary(
+    directory: &Path,
+    source: &Path,
+    destination: &Path,
+) -> std::io::Result<()> {
+    let source = canonical_profile_directory(source).map_err(profile_path_resolution_error)?;
+    let destination =
+        canonical_profile_directory(destination).map_err(profile_path_resolution_error)?;
+    reject_profile_data_overlap(directory, &source, &destination)
+}
+
 fn validate_profile_for_start(
     directory: &Path,
     profile_id: &str,
+    active_profiles: &[String],
 ) -> std::io::Result<LegacyProfile> {
     let settings = read_settings_document(directory)?;
     let profile = settings
@@ -1744,7 +2032,21 @@ fn validate_profile_for_start(
         },
         profile_id,
     )?;
-    validate_profile_conflicts(&settings, &validated_profile, Some(profile_id))?;
+    validate_profile_conflicts_with_active(
+        &settings,
+        &validated_profile,
+        Some(profile_id),
+        active_profiles,
+    )?;
+    check_profile_data_boundary(
+        directory,
+        Path::new(validated_profile["source"].as_str().unwrap_or_default()),
+        Path::new(
+            validated_profile["destination"]
+                .as_str()
+                .unwrap_or_default(),
+        ),
+    )?;
     serde_json::from_value(validated_profile)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
@@ -1764,8 +2066,11 @@ fn begin_validated_sync_run(
     if registry.is_running(profile_id) {
         return Err("sync_already_running".to_string());
     }
-    let profile =
-        validate_profile_for_start(directory, profile_id).map_err(profile_command_error)?;
+    // While the settings lock is held, new starts and saved-path edits can't
+    // race this check. Stopping runs remain active until the worker has drained.
+    let active_profiles = registry.active_profile_ids();
+    let profile = validate_profile_for_start(directory, profile_id, &active_profiles)
+        .map_err(profile_command_error)?;
     let cancellation = registry
         .begin(profile_id)
         .map_err(|_| "sync_already_running".to_string())?;
@@ -2132,11 +2437,18 @@ fn open_path_error(error: impl std::fmt::Display) -> String {
 
 fn profile_command_error(error: std::io::Error) -> String {
     log::error!("Unable to update OneSync profile: {error}");
+    if error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<ProfileDataOverlap>())
+    {
+        return "profile_data_overlap".to_string();
+    }
     match error.kind() {
         std::io::ErrorKind::NotFound => "profile_not_found".to_string(),
         std::io::ErrorKind::InvalidInput => "profile_invalid".to_string(),
         std::io::ErrorKind::InvalidData => "settings_invalid".to_string(),
         std::io::ErrorKind::AlreadyExists => "profile_path_conflict".to_string(),
+        std::io::ErrorKind::NotConnected => "profile_path_unverified".to_string(),
         std::io::ErrorKind::WouldBlock => "profile_running".to_string(),
         _ => "profile_save_failed".to_string(),
     }
@@ -2364,8 +2676,96 @@ where
     )
 }
 
+fn verify_portable_startup() -> std::io::Result<()> {
+    if PACKAGE_MODE == Some("portable") {
+        portable_directory_for(&std::env::current_exe()?, None)?;
+    }
+    Ok(())
+}
+
+#[cfg(all(desktop, windows))]
+fn same_activation_executable(running: &Path, requested: Option<&std::ffi::OsStr>) -> bool {
+    // argv[0] is display/activation metadata, not a trusted file to open. A
+    // relative name (including a PATH lookup) or alias cannot prove identity.
+    requested.is_some_and(|requested| {
+        let requested = Path::new(requested);
+        running.is_absolute() && requested.is_absolute() && requested == running
+    })
+}
+
+#[cfg(all(desktop, windows))]
+fn warn_about_unmatched_instance() {
+    // The plugin delivers the request synchronously. Never block Explorer
+    // on a warning dialog or open an unverified copy's data directory.
+    static SHOWING: AtomicBool = AtomicBool::new(false);
+    if SHOWING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if thread::Builder::new()
+        .name("onesync-activation".into())
+        .spawn(|| {
+            show_startup_error(
+                concat!(
+                    "The requested copy could not be matched to the running OneSync. ",
+                    "Quit OneSync from the tray before opening another copy.\n\n",
+                    "Không xác định được đây là cùng một bản OneSync. ",
+                    "Hãy thoát OneSync từ khay hệ thống trước khi mở bản khác.",
+                ),
+                "OneSync",
+            );
+            SHOWING.store(false, Ordering::Release);
+        })
+        .is_err()
+    {
+        SHOWING.store(false, Ordering::Release);
+        log::warn!("Unable to display the single-instance location warning");
+    }
+}
+
+#[cfg(windows)]
+fn show_startup_error(message: &str, title: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<_>>()
+    };
+    let message = wide(message);
+    let title = wide(title);
+    // SAFETY: both UTF-16 strings are null terminated and live for the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        )
+    };
+}
+
+#[cfg(not(windows))]
+fn show_startup_error(message: &str, title: &str) {
+    eprintln!("{title}: {message}");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The configured WebView can initialize before Tauri's setup callback.
+    if verify_portable_startup().is_err() {
+        show_startup_error(PORTABLE_MARKER_UNAVAILABLE, "Data folder unavailable");
+        std::process::exit(1);
+    }
+    let context = tauri::generate_context!();
+    // Check the fully resolved configuration, including platform config, before
+    // Tauri takes an instance lock or creates a WebView for the wrong package.
+    if context.config().identifier != env!("ONESYNC_EXPECTED_IDENTIFIER") {
+        show_startup_error(
+            "This OneSync build does not match its package type. Use an intact Setup or Portable package.",
+            "Invalid OneSync package",
+        );
+        std::process::exit(1);
+    }
     let mut builder = tauri::Builder::default();
     #[cfg(feature = "wdio-test")]
     {
@@ -2373,20 +2773,28 @@ pub fn run() {
     }
     #[cfg(desktop)]
     {
-        builder = builder
-            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            }))
-            .plugin(
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _| {
+            #[cfg(windows)]
+            if !std::env::current_exe().is_ok_and(|current| {
+                same_activation_executable(&current, _args.first().map(std::ffi::OsStr::new))
+            }) {
+                warn_about_unmatched_instance();
+                return;
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+        if PACKAGE_MODE != Some("portable") {
+            builder = builder.plugin(
                 tauri_plugin_autostart::Builder::new()
                     .arg("--hidden")
                     .app_name("OneSync")
                     .build(),
             );
+        }
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     let builder = builder
@@ -2412,9 +2820,16 @@ pub fn run() {
             let (data_directory, is_portable, previous_tauri_directory) =
                 match application_data_directory(app.handle()) {
                     Ok(paths) => paths,
-                    Err(_) => {
+                    Err(error) => {
+                        let message = match error.as_str() {
+                            "portable_marker_unavailable" => PORTABLE_MARKER_UNAVAILABLE,
+                            "portable_data_unavailable" => {
+                                "OneSync Portable cannot safely open OneSyncData. Use a writable path without folder redirects and keep it separate from Setup data."
+                            }
+                            _ => "OneSync cannot access its data folder.",
+                        };
                         app.dialog()
-                            .message("OneSync cannot access its data folder. Make sure the Portable folder is writable.")
+                            .message(message)
                             .title("Data folder unavailable")
                             .kind(MessageDialogKind::Error)
                             .blocking_show();
@@ -2452,6 +2867,8 @@ pub fn run() {
                         if summary.profiles_imported > 0
                             || summary.profiles_skipped_conflict > 0
                             || summary.history_events_imported > 0
+                            || summary.history_json_incomplete
+                            || summary.history_sqlite_incomplete
                         {
                             log::info!(
                                 "Previous Tauri data migration: {} profiles imported, {} profiles kept in the previous data folder due to path conflicts, {} History events imported",
@@ -2621,7 +3038,7 @@ pub fn run() {
             run_sync_profile,
             stop_sync_profile,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
@@ -3129,7 +3546,7 @@ async fn preview_history_deletion(
 async fn delete_history(
     data_directory: tauri::State<'_, ApplicationDataDirectory>,
     preview: HistoryDeletePreview,
-) -> Result<usize, String> {
+) -> Result<HistoryDeleteResult, String> {
     let directory = data_directory.0.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut store = HistoryStore::open(
@@ -3550,7 +3967,7 @@ mod tests {
                 ],
             })
             .unwrap();
-        assert_eq!(history.delete_scope(&preview).unwrap(), 1);
+        assert_eq!(history.delete_scope(&preview).unwrap().deleted, 1);
         drop(history);
 
         let after_delete = super::dashboard_stats_from_history_directory(&directory).unwrap();
@@ -3589,15 +4006,113 @@ mod tests {
         let setup_data = dir.join("setup-data");
         fs::write(&executable, b"fixture").unwrap();
 
-        let setup_root = super::resolve_data_directory(&setup_data, &executable, None).unwrap();
-        assert_eq!(setup_root, setup_data);
+        if option_env!("ONESYNC_PACKAGE_MODE") != Some("portable") {
+            let setup_root = super::resolve_data_directory(&setup_data, &executable, None).unwrap();
+            assert_eq!(setup_root, setup_data);
+        }
 
         fs::write(marker, b"portable").unwrap();
-        let portable_root = super::resolve_data_directory(&setup_data, &executable, None).unwrap();
+        let detected_root = super::resolve_data_directory(&setup_data, &executable, None).unwrap();
 
-        assert_eq!(portable_root, dir.join("OneSyncData"));
-        assert!(portable_root.is_dir());
+        if option_env!("ONESYNC_PACKAGE_MODE") == Some("setup") {
+            assert_eq!(detected_root, setup_data);
+        } else {
+            assert_eq!(detected_root, dir.join("OneSyncData"));
+            assert!(detected_root.is_dir());
+        }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(all(desktop, windows))]
+    #[test]
+    fn activation_focuses_only_the_requested_copy() {
+        let current = std::path::Path::new(r"C:\Apps\Setup\OneSync.exe");
+        assert!(super::same_activation_executable(
+            current,
+            Some(current.as_os_str())
+        ));
+        for other in [
+            r"C:\Portable\OneSync.exe",
+            "OneSync.exe",
+            "",
+            r"..\Setup\OneSync.exe",
+        ] {
+            assert!(!super::same_activation_executable(
+                current,
+                Some(std::ffi::OsStr::new(other))
+            ));
+        }
+        assert!(!super::same_activation_executable(current, None));
+    }
+
+    #[test]
+    #[ignore = "requires compilation with ONESYNC_PACKAGE_MODE=setup"]
+    fn setup_package_ignores_a_stray_portable_marker() {
+        assert_eq!(option_env!("ONESYNC_PACKAGE_MODE"), Some("setup"));
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        assert_eq!(context.config().identifier, "com.onesync.desktop");
+        let root = temp_settings_dir();
+        let executable = root.join("OneSync.exe");
+        let setup = root.join("setup-data");
+        fs::write(&executable, b"fixture").unwrap();
+        fs::write(root.join("OneSyncPortable.flag"), b"portable").unwrap();
+        let detected = super::resolve_data_directory(&setup, &executable, None).unwrap();
+
+        assert_eq!(detected, setup);
+        assert!(!root.join("OneSyncData").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires compilation with ONESYNC_PACKAGE_MODE=portable"]
+    fn portable_package_requires_marker_even_when_renamed_like_setup() {
+        assert_eq!(option_env!("ONESYNC_PACKAGE_MODE"), Some("portable"));
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        assert_eq!(context.config().identifier, "com.onesync.portable");
+        let root = temp_settings_dir();
+        let executable = root.join("OneSync.exe");
+        let setup = root.join("setup-data");
+        fs::write(&executable, b"fixture").unwrap();
+
+        assert!(super::resolve_data_directory(&setup, &executable, None).is_err());
+        assert!(!root.join("OneSyncData").exists());
+        fs::create_dir(root.join("OneSyncPortable.flag")).unwrap();
+        assert!(super::resolve_data_directory(&setup, &executable, None).is_err());
+        fs::remove_dir(root.join("OneSyncPortable.flag")).unwrap();
+
+        for malformed in [b"".as_slice(), b"setup", b"portable\nextra"] {
+            fs::write(root.join("OneSyncPortable.flag"), malformed).unwrap();
+            assert!(super::resolve_data_directory(&setup, &executable, None).is_err());
+            assert!(!root.join("OneSyncData").exists());
+        }
+
+        fs::write(root.join("OneSyncPortable.flag"), b"portable").unwrap();
+        let detected = super::resolve_data_directory(&setup, &executable, None).unwrap();
+        assert_eq!(detected, root.join("OneSyncData"));
+        assert!(!setup.exists());
+        // Real settings writes must still work while the Portable path is pinned.
+        let live = super::prepare_portable_data_directory(&root, Some(&setup)).unwrap();
+        let settings = serde_json::json!({"syncs": [], "theme": "dark"});
+        super::write_settings_document(&live.path, &settings).unwrap();
+        assert_eq!(
+            super::read_settings_document(&live.path).unwrap()["theme"],
+            "dark"
+        );
+        assert!(!setup.exists());
+        drop(live);
+        // Neither packaging mode may start with its native data inside the other.
+        fs::create_dir(&setup).unwrap();
+        let nested = setup.join("portable-copy");
+        fs::create_dir(&nested).unwrap();
+        let nested_executable = nested.join("OneSync.exe");
+        fs::write(&nested_executable, b"fixture").unwrap();
+        fs::write(nested.join("OneSyncPortable.flag"), b"portable").unwrap();
+        assert!(super::resolve_data_directory(&setup, &nested_executable, None).is_err());
+        assert!(!nested.join("OneSyncData").exists());
+
+        let setup_inside_portable = root.join("OneSyncData").join("OneSync");
+        assert!(super::resolve_data_directory(&setup_inside_portable, &executable, None).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -3611,7 +4126,11 @@ mod tests {
 
         let result = super::resolve_data_directory(&setup_data, &executable, None);
 
-        assert!(result.is_err());
+        if option_env!("ONESYNC_PACKAGE_MODE") == Some("setup") {
+            assert_eq!(result.unwrap(), setup_data);
+        } else {
+            assert!(result.is_err());
+        }
         assert!(!setup_data.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -4345,7 +4864,9 @@ mod tests {
 
     #[test]
     fn mixed_settings_and_profile_writes_preserve_all_fields_after_reopen() {
-        let directory = temp_settings_dir();
+        let workspace = temp_settings_dir();
+        let directory = workspace.join("app-data");
+        fs::create_dir(&directory).unwrap();
         fs::write(
             super::settings_file_path_for_dir(&directory),
             r#"{"customPreference":"keep","syncs":[]}"#,
@@ -4354,8 +4875,8 @@ mod tests {
 
         let profile_roots = (0..40)
             .map(|index| {
-                let source = directory.join(format!("sources/source-{index}"));
-                let destination = directory.join(format!("destinations/destination-{index}"));
+                let source = workspace.join(format!("sources/source-{index}"));
+                let destination = workspace.join(format!("destinations/destination-{index}"));
                 fs::create_dir_all(&source).unwrap();
                 fs::create_dir_all(&destination).unwrap();
                 (source, destination)
@@ -4449,19 +4970,21 @@ mod tests {
             40
         );
 
-        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
     fn concurrent_profile_deletion_and_settings_updates_preserve_both_results() {
-        let directory = temp_settings_dir();
+        let workspace = temp_settings_dir();
+        let directory = workspace.join("app-data");
+        fs::create_dir(&directory).unwrap();
         fs::write(
             super::settings_file_path_for_dir(&directory),
             r#"{"customPreference":"keep","syncs":[]}"#,
         )
         .unwrap();
-        let source = directory.join("source");
-        let destination = directory.join("destination");
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         let profile = super::create_profile_in_dir(
@@ -4513,19 +5036,21 @@ mod tests {
             0
         );
 
-        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
     fn concurrent_profile_update_and_preference_changes_preserve_both_results() {
-        let directory = temp_settings_dir();
+        let workspace = temp_settings_dir();
+        let directory = workspace.join("app-data");
+        fs::create_dir(&directory).unwrap();
         fs::write(
             super::settings_file_path_for_dir(&directory),
             r#"{"theme":"light","syncs":[]}"#,
         )
         .unwrap();
-        let source = directory.join("source");
-        let destination = directory.join("destination");
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         let profile = super::create_profile_in_dir(
@@ -4584,7 +5109,7 @@ mod tests {
         );
         assert!(matches!(saved["theme"].as_str(), Some("dark" | "light")));
 
-        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
@@ -4698,9 +5223,11 @@ mod tests {
 
     #[test]
     fn creating_profile_preserves_unknown_settings_and_full_sync_options() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         fs::write(
@@ -4739,15 +5266,17 @@ mod tests {
         assert_eq!(saved["syncs"][0]["includeSubfolders"], false);
         assert_eq!(saved["syncs"][0]["maxFileSizeMB"], 4.5);
         assert_eq!(saved["syncs"][0]["maxConcurrentFiles"], 4);
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
     }
 
     #[test]
     fn profile_creation_rejects_overlapping_destinations_without_writing() {
-        let dir = temp_settings_dir();
-        let source_one = dir.join("source-one");
-        let source_two = dir.join("source-two");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source_one = workspace.join("source-one");
+        let source_two = workspace.join("source-two");
+        let destination = workspace.join("destination");
         let nested_destination = destination.join("nested");
         fs::create_dir_all(&source_one).unwrap();
         fs::create_dir_all(&source_two).unwrap();
@@ -4768,18 +5297,234 @@ mod tests {
             std::io::ErrorKind::AlreadyExists
         );
         assert_eq!(saved["syncs"].as_array().unwrap().len(), 1);
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
+    }
+
+    #[test]
+    fn disabled_auto_start_can_be_saved_while_a_profile_root_is_unavailable() {
+        let root = temp_settings_dir();
+        let data = root.join("app-data");
+        fs::create_dir(&data).unwrap();
+        let source = root.join("source");
+        fs::create_dir(&source).unwrap();
+        let unavailable = root.join("not-a-directory");
+        fs::write(&unavailable, b"fixture").unwrap();
+        let destination = unavailable.join("sync-root");
+        super::write_settings_document(
+            &data,
+            &serde_json::json!({"syncs":[ {
+                "id": "offline", "name": "Old", "source": source,
+                "destination": destination, "mode": "one-way", "autoStart": true,
+            }]}),
+        )
+        .unwrap();
+        let registry = SyncRunRegistry::default();
+        let draft = profile_draft("Renamed", &source, &destination);
+        let saved = super::update_profile_in_dir(&data, "offline", draft, &registry).unwrap();
+        assert_eq!(saved.name, "Renamed");
+        assert!(!saved.auto_start);
+        assert_eq!(Path::new(&saved.destination), destination);
+        let mut new_topology = profile_draft("Renamed", &source, &destination);
+        new_topology.mode = super::ProfileMode::TwoWay;
+        let refused =
+            super::update_profile_in_dir(&data, "offline", new_topology, &registry).unwrap_err();
+        assert_eq!(
+            super::profile_command_error(refused),
+            "profile_path_unverified"
+        );
+        let blocked = super::begin_validated_sync_run(&data, "offline", &registry).unwrap_err();
+        assert_eq!(blocked, "profile_path_unverified");
+        assert!(!registry.is_running("offline"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_rejects_live_data_overlap_but_allows_a_missing_disjoint_root() {
+        let workspace = temp_settings_dir();
+        let data = workspace.join("app-data");
+        fs::create_dir(&data).unwrap();
+        let source = workspace.join("source");
+        let missing_disjoint = workspace.join("future-folder");
+        let new_profile =
+            super::create_profile_in_dir(&data, profile_draft("New", &source, &missing_disjoint))
+                .unwrap();
+        let unsafe_create = super::create_profile_in_dir(
+            &data,
+            profile_draft("Overlapping", &source, &data.join("future-folder")),
+        )
+        .unwrap_err();
+        let unsafe_edit = super::update_profile_in_dir(
+            &data,
+            &new_profile.id,
+            profile_draft("Overlapping", &data.join("history"), &missing_disjoint),
+            &SyncRunRegistry::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            super::profile_command_error(unsafe_create),
+            "profile_data_overlap"
+        );
+        assert_eq!(
+            super::profile_command_error(unsafe_edit),
+            "profile_data_overlap"
+        );
+        assert_eq!(
+            super::read_settings_document(&data).unwrap()["syncs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn profile_containing_app_data_never_reserves_a_run() {
+        let root = temp_settings_dir();
+        let source = root.join("source");
+        let destination = root.join("destination");
+        let data = destination.join("app-data");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        // Older settings can already contain an overlapping root.
+        let profile =
+            super::profile_value(profile_draft("Copy", &source, &destination), "legacy").unwrap();
+        super::write_settings_document(&data, &serde_json::json!({"syncs": [profile]})).unwrap();
+        let registry = SyncRunRegistry::default();
+
+        let error = super::begin_validated_sync_run(&data, "legacy", &registry).unwrap_err();
+        assert_eq!(error, "profile_data_overlap");
+        assert!(!registry.is_running("legacy"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reconciliation_checks_data_overlap_before_a_direction_can_scan_or_write() {
+        let workspace = temp_settings_dir();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
+        let data = source.join("app-data");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&destination).unwrap();
+        let source = source.to_string_lossy();
+        let destination = destination.to_string_lossy();
+        let options = super::sync::TreeReconcileOptions {
+            include_subfolders: true,
+            include_hidden: true,
+            max_file_size_bytes: None,
+            batch_size: 1,
+            max_concurrent_files: 1,
+            exclusions: vec![],
+            include_patterns: vec![],
+            cancellation: None,
+        };
+        for (source, destination) in [(&source, &destination), (&destination, &source)] {
+            let plan = super::ProfileReconcilePlan {
+                data_directory: Some(&data),
+                source,
+                destination,
+                mode: super::ProfileMode::TwoWay,
+                comparison_mode: super::sync::ComparisonMode::Content,
+                conflict_policy: super::sync::ConflictPolicy::Newest,
+                options: &options,
+            };
+            let error = plan
+                .reconcile(
+                    &super::sync::ScanScope::All,
+                    &mut |_| panic!("protected profile must not report file activity"),
+                    &mut |_| panic!("protected profile must not traverse sync roots"),
+                )
+                .unwrap_err();
+            assert_eq!(super::profile_command_error(error), "profile_data_overlap");
+        }
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn saved_unverified_root_does_not_block_a_disjoint_stopped_profile() {
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(workspace.join("target-two")).unwrap();
+        fs::create_dir(workspace.join("source-two")).unwrap();
+        let existing = serde_json::json!({"syncs": [{
+            "id": "existing",
+            "source": workspace.join("source-one"),
+            "destination": "unresolved-relative-folder",
+            "mode": "one-way"
+        }]});
+        super::write_settings_document(&dir, &existing).unwrap();
+        let draft = profile_draft(
+            "New",
+            &workspace.join("source-two"),
+            &workspace.join("target-two"),
+        );
+        let profile = super::create_profile_in_dir(&dir, draft).unwrap();
+        let registry = SyncRunRegistry::default();
+        assert!(super::begin_validated_sync_run(&dir, &profile.id, &registry).is_ok());
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn active_unverified_root_prevents_a_new_run_reservation() {
+        let dir = temp_settings_dir();
+        let settings = serde_json::json!({"syncs": [
+            {
+                "id": "existing",
+                "source": dir.join("source-one"),
+                "destination": "unresolved-relative-folder",
+                "mode": "one-way"
+            },
+            {
+                "id": "next",
+                "name": "New",
+                "source": dir.join("source-two"),
+                "destination": dir.join("target-two"),
+                "mode": "one-way"
+            }
+        ]});
+        super::write_settings_document(&dir, &settings).unwrap();
+        let registry = SyncRunRegistry::default();
+        let _existing = registry.begin("existing").unwrap();
+        let blocked = super::begin_validated_sync_run(&dir, "next", &registry);
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(blocked.unwrap_err(), "profile_path_unverified");
+        assert!(!registry.is_running("next"));
+    }
+
+    #[test]
+    fn known_destination_is_checked_even_without_a_resolvable_source() {
+        let dir = temp_settings_dir();
+        let destination = dir.join("target");
+        let settings = serde_json::json!({"syncs": [{
+            "id": "existing",
+            "source": "unresolved-relative-folder",
+            "destination": destination,
+            "mode": "one-way"
+        }]});
+        let draft = profile_draft("New", &dir.join("source"), &destination.join("nested"));
+        let next = super::profile_value(draft, "next").unwrap();
+
+        let conflicted = super::validate_profile_conflicts(&settings, &next, None);
+        let self_edit = super::validate_profile_conflicts(&settings, &next, Some("existing"));
+        fs::remove_dir_all(dir).unwrap();
+        let error = conflicted.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(error.to_string(), "profile paths overlap another profile");
+        assert!(self_edit.is_ok());
     }
 
     #[test]
     fn profile_creation_prevents_either_two_way_profile_from_writing_into_shared_source() {
         for first_is_two_way in [false, true] {
-            let dir = temp_settings_dir();
-            let source = dir.join("source");
+            let workspace = temp_settings_dir();
+            let dir = workspace.join("app-data");
+            fs::create_dir(&dir).unwrap();
+            let source = workspace.join("source");
             let nested_source = source.join("nested");
             fs::create_dir_all(&nested_source).unwrap();
-            let mut first = profile_draft("First", &source, &dir.join("target-one"));
-            let mut second = profile_draft("Second", &nested_source, &dir.join("target-two"));
+            let mut first = profile_draft("First", &source, &workspace.join("target-one"));
+            let mut second = profile_draft("Second", &nested_source, &workspace.join("target-two"));
             if first_is_two_way {
                 first.mode = super::ProfileMode::TwoWay;
             } else {
@@ -4787,7 +5532,7 @@ mod tests {
             }
             super::create_profile_in_dir(&dir, first).unwrap();
             let result = super::create_profile_in_dir(&dir, second);
-            fs::remove_dir_all(dir).unwrap();
+            fs::remove_dir_all(workspace).unwrap();
             assert_eq!(
                 result.unwrap_err().kind(),
                 std::io::ErrorKind::AlreadyExists
@@ -4797,27 +5542,32 @@ mod tests {
 
     #[test]
     fn one_way_profiles_can_share_a_read_only_source() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
         fs::create_dir_all(&source).unwrap();
         super::create_profile_in_dir(
             &dir,
-            profile_draft("First", &source, &dir.join("target-one")),
+            profile_draft("First", &source, &workspace.join("target-one")),
         )
         .unwrap();
         let second = super::create_profile_in_dir(
             &dir,
-            profile_draft("Second", &source, &dir.join("target-two")),
+            profile_draft("Second", &source, &workspace.join("target-two")),
         );
-        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
         assert!(second.is_ok());
     }
 
     #[test]
     fn active_profile_keeps_validated_snapshot_and_rejects_mutations() {
-        let directory = temp_settings_dir();
-        let source = directory.join("source");
-        let target = directory.join("target");
+        let workspace = temp_settings_dir();
+        let directory = workspace.join("app-data");
+        fs::create_dir(&directory).unwrap();
+        fs::create_dir(workspace.join("target")).unwrap();
+        let source = workspace.join("source");
+        let target = workspace.join("target");
         fs::create_dir_all(&source).unwrap();
         let registry = SyncRunRegistry::default();
         let profile =
@@ -4850,7 +5600,7 @@ mod tests {
         assert_eq!(next.profile.name.as_deref(), Some("New name"));
         registry.finish(&profile.id, &next.cancellation);
         super::delete_profile_in_dir(&directory, &profile.id, &registry).unwrap();
-        fs::remove_dir_all(directory).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
@@ -5046,7 +5796,7 @@ mod tests {
         )
         .unwrap();
 
-        let error = super::validate_profile_for_start(&dir, "profile-1").unwrap_err();
+        let error = super::validate_profile_for_start(&dir, "profile-1", &[]).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -5456,9 +6206,11 @@ mod tests {
 
     #[test]
     fn updating_profile_preserves_unknown_profile_fields() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         fs::write(
@@ -5506,7 +6258,7 @@ mod tests {
         assert_eq!(updated.mode, super::ProfileMode::TwoWay);
         assert_eq!(saved["customPreference"], "preserve");
         assert_eq!(saved["syncs"][0]["futureProfileOption"]["keep"], true);
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
     }
 
     #[test]
@@ -5706,9 +6458,11 @@ mod tests {
 
     #[test]
     fn saved_one_way_profile_runs_through_the_rust_tree_engine() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         fs::write(source.join("report.txt"), b"source revision").unwrap();
@@ -5764,7 +6518,7 @@ mod tests {
         let summary = match result {
             Ok(summary) => summary,
             Err(error) => {
-                let _ = fs::remove_dir_all(&dir);
+                let _ = fs::remove_dir_all(&workspace);
                 panic!("profile worker failed after copied={copied}: {error:?}");
             }
         };
@@ -5792,14 +6546,16 @@ mod tests {
         );
         assert_eq!(events[0]["bytes"], 15);
         drop(history);
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
     }
 
     #[test]
     fn sync_reports_history_write_failures_while_preserving_file_copies() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         fs::write(source.join("report.txt"), b"source revision").unwrap();
@@ -5855,14 +6611,16 @@ mod tests {
         assert!(summary.cancelled);
         assert_eq!(fs::read(destination_file).unwrap(), b"source revision");
         assert!(history_errors.load(Ordering::Acquire) > 0);
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
     }
 
     #[test]
     fn sync_profile_watches_later_changes_until_cancelled() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         let source_file = source.join("report.txt");
@@ -5921,7 +6679,7 @@ mod tests {
         if !initial_synced {
             cancellation.store(true, std::sync::atomic::Ordering::Release);
             let _ = worker.join();
-            let _ = fs::remove_dir_all(&dir);
+            let _ = fs::remove_dir_all(&workspace);
             panic!("initial tree scan did not copy the source file");
         }
         let initial_watch_deadline = Instant::now() + Duration::from_secs(5);
@@ -5937,7 +6695,7 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         if worker.is_finished() {
             let _ = worker.join();
-            let _ = fs::remove_dir_all(&dir);
+            let _ = fs::remove_dir_all(&workspace);
             panic!("sync profile exited after its initial scan");
         }
 
@@ -5965,7 +6723,7 @@ mod tests {
             watching_updates.load(Ordering::Acquire) > before_destination_change;
         cancellation.store(true, std::sync::atomic::Ordering::Release);
         let result = worker.join().unwrap();
-        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
         let summary = result.unwrap();
 
         assert!(updated, "watcher did not reconcile the later source change");
@@ -5980,9 +6738,11 @@ mod tests {
 
     #[test]
     fn watcher_reconciles_nested_file_bursts_modifications_renames_and_deletions() {
-        let directory = temp_settings_dir();
-        let source = directory.join("source");
-        let destination = directory.join("destination");
+        let workspace = temp_settings_dir();
+        let directory = workspace.join("app-data");
+        fs::create_dir(&directory).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         fs::write(source.join("seed.txt"), b"seed").unwrap();
@@ -6006,7 +6766,7 @@ mod tests {
         if fs::read(destination.join("seed.txt")).is_err() {
             cancellation.store(true, Ordering::Release);
             let _ = worker.join();
-            let _ = fs::remove_dir_all(&directory);
+            let _ = fs::remove_dir_all(&workspace);
             panic!("initial watcher scan did not copy the seed file");
         }
 
@@ -6037,7 +6797,7 @@ mod tests {
         if !all_files_copied {
             cancellation.store(true, Ordering::Release);
             let _ = worker.join();
-            let _ = fs::remove_dir_all(&directory);
+            let _ = fs::remove_dir_all(&workspace);
             panic!("watcher did not reconcile the 100-file burst");
         }
 
@@ -6079,7 +6839,7 @@ mod tests {
             "one-way sync must preserve a destination file deleted only at the source"
         );
         assert!(summary.cancelled);
-        fs::remove_dir_all(&directory).unwrap();
+        fs::remove_dir_all(&workspace).unwrap();
     }
 
     #[test]
@@ -6194,10 +6954,12 @@ mod tests {
 
     #[test]
     fn watcher_recovers_after_a_one_way_destination_is_temporarily_missing() {
-        let dir = temp_settings_dir();
-        let source = dir.join("source");
-        let destination = dir.join("destination");
-        let offline = dir.join("offline");
+        let workspace = temp_settings_dir();
+        let dir = workspace.join("app-data");
+        fs::create_dir(&dir).unwrap();
+        let source = workspace.join("source");
+        let destination = workspace.join("destination");
+        let offline = workspace.join("offline");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         let settings = serde_json::json!({"syncs":[{"id":"p","source":source,"destination":destination,"mode":"one-way"}]});
@@ -6245,7 +7007,7 @@ mod tests {
             fs::read(destination.join("second")).unwrap(),
             b"also queued"
         );
-        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
@@ -6329,6 +7091,7 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            data_directory: None,
             source: &source_path,
             destination: &destination_path,
             mode: super::ProfileMode::OneWay,
@@ -6370,6 +7133,7 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            data_directory: None,
             source: &source_path,
             destination: &destination_path,
             mode: super::ProfileMode::OneWay,
@@ -6454,6 +7218,7 @@ mod tests {
         let source_path = source.to_string_lossy().into_owned();
         let destination_path = destination.to_string_lossy().into_owned();
         let plan = super::ProfileReconcilePlan {
+            data_directory: None,
             source: &source_path,
             destination: &destination_path,
             mode: super::ProfileMode::OneWay,
@@ -6767,6 +7532,13 @@ pub fn uninstall_setup_data() -> std::io::Result<()> {
         },
         UI::Shell::{FOLDERID_RoamingAppData, SHGetKnownFolderPath},
     };
+
+    if PACKAGE_MODE == Some("portable") {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Portable cannot uninstall Setup data",
+        ));
+    }
 
     fn session_value(which: WTS_INFO_CLASS) -> Option<String> {
         let mut value = ptr::null_mut();

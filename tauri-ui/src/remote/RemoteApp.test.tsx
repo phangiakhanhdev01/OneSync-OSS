@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RemoteApp from './RemoteApp'
+import { requestJson } from './session'
 import { getRemoteCopy } from './copy'
 
 type Identity = {
@@ -271,7 +272,7 @@ function setFetchFixture() {
     }
     if (url.pathname === '/api/v1/account/password' && method === 'PUT') {
       if (rejectCurrentPassword) return jsonResponse({ error: 'account_credentials_invalid' }, 401)
-      return jsonResponse({ changed: true })
+      return jsonResponse({ passwordChanged: true })
     }
     if (url.pathname.startsWith('/api/v1/accounts/')) {
       const parts = url.pathname.split('/').filter(Boolean)
@@ -375,6 +376,7 @@ beforeEach(() => {
   forcedFailure = null
   rejectLogout = false
   fetchMock.mockReset()
+  window.sessionStorage.clear()
   setFetchFixture()
   // JSDOM has no layout. Give Tabster the geometry it needs to focus dialog controls.
   vi.spyOn(document.body, 'getBoundingClientRect').mockReturnValue(
@@ -423,6 +425,20 @@ afterEach(async () => {
 })
 
 describe('remote read deadlines', () => {
+  it('ends a lost mutation with an unknown result, without replaying it', async () => {
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
+      const result = expect(requestJson('/api/login', { method: 'POST' })).rejects.toMatchObject({
+        code: 'mutation_outcome_unknown',
+      })
+      await vi.advanceTimersByTimeAsync(30000)
+      await result
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('leaves the loading state and retries a hung Profiles read without replaying any writes', async () => {
     vi.useFakeTimers()
     try {
@@ -535,6 +551,82 @@ describe('remote read deadlines', () => {
         await vi.advanceTimersByTimeAsync(5000)
       })
       expect(renderedFile()).toHaveLength(0)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps Profiles visible but marks them stale until the next successful update', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      await act(async () => {
+        render(<RemoteApp cspNonce="test-nonce" />)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: copy.profiles }))
+      })
+      expect(screen.getByText('Folder 01')).toBeTruthy()
+      forcedFailure = {
+        path: '/api/v1/profiles',
+        method: 'GET',
+        status: 503,
+        error: 'request_failed',
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.getByText('Folder 01')).toBeTruthy()
+      const stale = 'Could not refresh this page. The information shown may be out of date.'
+      expect(screen.getByText(stale)).toBeTruthy()
+      forcedFailure = null
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.queryByText(stale)).toBeNull()
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes the Accounts view and its rows when the host reports a changed role on focus', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const view = await renderRemote()
+    await selectRoute(view.container, 'accounts')
+    expect((await screen.findAllByText('test-reader')).length).toBeGreaterThan(0)
+
+    identity = { role: 'standard_user', username: 'audit-admin', mustChangePassword: false }
+    fireEvent.focus(window)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: copy.accounts })).toBeNull()
+      expect(screen.queryAllByText('test-reader')).toHaveLength(0)
+    })
+  })
+
+  it('clears cached Accounts when a routine refresh reports that administrator access is required', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      await act(async () => {
+        render(<RemoteApp cspNonce="test-nonce" />)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: copy.accounts }))
+      })
+      expect(screen.queryAllByText('test-reader').length).toBeGreaterThan(0)
+      forcedFailure = {
+        path: '/api/v1/accounts',
+        method: 'GET',
+        status: 403,
+        error: 'administrator_required',
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000)
+      })
+      expect(screen.getByText(copy.adminRequired)).toBeTruthy()
+      expect(screen.queryAllByText('test-reader')).toHaveLength(0)
     } finally {
       cleanup()
       vi.useRealTimers()
@@ -740,6 +832,98 @@ describe('remote UI user operations', () => {
       requests.some((request) => request.path === '/api/logout' && request.method === 'POST'),
     ).toBe(true)
     expect(view.container.querySelector('.remote-nav')).toBeNull()
+    expect(
+      await screen.findByText('This tab is locked. The host has not confirmed sign-out.'),
+    ).toBeTruthy()
+
+    expect(screen.getByText(/in OneSync Desktop Settings and select Revoke sessions/)).toBeTruthy()
+
+    view.unmount()
+    const locked = render(<RemoteApp cspNonce="test-nonce" />)
+    expect(
+      await screen.findByText('This tab is locked. The host has not confirmed sign-out.'),
+    ).toBeTruthy()
+    expect(locked.container.querySelector('.remote-nav')).toBeNull()
+    const check = screen.getByRole('button', { name: 'Check sign-out' })
+    identity = null
+    forcedFailure = {
+      path: '/api/v1/session',
+      method: 'GET',
+      status: 401,
+      error: 'authentication_required',
+    }
+    fireEvent.click(check)
+    expect(
+      await screen.findByText(
+        'The host found no active session for this browser. Previous sessions were not verified.',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText('The host confirmed sign-out for this session.')).toBeNull()
+    expect(requests.filter((request) => request.path === '/api/logout')).toHaveLength(1)
+  })
+
+  it('locks Remote immediately and requires an explicit sign-out acknowledgement', async () => {
+    const original = fetchMock.getMockImplementation()!
+    let respond!: (response: Response) => void
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input) === '/api/logout') {
+        return new Promise<Response>((resolve) => {
+          respond = resolve
+        })
+      }
+      return original(input, init)
+    })
+    const view = await renderRemote()
+    fireEvent.keyDown(screen.getByRole('button', { name: copy.accountActions }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
+
+    expect(view.container.querySelector('.remote-nav')).toBeNull()
+    expect(screen.getByText('Waiting for the host to confirm sign-out…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Check sign-out' })).toBeNull()
+    await act(async () => respond(jsonResponse({})))
+    expect(
+      screen.getByText('This tab is locked. The host has not confirmed sign-out.'),
+    ).toBeTruthy()
+    expect(screen.queryByText('The host confirmed sign-out for this session.')).toBeNull()
+  })
+
+  it('shows confirmation for this session after the host acknowledges sign-out', async () => {
+    await renderRemote()
+    fireEvent.keyDown(screen.getByRole('button', { name: copy.accountActions }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: copy.signOut }))
+
+    expect(await screen.findByText('The host confirmed sign-out for this session.')).toBeTruthy()
+  })
+
+  it('stops waiting for a lost sign-out acknowledgement without retrying the POST', async () => {
+    vi.useFakeTimers()
+    try {
+      const original = fetchMock.getMockImplementation()!
+      let logoutSignal: AbortSignal | null | undefined
+      const logouts = vi.fn(() => new Promise<Response>(() => {}))
+      fetchMock.mockImplementation((input, init) => {
+        if (String(input) === '/api/logout') {
+          logoutSignal = init?.signal
+          return logouts()
+        }
+        return original(input, init)
+      })
+      await act(async () => {
+        render(<RemoteApp cspNonce="test-nonce" />)
+      })
+      fireEvent.keyDown(screen.getByRole('button', { name: copy.accountActions }), { key: 'Enter' })
+      fireEvent.click(screen.getByRole('menuitem', { name: copy.signOut }))
+      expect(screen.getByText(copy.logoutPending)).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(screen.getByText(copy.logoutUnconfirmed)).toBeTruthy()
+      expect(logoutSignal?.aborted).toBe(true)
+      expect(logouts).toHaveBeenCalledTimes(1)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 
   it('starts the next account as a standard user after creating an administrator', async () => {
@@ -1370,6 +1554,55 @@ describe('remote UI user operations', () => {
         Object.defineProperty(window, 'ResizeObserver', originalResizeObserver)
       else Reflect.deleteProperty(window, 'ResizeObserver')
     }
+  })
+
+  it('retains a confirmed password change when session refresh fails and retries only the read', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'account')
+    const form = view.container.querySelector<HTMLFormElement>('.remote-account-password-form')!
+    for (const [name, value] of Object.entries({
+      currentPassword: 'CurrentPassword123!',
+      newPassword: 'NewPassword123!',
+      confirmPassword: 'NewPassword123!',
+    })) {
+      fireEvent.change(form.querySelector('input[name="' + name + '"]')!, { target: { value } })
+    }
+    forcedFailure = { path: '/api/v1/session', method: 'GET', status: 503, error: 'request_failed' }
+    fireEvent.submit(form)
+    const retry = await screen.findByRole('button', { name: 'Refresh session' })
+    expect(screen.getByText(copy.accountPasswordChanged)).toBeTruthy()
+    expect(view.container.querySelector('input[name="currentPassword"]')).toBeNull()
+    forcedFailure = null
+    fireEvent.click(retry)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Refresh session' })).toBeNull(),
+    )
+    expect(
+      requests.filter((r) => r.path === '/api/v1/account/password' && r.method === 'PUT'),
+    ).toHaveLength(1)
+  })
+
+  it('explains when the host is temporarily too busy to change the password', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'account')
+    const form = view.container.querySelector('.remote-account-password-form')!
+    for (const [name, value] of Object.entries({
+      currentPassword: 'CurrentPassword123!',
+      newPassword: 'NewPassword123!',
+      confirmPassword: 'NewPassword123!',
+    })) {
+      fireEvent.change(form.querySelector('input[name="' + name + '"]')!, { target: { value } })
+    }
+    forcedFailure = {
+      path: '/api/v1/account/password',
+      method: 'PUT',
+      status: 429,
+      error: 'account_password_change_busy',
+    }
+    fireEvent.submit(form)
+    expect(
+      await screen.findByText('The host is busy verifying passwords. Wait a moment and try again.'),
+    ).toBeTruthy()
   })
 
   it('covers account filters, registration, create/update/reset/revoke/delete, and password changes', async () => {

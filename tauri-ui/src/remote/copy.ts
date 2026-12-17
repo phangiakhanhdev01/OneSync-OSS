@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 
 export function getRemoteCopy(isVietnamese: boolean) {
+  const locale = isVietnamese ? 'vi' : 'en'
   const copy: Record<string, string> = isVietnamese
     ? {
         title: 'OneSync · Truy cập từ xa',
@@ -700,7 +701,22 @@ export function getRemoteCopy(isVietnamese: boolean) {
   copy.filtersApplied = isVietnamese ? 'Đang áp dụng bộ lọc' : 'Filters applied'
   copy.rowsSuffix = isVietnamese ? 'hàng' : 'rows'
 
-  copy.dateRangeFilter = t(isVietnamese ? 'vi' : 'en', 'history.filter_date_range')
+  copy.dateRangeFilter = t(locale, 'history.filter_date_range')
+  copy.logoutPending = t(locale, 'remote.logout_pending')
+  copy.logoutConfirmed = t(locale, 'remote.logout_confirmed')
+  copy.logoutNoSession = t(locale, 'remote.logout_no_session')
+  copy.logoutUnconfirmed = t(locale, 'remote.logout_unconfirmed')
+  copy.checkSignOut = t(locale, 'remote.logout_check')
+  copy.logoutRevokeHelp = t(locale, 'remote.logout_revoke_help')
+  copy.passwordChangeBusy = t(locale, 'remote.password_change_busy')
+  copy.mutationUnknown = t(locale, 'remote.mutation_unknown')
+  copy.sessionCapacity = t(locale, 'remote.session_capacity')
+  copy.passwordWorkBusy = t(locale, 'remote.password_work_busy')
+  copy.passwordSessionPending = t(locale, 'remote.password_session_pending')
+  copy.refreshSession = t(locale, 'remote.refresh_session')
+  copy.syncCleanupWarning = t(locale, 'history.activity_cleanup_warning')
+  copy.syncAccessPolicyWarning = t(locale, 'history.activity_access_policy_warning')
+  copy.pageRefreshFailed = t(locale, 'remote.page_refresh_failed')
 
   return copy
 }

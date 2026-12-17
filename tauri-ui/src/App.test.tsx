@@ -268,6 +268,7 @@ describe('OneSync application shell', () => {
     )
 
     expect(document.querySelector('.app-frame')?.getAttribute('data-theme')).toBe('dark')
+    expect(document.documentElement.lang).toBe('vi')
     expect(screen.getByRole('heading', { name: 'Tổng quan' })).toBeTruthy()
   })
 
@@ -1762,6 +1763,39 @@ describe('OneSync application shell', () => {
     expect(screen.queryByText('Loading saved preferences…')).toBeNull()
   })
 
+  it('does not reapply prefetched settings after a confirmed language edit', async () => {
+    configureHistoryDesktop()
+    let finish!: () => void
+    desktopApi.getAppInfo.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ name: 'OneSync', version: '1.0.8' })
+        }),
+    )
+    desktopApi.updateLanguage.mockResolvedValue({ language: 'vi' })
+    render(
+      <App
+        initialSettings={{
+          theme: 'dark',
+          language: 'en',
+          lastSyncRunId: null,
+          imported: null,
+          launchAtLogin: false,
+          startInTray: false,
+          notificationsEnabled: false,
+          formatLocale: null,
+        }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Language' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Tiếng Việt' }))
+    expect(await screen.findByRole('heading', { name: 'Cài đặt' })).toBeTruthy()
+    await act(async () => finish())
+    expect(document.documentElement.lang).toBe('vi')
+    expect(screen.getByRole('heading', { name: 'Cài đặt' })).toBeTruthy()
+  })
+
   it('persists_the_system_theme_preference_from_settings', async () => {
     desktopApi.isDesktopRuntime.mockReturnValue(true)
     desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '0.1.0', portable: false })
@@ -2411,6 +2445,43 @@ describe('OneSync application shell', () => {
     expect(screen.getByRole('button', { name: 'Add profile' })).toBeTruthy()
   })
 
+  it.each([
+    [
+      'en',
+      'A file from the source can overwrite a file at the same path in the destination, even if the destination copy is newer.',
+    ],
+    [
+      'vi',
+      'Tệp từ thư mục nguồn có thể ghi đè tệp ở cùng đường dẫn trong thư mục đích, ngay cả khi bản ở thư mục đích mới hơn.',
+    ],
+  ] as const)(
+    'explains one-way overwrites beside the mode control in %s',
+    async (locale, warning) => {
+      desktopApi.isDesktopRuntime.mockReturnValue(true)
+      desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '1.0.0' })
+      desktopApi.getRuntimeStatus.mockResolvedValue({ profiles: 0, running: 0, lastUpdated: null })
+      desktopApi.getSettings.mockResolvedValue({ theme: 'light', language: locale })
+      desktopApi.listProfiles.mockResolvedValue([])
+      render(<App />)
+
+      fireEvent.click(await screen.findByRole('button', { name: t(locale, 'nav.profiles') }))
+      const add = await screen.findByRole<HTMLButtonElement>('button', {
+        name: t(locale, 'button.add_profile'),
+      })
+      await waitFor(() => expect(add.disabled).toBe(false))
+      fireEvent.click(add)
+      const mode = await screen.findByRole('combobox', { name: t(locale, 'dialog.mode') })
+      const notice = screen.getByText(warning)
+      expect(mode.getAttribute('aria-describedby')?.split(' ')).toContain(notice.id)
+
+      fireEvent.click(mode)
+      fireEvent.click(
+        await screen.findByRole('option', { name: t(locale, 'profile.mode_two_way') }),
+      )
+      expect(screen.queryByText(warning)).toBeNull()
+    },
+  )
+
   it('creates a profile with selected folders and all sync options', async () => {
     const profile = {
       id: 'profile-1',
@@ -2859,7 +2930,7 @@ describe('OneSync application shell', () => {
       count: 1,
       throughId: '12',
     }))
-    desktopApi.deleteHistory.mockResolvedValue(1)
+    desktopApi.deleteHistory.mockResolvedValue({ deleted: 1, legacyCleanup: 'failed' })
 
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'History' }))
@@ -2891,6 +2962,9 @@ describe('OneSync application shell', () => {
         throughId: '12',
       }),
     )
+    expect(await screen.findByText(/Deleted 1 history events/)).toBeTruthy()
+    expect(screen.getByText(/legacy History file could not be removed/)).toBeTruthy()
+    expect(screen.queryByText('History could not be deleted.')).toBeNull()
   })
 
   it('previews_history_deletion_before_enabling_delete', async () => {
@@ -3004,7 +3078,7 @@ describe('OneSync application shell', () => {
       count: 1,
       throughId: '12',
     }))
-    desktopApi.deleteHistory.mockResolvedValue(1)
+    desktopApi.deleteHistory.mockResolvedValue({ deleted: 1, legacyCleanup: 'notNeeded' })
 
     const { container } = render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'History' }))
@@ -3689,6 +3763,141 @@ describe('OneSync application shell', () => {
     await waitFor(() => expect(desktopApi.updateTheme).toHaveBeenCalledWith('dark'))
   })
 
+  it('accepts a slow Remote status read without overlapping polls', async () => {
+    configureHistoryDesktop()
+    let resolveStatus!: (value: RemoteAccessSnapshot) => void
+    desktopApi.getRemoteAccessStatus.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve
+        }),
+    )
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        render(<App />)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000)
+      })
+      expect(desktopApi.getRemoteAccessStatus).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        resolveStatus({
+          enabled: true,
+          url: 'https://onesync.test/',
+          pairingCode: null,
+          pairingCodeExpiresAt: null,
+          certificateAuthorityFingerprint: null,
+          certificateAuthorityUrl: null,
+          activeSessions: 0,
+        })
+      })
+      expect(screen.getByRole('link', { name: 'https://onesync.test/' })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('explains an unverified folder from another running profile', async () => {
+    configureHistoryDesktop()
+    desktopApi.listProfiles.mockResolvedValue([
+      {
+        id: 'work',
+        name: 'Work',
+        source: 'C:/from',
+        destination: 'D:/to',
+        mode: 'one-way',
+        status: 'idle',
+      },
+    ])
+    desktopApi.runSyncProfile.mockRejectedValue('profile_path_unverified')
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run sync for Work' }))
+    expect(await screen.findByText(/reconnect.*folder.*pause.*profile/i)).toBeTruthy()
+  })
+
+  it('distinguishes a saved Remote preference from an inactive listener and ignores an older read', async () => {
+    configureHistoryDesktop()
+    desktopApi.getSettings.mockResolvedValue({
+      theme: 'light',
+      language: 'en',
+      remoteAccessEnabled: true,
+    })
+    const stopped = {
+      enabled: false,
+      url: null,
+      pairingCode: null,
+      pairingCodeExpiresAt: null,
+      certificateAuthorityFingerprint: null,
+      certificateAuthorityUrl: null,
+      activeSessions: 0,
+    }
+    let resolvePoll!: (result: RemoteAccessSnapshot) => void
+    desktopApi.getRemoteAccessStatus.mockResolvedValueOnce(stopped).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePoll = resolve
+        }),
+    )
+    desktopApi.setRemoteAccessEnabled.mockResolvedValue({
+      ...stopped,
+      enabled: true,
+      url: 'https://onesync.test/',
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    expect(
+      await screen.findByText(
+        'Remote access is enabled in saved settings, but the listener is not running.',
+      ),
+    ).toBeTruthy()
+    expect(desktopApi.setRemoteAccessEnabled).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+
+    const toggle = screen.getByRole('switch', { name: 'Remote access' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle)
+    expect(await screen.findByRole('link', { name: 'https://onesync.test/' })).toBeTruthy()
+    await act(async () => resolvePoll(stopped))
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('warns that Remote access can restart when disabling the saved preference fails', async () => {
+    configureHistoryDesktop()
+    desktopApi.getSettings.mockResolvedValue({
+      theme: 'light',
+      language: 'en',
+      remoteAccessEnabled: true,
+    })
+    desktopApi.getRemoteAccessStatus.mockResolvedValue({
+      enabled: false,
+      url: null,
+      pairingCode: null,
+      pairingCodeExpiresAt: null,
+      certificateAuthorityFingerprint: null,
+      certificateAuthorityUrl: null,
+      activeSessions: 0,
+    })
+    desktopApi.setRemoteAccessEnabled.mockRejectedValue(new Error('settings_update_failed'))
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off in saved settings' }))
+    expect(
+      await screen.findByText(
+        'Could not turn off Remote access in saved settings. If it is still enabled there, Remote access can start again when OneSync opens.',
+      ),
+    ).toBeTruthy()
+    expect(desktopApi.setRemoteAccessEnabled).toHaveBeenCalledWith(false)
+    expect(screen.queryByText(t('en', 'setting.remote_access_failed'))).toBeNull()
+  })
+
   it('creates pairing codes without revoking sessions and exposes session revocation separately', async () => {
     configureHistoryDesktop()
     const disabledRemoteAccess = {
@@ -3751,6 +3960,28 @@ describe('OneSync application shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Revoke sessions' }))
     expect(await screen.findByText('Active browser sessions: 0')).toBeTruthy()
     expect(desktopApi.revokeRemoteAccessSessions).toHaveBeenCalledOnce()
+  })
+
+  it('reports failed pairing and revocation separately without implying Remote could not start', async () => {
+    configureHistoryDesktop()
+    desktopApi.getRemoteAccessStatus.mockResolvedValue({
+      enabled: true,
+      url: 'https://onesync.test/',
+      pairingCode: 'ABCD',
+      pairingCodeExpiresAt: null,
+      certificateAuthorityFingerprint: null,
+      certificateAuthorityUrl: null,
+      activeSessions: 1,
+    })
+    desktopApi.refreshRemoteAccessPairing.mockRejectedValue('remote_failed')
+    desktopApi.revokeRemoteAccessSessions.mockRejectedValue('remote_failed')
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create code' }))
+    expect(await screen.findByText(t('en', 'setting.remote_pairing_failed'))).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke sessions' }))
+    expect(await screen.findByText(t('en', 'setting.remote_revoke_failed'))).toBeTruthy()
+    expect(screen.queryByText(t('en', 'setting.remote_access_failed'))).toBeNull()
   })
 
   it('creates the first remote Administrator locally before account login is available', async () => {

@@ -5,7 +5,20 @@ export type ProfileRun = {
   running?: boolean
   stopping?: boolean
   paused?: boolean
-  result?: { summary?: SyncRunSummary; failed?: boolean }
+  result?: {
+    summary?: SyncRunSummary
+    failed?: boolean
+    issue?: ReturnType<typeof profilePathIssue>
+  }
+}
+
+export function profilePathIssue(error: unknown) {
+  const code = error instanceof Error ? error.message : error
+  return code === 'profile_path_unverified'
+    ? 'profile.path_unverified'
+    : code === 'profile_data_overlap'
+      ? 'profile.data_overlap'
+      : undefined
 }
 
 export function useProfileRuns(
@@ -26,8 +39,8 @@ export function useProfileRuns(
         await listenerReady.current
         const summary = await runSyncProfile(id)
         updateRun(id, { running: false, paused: summary.cancelled, result: { summary } })
-      } catch {
-        updateRun(id, { running: false, result: { failed: true } })
+      } catch (error) {
+        updateRun(id, { running: false, result: { failed: true, issue: profilePathIssue(error) } })
       }
     },
     [listenerReady, updateRun],

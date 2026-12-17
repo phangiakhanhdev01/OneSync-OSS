@@ -36,6 +36,7 @@ import {
   deleteHistory,
   previewHistoryDeletion,
   type HistoryDeletePreview,
+  type HistoryDeleteResult,
   type HistoryDeleteScope,
   type HistoryEventType,
 } from '../../services/desktop'
@@ -107,7 +108,7 @@ export default function HistoryDeletionDialog({
   locale: SupportedLocale
   formatLocale?: string
   onClose: () => void
-  onDeleted: (deleted: number) => void
+  onDeleted: (result: HistoryDeleteResult) => void
   returnFocusRef?: React.RefObject<HTMLButtonElement | null>
 }) {
   const destructiveButtonStyles = useDestructiveButtonStyles()
@@ -200,16 +201,18 @@ export default function HistoryDeletionDialog({
     if (!preview || preview.count === 0 || isDeleting) return
     setIsDeleting(true)
     setFailed(false)
+    let result: HistoryDeleteResult
     try {
-      const deleted = await deleteHistory(preview)
-      setConfirming(false)
-      onDeleted(deleted)
-      onClose()
+      result = await deleteHistory(preview)
     } catch {
       setFailed(true)
+      return
     } finally {
       setIsDeleting(false)
     }
+    setConfirming(false)
+    onDeleted(result)
+    onClose()
   }
 
   function closeDialog() {

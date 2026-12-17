@@ -78,6 +78,7 @@ dependencies = [
  "mime_guess",
  "notify",
  "rcgen",
+ "reqwest",
  "rusqlite",
  "rust-embed",
  "rustix",
