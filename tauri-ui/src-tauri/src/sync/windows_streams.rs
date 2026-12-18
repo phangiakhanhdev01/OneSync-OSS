@@ -20,6 +20,17 @@ struct StreamInfo {
     name: [u16; 32],
 }
 
+#[derive(Debug)]
+pub(super) struct UnverifiedFileStreams;
+
+impl std::fmt::Display for UnverifiedFileStreams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("sync requires a verified unnamed data stream with no additional streams")
+    }
+}
+
+impl std::error::Error for UnverifiedFileStreams {}
+
 pub(super) fn require_unnamed_stream_only(file: &File) -> io::Result<()> {
     let mut stream = StreamInfo::default();
     let handle = file.as_raw_handle();
@@ -66,6 +77,6 @@ pub(super) fn require_unnamed_stream_only(file: &File) -> io::Result<()> {
     }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "sync requires a verified unnamed data stream with no additional streams",
+        UnverifiedFileStreams,
     ))
 }

@@ -32,6 +32,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'File copied; the previous version could not be cleaned up.',
     'history.activity_access_policy_warning':
       'File not replaced because OneSync could not verify matching Windows access permissions.',
+    'history.activity_stream_metadata_warning':
+      'Some files were left unchanged because they contain additional file data or Windows could not verify it.',
     'remote.mutation_unknown':
       'The host did not confirm the result. Check the current state before trying again.',
     'remote.password_session_pending':
@@ -614,6 +616,8 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
     'history.activity_cleanup_warning': 'Đã ghi tệp mới nhưng chưa dọn được phiên bản cũ.',
     'history.activity_access_policy_warning':
       'Không thay tệp vì OneSync không thể xác minh quyền truy cập Windows giống nhau.',
+    'history.activity_stream_metadata_warning':
+      'Một số tệp được giữ nguyên vì có dữ liệu bổ sung hoặc Windows không thể xác minh dữ liệu đó.',
     'remote.mutation_unknown':
       'Máy chủ chưa xác nhận kết quả. Hãy kiểm tra trạng thái hiện tại trước khi thử lại.',
     'remote.password_session_pending': 'Mật khẩu đã được cập nhật nhưng chưa làm mới được phiên.',
@@ -1191,6 +1195,7 @@ export function historyMessageKeys(locale: string | null | undefined, query: str
     ['savedConflict', 'history.activity_saved_conflict'],
     ['syncCleanupWarning', 'history.activity_cleanup_warning'],
     ['syncAccessPolicyWarning', 'history.activity_access_policy_warning'],
+    ['syncStreamMetadataWarning', 'history.activity_stream_metadata_warning'],
     ['syncFileFailed', 'history.activity_sync_file_failed'],
     ['syncFolderFailed', 'history.activity_sync_folder_failed'],
     ['syncCompleted', 'history.activity_sync_completed'],

@@ -1243,6 +1243,36 @@ describe('remote UI user operations', () => {
     })
   })
 
+  it('shows and searches for the stream data warning in Remote History', async () => {
+    historyItems = [
+      {
+        ...historyItems[0],
+        level: 'warning',
+        operation: 'sync',
+        fileName: null,
+        bytes: 0,
+        messageKey: 'syncStreamMetadataWarning',
+        downloadable: false,
+      },
+    ]
+    const view = await renderRemote()
+    await selectRoute(view.container, 'history')
+    const warning = await screen.findByRole('row', { name: /additional file data/ })
+    expect(within(warning).queryByRole('button', { name: new RegExp(copy.download) })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: copy.filterButton }))
+    fireEvent.click(screen.getByRole('button', { name: copy.advancedFilters }))
+    fireEvent.change(screen.getByPlaceholderText(copy.activitySearchPlaceholder), {
+      target: { value: 'additional file data' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: copy.applyFilters }))
+    await waitFor(() => {
+      const matching = requests.find(({ path }) => path.includes('activityQuery='))
+      expect(matching).toBeDefined()
+      const query = new URL(matching!.path, 'https://onesync.test').searchParams
+      expect(query.get('activityMessageKeys')).toBe('syncStreamMetadataWarning')
+    })
+  })
+
   it('keeps Vietnamese History formatting stable after loading English host preferences', async () => {
     const language = getRemoteCopy(true)
     localStorage.setItem('onesync.remote.language', 'vi')

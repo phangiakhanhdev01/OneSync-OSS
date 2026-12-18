@@ -124,7 +124,12 @@ where
     let mut delay = Duration::from_secs(1);
     let mut retry_at = Instant::now() + delay;
     let mut missed = 0u64;
+    let mut stream_warning_recorded = false;
     let mut on_activity = |activity: sync::FileActivity| {
+        let stream_warning = activity.message_key == "syncStreamMetadataWarning";
+        if stream_warning && stream_warning_recorded {
+            return;
+        }
         if let Some(diagnostic) = &activity.diagnostic {
             log::error!("OneSync file activity failed: {diagnostic}");
         }
@@ -143,11 +148,15 @@ where
         }
         if let Some(store) = &history_store {
             match record_file_activity(store, profile_id, &profile_name, &activity) {
-                Ok(()) if missed > 0 => {
-                    log::warn!("History resumed after {missed} unrecorded activities");
-                    missed = 0;
+                Ok(()) => {
+                    // Targeted and periodic scans may see the same skips.
+                    // Record one advisory per run, but retry after DB errors.
+                    stream_warning_recorded |= stream_warning;
+                    if missed > 0 {
+                        log::warn!("History resumed after {missed} unrecorded activities");
+                        missed = 0;
+                    }
                 }
-                Ok(()) => {}
                 Err(error) => {
                     on_history_error(&error);
                     missed = missed.saturating_add(1);

@@ -716,6 +716,7 @@ export function getRemoteCopy(isVietnamese: boolean) {
   copy.refreshSession = t(locale, 'remote.refresh_session')
   copy.syncCleanupWarning = t(locale, 'history.activity_cleanup_warning')
   copy.syncAccessPolicyWarning = t(locale, 'history.activity_access_policy_warning')
+  copy.syncStreamMetadataWarning = t(locale, 'history.activity_stream_metadata_warning')
   copy.pageRefreshFailed = t(locale, 'remote.page_refresh_failed')
   copy.downloading = t(locale, 'remote.downloading')
   copy.cancelDownload = t(locale, 'remote.cancel_download')
