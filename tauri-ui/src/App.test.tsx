@@ -296,9 +296,19 @@ describe('OneSync application shell', () => {
 
   it('applies saved theme and language when preferences arrive', async () => {
     configureHistoryDesktop()
-    desktopApi.getSettings.mockResolvedValue({ theme: 'dark', language: 'vi' })
+    let deliverSettings!: () => void
+    desktopApi.getSettings.mockReturnValue(
+      new Promise((resolve) => {
+        deliverSettings = () => resolve({ theme: 'dark', language: 'vi' })
+      }),
+    )
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Tổng quan' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Overview' })).toBeTruthy()
+    expect(document.documentElement.lang).toBe('en')
+
+    // Flush the settings update and its document-language effect before checking either.
+    await act(async () => deliverSettings())
+    expect(screen.getByRole('heading', { name: 'Tổng quan' })).toBeTruthy()
     expect(document.querySelector('.app-frame')?.getAttribute('data-theme')).toBe('dark')
     expect(document.documentElement.lang).toBe('vi')
   })
