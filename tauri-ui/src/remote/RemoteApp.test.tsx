@@ -95,7 +95,10 @@ function makeHistory(count = 62) {
   }))
 }
 
-let historyItems = makeHistory()
+type HistoryFixtureItem = Omit<ReturnType<typeof makeHistory>[number], 'fileName'> & {
+  fileName: string | null
+}
+let historyItems: HistoryFixtureItem[] = makeHistory()
 let downloadStatus = 200
 
 function accountPage(url: URL) {
@@ -122,10 +125,10 @@ function accountPage(url: URL) {
 
 function historyPage(url: URL) {
   const params = url.searchParams
+  const fileNameQuery = params.get('fileNameQuery')?.toLowerCase()
   let matching = historyItems.filter(
     (item) =>
-      (!params.get('fileNameQuery') ||
-        item.fileName.toLowerCase().includes(params.get('fileNameQuery')!.toLowerCase())) &&
+      (!fileNameQuery || item.fileName?.toLowerCase().includes(fileNameQuery)) &&
       (!params.get('profileId') || item.profileName === 'Work backup') &&
       (!params.get('level') || item.level === params.get('level')) &&
       (!params.get('from') || item.time >= `${params.get('from')}T00:00:00.000Z`) &&
@@ -136,7 +139,7 @@ function historyPage(url: URL) {
   const sortDirection = params.get('sortDirection') === 'asc' ? 1 : -1
   if (params.get('sortKey') === 'fileName') {
     matching = [...matching].sort(
-      (left, right) => sortDirection * left.fileName.localeCompare(right.fileName),
+      (left, right) => sortDirection * (left.fileName ?? '').localeCompare(right.fileName ?? ''),
     )
   }
   const page = Number(params.get('page') ?? 1)
@@ -1240,6 +1243,36 @@ describe('remote UI user operations', () => {
       const query = new URL(matching!.path, 'https://onesync.test').searchParams
       expect(query.get('activityQuery')).toBe(language.copiedFile.normalize('NFC'))
       expect(query.get('activityMessageKeys')?.split(',')).toContain('copiedFile')
+    })
+  })
+
+  it('shows and searches for the stream data warning in Remote History', async () => {
+    historyItems = [
+      {
+        ...historyItems[0],
+        level: 'warning',
+        operation: 'sync',
+        fileName: null,
+        bytes: 0,
+        messageKey: 'syncStreamMetadataWarning',
+        downloadable: false,
+      },
+    ]
+    const view = await renderRemote()
+    await selectRoute(view.container, 'history')
+    const warning = await screen.findByRole('row', { name: /additional file data/ })
+    expect(within(warning).queryByRole('button', { name: new RegExp(copy.download) })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: copy.filterButton }))
+    fireEvent.click(screen.getByRole('button', { name: copy.advancedFilters }))
+    fireEvent.change(screen.getByPlaceholderText(copy.activitySearchPlaceholder), {
+      target: { value: 'additional file data' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: copy.applyFilters }))
+    await waitFor(() => {
+      const matching = requests.find(({ path }) => path.includes('activityQuery='))
+      expect(matching).toBeDefined()
+      const query = new URL(matching!.path, 'https://onesync.test').searchParams
+      expect(query.get('activityMessageKeys')).toBe('syncStreamMetadataWarning')
     })
   })
 

@@ -1833,6 +1833,8 @@ function formatHistoryActivity(
   formatLocale?: string,
 ): string {
   if (item.messageKey === 'syncCleanupWarning') return t(locale, 'history.activity_cleanup_warning')
+  if (item.messageKey === 'syncStreamMetadataWarning')
+    return t(locale, 'history.activity_stream_metadata_warning')
   if (item.messageKey === 'syncAccessPolicyWarning')
     return t(locale, 'history.activity_access_policy_warning')
   if (item.messageKey === 'autoStartFailed') return t(locale, 'history.activity_auto_start_failed')

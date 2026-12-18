@@ -56,24 +56,30 @@ impl FileSnapshot {
 
     // Keep the version used to make the comparison decision. Reopening by
     // name after hashing can accidentally adopt a concurrent save as our own.
-    fn from_open_file(_file: &File, metadata: &fs::Metadata) -> io::Result<Self> {
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
+    #[cfg(windows)]
+    fn from_open_file(file: &File, metadata: &fs::Metadata) -> io::Result<Self> {
+        super::windows_streams::require_unnamed_stream_only(file)?;
+        Self::read_open_file_version(file, metadata)
+    }
 
-            super::windows_streams::require_unnamed_stream_only(_file)?;
-            let modified = metadata.modified()?;
-            Ok(Self {
-                size: metadata.len(),
-                modified,
-                modified_ns: system_time_nanoseconds(modified),
-                attributes: metadata.file_attributes(),
-                creation_time: metadata.creation_time(),
-                version: crate::file_boundary::file_version(_file)?,
-            })
-        }
-        #[cfg(not(windows))]
+    #[cfg(not(windows))]
+    fn from_open_file(_file: &File, metadata: &fs::Metadata) -> io::Result<Self> {
         Self::from_metadata(metadata)
+    }
+
+    #[cfg(windows)]
+    fn read_open_file_version(file: &File, metadata: &fs::Metadata) -> io::Result<Self> {
+        use std::os::windows::fs::MetadataExt;
+
+        let modified = metadata.modified()?;
+        Ok(Self {
+            size: metadata.len(),
+            modified,
+            modified_ns: system_time_nanoseconds(modified),
+            attributes: metadata.file_attributes(),
+            creation_time: metadata.creation_time(),
+            version: crate::file_boundary::file_version(file)?,
+        })
     }
 
     #[cfg(not(windows))]
@@ -183,31 +189,52 @@ fn is_regular_file(metadata: &fs::Metadata) -> bool {
 
 pub fn snapshot_file(path: impl AsRef<Path>) -> io::Result<Option<FileSnapshot>> {
     #[cfg(windows)]
-    let file = match crate::file_boundary::open_for_snapshot(path.as_ref()) {
+    return snapshot_windows_file(path.as_ref(), FileSnapshot::from_open_file);
+    #[cfg(not(windows))]
+    {
+        let metadata = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        validate_snapshot_metadata(&metadata)?;
+        FileSnapshot::from_metadata(&metadata).map(Some)
+    }
+}
+
+// For a no-write comparison after stream validation already failed. Never
+// pass this snapshot to a copy, overwrite, timestamp update, or conflict copy.
+#[cfg(windows)]
+pub(super) fn snapshot_file_for_read_only_comparison(
+    path: &Path,
+) -> io::Result<Option<FileSnapshot>> {
+    snapshot_windows_file(path, FileSnapshot::read_open_file_version)
+}
+
+#[cfg(windows)]
+fn snapshot_windows_file(
+    path: &Path,
+    read_version: impl FnOnce(&File, &fs::Metadata) -> io::Result<FileSnapshot>,
+) -> io::Result<Option<FileSnapshot>> {
+    let file = match crate::file_boundary::open_for_snapshot(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    #[cfg(windows)]
     let metadata = file.metadata()?;
-    #[cfg(not(windows))]
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
+    validate_snapshot_metadata(&metadata)?;
+    read_version(&file, &metadata).map(Some)
+}
 
-    if !is_regular_file(&metadata) {
+fn validate_snapshot_metadata(metadata: &fs::Metadata) -> io::Result<()> {
+    if !is_regular_file(metadata) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "sync snapshots require a regular file",
         ));
     }
 
-    #[cfg(windows)]
-    return FileSnapshot::from_open_file(&file, &metadata).map(Some);
-    #[cfg(not(windows))]
-    FileSnapshot::from_metadata(&metadata).map(Some)
+    Ok(())
 }
 
 pub fn copy_file_atomically(
@@ -609,6 +636,22 @@ fn open_destination_for_times(destination: &Path) -> io::Result<File> {
 }
 
 pub(crate) fn resolve_destination(root: &Path, relative: &Path) -> io::Result<ResolvedDestination> {
+    resolve_destination_with_directory_creation(root, relative, true)
+}
+
+#[cfg(windows)]
+pub(super) fn resolve_existing_destination(
+    root: &Path,
+    relative: &Path,
+) -> io::Result<ResolvedDestination> {
+    resolve_destination_with_directory_creation(root, relative, false)
+}
+
+fn resolve_destination_with_directory_creation(
+    root: &Path,
+    relative: &Path,
+    create_directories: bool,
+) -> io::Result<ResolvedDestination> {
     #[cfg(not(windows))]
     let root = root.canonicalize()?;
     #[cfg(windows)]
@@ -636,10 +679,15 @@ pub(crate) fn resolve_destination(root: &Path, relative: &Path) -> io::Result<Re
     for component in &components[..components.len() - 1] {
         parent.push(component.as_os_str());
         #[cfg(not(windows))]
-        ensure_destination_directory(&parent)?;
+        if create_directories {
+            ensure_destination_directory(&parent)?;
+        }
     }
     #[cfg(windows)]
-    let guard = crate::file_boundary::guard_directory(&parent, Some(&root))?;
+    let guard = crate::file_boundary::guard_directory(
+        &parent,
+        create_directories.then_some(root.as_path()),
+    )?;
 
     let name = components[components.len() - 1].as_os_str();
     #[cfg(windows)]

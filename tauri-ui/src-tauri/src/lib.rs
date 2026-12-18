@@ -1950,7 +1950,10 @@ fn record_file_activity(
     let failed = activity.error_code.is_some();
     let warning = matches!(
         activity.message_key,
-        "watchLost" | "syncCleanupWarning" | "syncAccessPolicyWarning"
+        "watchLost"
+            | "syncCleanupWarning"
+            | "syncAccessPolicyWarning"
+            | "syncStreamMetadataWarning"
     );
     let event = serde_json::json!({
         "eventId": uuid::Uuid::new_v4().to_string(),
@@ -4890,6 +4893,34 @@ mod tests {
             event["filePath"],
             activity.file_path.to_string_lossy().as_ref()
         );
+        assert_eq!(history.dashboard_stats_today().unwrap().total_files, 0);
+        drop(history);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn stream_metadata_advisory_records_a_warning_without_counting_a_copy() {
+        let directory = temp_settings_dir();
+        let history = HistoryStore::open(
+            directory.join("history.sqlite"),
+            directory.join("history.json"),
+        )
+        .unwrap();
+        let activity = super::sync::FileActivity {
+            message_key: "syncStreamMetadataWarning",
+            detail: String::new(),
+            file_path: PathBuf::new(),
+            bytes: 0,
+            error_code: None,
+            diagnostic: None,
+        };
+
+        assert!(!super::is_sync_result(activity.message_key));
+        super::record_file_activity(&history, "profile-1", "Archive", &activity).unwrap();
+        let event = history.recent(1).unwrap().remove(0);
+        assert_eq!(event["level"], "warning");
+        assert_eq!(event["operation"], "sync");
+        assert_eq!(event["messageKey"], "syncStreamMetadataWarning");
         assert_eq!(history.dashboard_stats_today().unwrap().total_files, 0);
         drop(history);
         fs::remove_dir_all(directory).unwrap();

@@ -674,6 +674,8 @@ function formatActivityTime(value: string, formatLocale?: string): string {
 function formatRecentActivity(event: HistoryItem, locale: SupportedLocale): string | null {
   if (event.messageKey === 'syncCleanupWarning')
     return t(locale, 'history.activity_cleanup_warning')
+  if (event.messageKey === 'syncStreamMetadataWarning')
+    return t(locale, 'history.activity_stream_metadata_warning')
   if (event.messageKey === 'syncAccessPolicyWarning')
     return t(locale, 'history.activity_access_policy_warning')
   if (event.messageKey === 'autoStartFailed') return t(locale, 'history.activity_auto_start_failed')

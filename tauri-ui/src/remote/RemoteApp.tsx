@@ -1258,6 +1258,7 @@ function RemoteWorkspace({
           copiedFile: copy.copiedFile,
           syncCleanupWarning: copy.syncCleanupWarning,
           syncAccessPolicyWarning: copy.syncAccessPolicyWarning,
+          syncStreamMetadataWarning: copy.syncStreamMetadataWarning,
           savedConflict: copy.savedConflict,
           syncPaused: copy.syncPaused,
           syncCompleted: copy.syncCompleted,

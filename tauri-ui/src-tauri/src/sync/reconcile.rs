@@ -105,6 +105,7 @@ pub enum OneWayOutcome {
     TimestampUpdated,
     ChangedDuringSync,
     SkippedAccessPolicy,
+    SkippedStreamMetadata,
     SourceMissing,
 }
 
@@ -115,6 +116,7 @@ pub enum TwoWayNewestOutcome {
     TimestampUpdated,
     ChangedDuringSync,
     SkippedAccessPolicy,
+    SkippedStreamMetadata,
     SourceMissing,
     DestinationNewer,
     EqualTimestampConflict,
@@ -127,6 +129,7 @@ pub enum TwoWayOutcome {
     TimestampUpdated,
     ChangedDuringSync,
     SkippedAccessPolicy,
+    SkippedStreamMetadata,
     SourceMissing,
     DestinationNewer,
     EqualTimestampConflict,
@@ -348,6 +351,7 @@ pub(crate) fn reconcile_changes(
                 TwoWayOutcome::TimestampUpdated => TreeFileOutcome::TimestampUpdated,
                 TwoWayOutcome::ChangedDuringSync
                 | TwoWayOutcome::SkippedAccessPolicy
+                | TwoWayOutcome::SkippedStreamMetadata
                 | TwoWayOutcome::SourceMissing
                 | TwoWayOutcome::DestinationNewer
                 | TwoWayOutcome::EqualTimestampConflict => TreeFileOutcome::Skipped,
@@ -356,6 +360,19 @@ pub(crate) fn reconcile_changes(
         Ok((status, activities))
     };
     let reverse = policy.map(|_| (destination_root, source_root));
+    let mut stream_warning_reported = false;
+    let mut report_activity = |mut activity: FileActivity| {
+        if activity.message_key == "syncStreamMetadataWarning" {
+            if std::mem::replace(&mut stream_warning_reported, true) {
+                return;
+            }
+            // One advisory covers the entire scan; its skipped count still
+            // includes every affected file in both directions.
+            activity.detail.clear();
+            activity.file_path.clear();
+        }
+        on_activity(activity);
+    };
     for (from_root, to_root) in std::iter::once((source_root, destination_root)).chain(reverse) {
         let completed_directions = summary;
         let mut report_progress = |direction_progress| {
@@ -369,7 +386,7 @@ pub(crate) fn reconcile_changes(
             options,
             scope,
             &reconcile_file,
-            on_activity,
+            &mut report_activity,
             &mut report_progress,
         )?;
         add_tree_summary(&mut summary, direction_summary);
@@ -985,6 +1002,7 @@ where
         TwoWayOutcome::SourceMissing => OneWayOutcome::SourceMissing,
         TwoWayOutcome::ChangedDuringSync => OneWayOutcome::ChangedDuringSync,
         TwoWayOutcome::SkippedAccessPolicy => OneWayOutcome::SkippedAccessPolicy,
+        TwoWayOutcome::SkippedStreamMetadata => OneWayOutcome::SkippedStreamMetadata,
         _ => unreachable!("one-way sync never resolves two-way conflicts"),
     })
 }
@@ -1029,6 +1047,7 @@ where
         TwoWayOutcome::SourceMissing => TwoWayNewestOutcome::SourceMissing,
         TwoWayOutcome::ChangedDuringSync => TwoWayNewestOutcome::ChangedDuringSync,
         TwoWayOutcome::SkippedAccessPolicy => TwoWayNewestOutcome::SkippedAccessPolicy,
+        TwoWayOutcome::SkippedStreamMetadata => TwoWayNewestOutcome::SkippedStreamMetadata,
         TwoWayOutcome::DestinationNewer => TwoWayNewestOutcome::DestinationNewer,
         TwoWayOutcome::EqualTimestampConflict => TwoWayNewestOutcome::EqualTimestampConflict,
         _ => unreachable!("newest never creates conflict copies"),
@@ -1155,7 +1174,21 @@ fn reconcile_selected(
     on_activity: &mut impl FnMut(FileActivity),
 ) -> io::Result<FileResult> {
     use FileResult::Done;
-    let Some(source_snapshot) = snapshot_file(source)? else {
+    let source_snapshot = match snapshot_file(source) {
+        #[cfg(windows)]
+        Err(error) if is_unverified_file_streams(&error) => {
+            return skip_unverified_streams_on_no_write(
+                source,
+                destination_root,
+                relative_destination,
+                (mode, policy, limit),
+                error,
+                on_activity,
+            );
+        }
+        result => result?,
+    };
+    let Some(source_snapshot) = source_snapshot else {
         return Ok(Done(TwoWayOutcome::SourceMissing));
     };
     // A file may grow while queued. Check the very snapshots passed to
@@ -1164,7 +1197,20 @@ fn reconcile_selected(
         return Ok(FileResult::SourceTooLarge);
     }
     let resolved = resolve_destination(destination_root, relative_destination)?;
-    let destination = snapshot_file(&resolved.path)?;
+    let destination = match snapshot_file(&resolved.path) {
+        #[cfg(windows)]
+        Err(error) if is_unverified_file_streams(&error) => {
+            return skip_unverified_streams_on_no_write(
+                source,
+                destination_root,
+                relative_destination,
+                (mode, policy, limit),
+                error,
+                on_activity,
+            );
+        }
+        result => result?,
+    };
     if let Some(peer) = destination.as_ref() {
         if policy.is_some() && limit.is_some_and(|bytes| peer.size() > bytes) {
             return Ok(FileResult::PeerTooLarge);
@@ -1248,6 +1294,71 @@ fn reconcile_selected(
         outcome,
     );
     map_atomic_outcome(outcome).map(Done)
+}
+
+#[cfg(windows)]
+fn is_unverified_file_streams(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<super::windows_streams::UnverifiedFileStreams>())
+}
+
+#[cfg(windows)]
+fn skip_unverified_streams_on_no_write(
+    source: &Path,
+    destination_root: &Path,
+    relative: &Path,
+    (mode, policy, limit): (ComparisonMode, Option<ConflictPolicy>, Option<u64>),
+    original_error: io::Error,
+    on_activity: &mut impl FnMut(FileActivity),
+) -> io::Result<FileResult> {
+    use super::copy::{resolve_existing_destination, snapshot_file_for_read_only_comparison};
+
+    let source = std::path::absolute(source)?;
+    let source_parent = source
+        .parent()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let _source_guard = crate::file_boundary::guard_directory(source_parent, None)?;
+    let destination = match resolve_existing_destination(destination_root, relative) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(original_error),
+        result => result?,
+    };
+    let (Some(a), Some(b)) = (
+        snapshot_file_for_read_only_comparison(&source)?,
+        snapshot_file_for_read_only_comparison(&destination.path)?,
+    ) else {
+        return Err(original_error);
+    };
+    if limit.is_some_and(|bytes| a.size() > bytes || (policy.is_some() && b.size() > bytes)) {
+        return Err(original_error);
+    }
+    let (comparison, _) = compare_with_source_hash(
+        &source,
+        &destination.path,
+        &a.comparison_metadata(),
+        &b.comparison_metadata(),
+        mode,
+        policy.unwrap_or(ConflictPolicy::Newest),
+    )?;
+    let no_write = comparison == ComparisonResult::Unchanged
+        || (comparison == ComparisonResult::SameContent && a.modified() == b.modified());
+    if !no_write
+        || snapshot_file_for_read_only_comparison(&source)?.as_ref() != Some(&a)
+        || snapshot_file_for_read_only_comparison(&destination.path)?.as_ref() != Some(&b)
+    {
+        return Err(original_error);
+    }
+    // The main-stream comparison would make no changes. Other streams were
+    // not verified: preserve both files, do not claim that they match.
+    on_activity(FileActivity {
+        message_key: "syncStreamMetadataWarning",
+        detail: relative.to_string_lossy().into_owned(),
+        file_path: source,
+        bytes: 0,
+        error_code: None,
+        diagnostic: None,
+    });
+    Ok(FileResult::Done(TwoWayOutcome::SkippedStreamMetadata))
 }
 
 fn map_atomic_outcome(outcome: AtomicCopyOutcome) -> io::Result<TwoWayOutcome> {

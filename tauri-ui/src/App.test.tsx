@@ -2065,11 +2065,12 @@ describe('OneSync application shell', () => {
       time: `2026-11-1${index}T12:00:00.000Z`,
       syncId: 'profile-1',
       syncName: 'Archive',
-      level: 'success',
-      operation: 'copy',
-      messageKey: 'copiedFile',
-      filePath: `C:/Source/file-${index}.txt`,
-      bytes: 12,
+      level: index === 0 ? 'warning' : 'success',
+      operation: index === 0 ? 'sync' : 'copy',
+      messageKey: index === 0 ? 'syncStreamMetadataWarning' : 'copiedFile',
+      filePath: index === 0 ? '' : `C:/Source/file-${index}.txt`,
+      detail: '',
+      bytes: index === 0 ? 0 : 12,
     }))
     desktopApi.isDesktopRuntime.mockReturnValue(true)
     desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '1.0.5', portable: false })
@@ -2081,7 +2082,7 @@ describe('OneSync application shell', () => {
     desktopApi.listProfiles.mockResolvedValue([])
     desktopApi.queryHistory.mockResolvedValue({
       items,
-      summary: { events: 5, files: 5, bytes: 60, unknownByteFiles: 0, issues: 0 },
+      summary: { events: 5, files: 4, bytes: 48, unknownByteFiles: 0, issues: 1 },
     } as never)
 
     const { container } = render(<App />)
@@ -2089,8 +2090,17 @@ describe('OneSync application shell', () => {
     await waitFor(() =>
       expect(container.querySelectorAll('.recent-activity-list > li')).toHaveLength(3),
     )
+    expect(
+      within(screen.getByRole('list', { name: 'Recent activity' })).getByText(
+        /additional file data/,
+      ),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'View history' }))
     expect(await screen.findByRole('heading', { name: 'History' })).toBeTruthy()
+    const warning = await screen.findByRole('row', { name: /additional file data/ })
+    expect(
+      within(warning).queryByRole('button', { name: /Open file with the default app/ }),
+    ).toBeNull()
   })
 
   it('keeps the active sync spinner outside its status badge', async () => {
