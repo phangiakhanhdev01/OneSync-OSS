@@ -84,9 +84,6 @@ export function getRemoteCopy(isVietnamese: boolean) {
         action: 'Hoạt động',
         size: 'Kích thước',
         download: 'Tải xuống',
-        downloading: 'Đang tải',
-        cancelDownload: 'Hủy tải xuống',
-        createPassword: 'Tạo mật khẩu',
         noHistory: 'Chưa có sự kiện lịch sử.',
         noMatches: 'Không có sự kiện phù hợp với bộ lọc.',
         files: 'tệp',
@@ -260,9 +257,6 @@ export function getRemoteCopy(isVietnamese: boolean) {
         action: 'Activity',
         size: 'Size',
         download: 'Download',
-        downloading: 'Downloading',
-        cancelDownload: 'Cancel download',
-        createPassword: 'Create password',
         noHistory: 'No History events yet.',
         noMatches: 'No events match these filters.',
         files: 'files',
@@ -723,6 +717,9 @@ export function getRemoteCopy(isVietnamese: boolean) {
   copy.syncCleanupWarning = t(locale, 'history.activity_cleanup_warning')
   copy.syncAccessPolicyWarning = t(locale, 'history.activity_access_policy_warning')
   copy.pageRefreshFailed = t(locale, 'remote.page_refresh_failed')
+  copy.downloading = t(locale, 'remote.downloading')
+  copy.cancelDownload = t(locale, 'remote.cancel_download')
+  copy.createPassword = t(locale, 'remote.create_password')
 
   return copy
 }

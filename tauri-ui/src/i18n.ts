@@ -12,6 +12,9 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'The host is busy verifying passwords. Wait a moment and try again.',
     'remote.logout_revoke_help':
       'To end all remote sessions from the host, open Remote access in OneSync Desktop Settings and select Revoke sessions.',
+    'remote.downloading': 'Downloading',
+    'remote.cancel_download': 'Cancel download',
+    'remote.create_password': 'Create password',
     'remote.page_refresh_failed':
       'Could not refresh this page. The information shown may be out of date.',
     'profile.volume_changed':
@@ -592,6 +595,9 @@ const translations: Record<SupportedLocale, Record<string, string>> = {
       'Máy chủ đang bận xác minh mật khẩu. Hãy đợi một lát rồi thử lại.',
     'remote.logout_revoke_help':
       'Để kết thúc tất cả các phiên từ xa, trên máy chủ hãy mở Cài đặt > Truy cập từ xa trong OneSync và chọn Thu hồi phiên.',
+    'remote.downloading': 'Đang tải',
+    'remote.cancel_download': 'Hủy tải xuống',
+    'remote.create_password': 'Tạo mật khẩu',
     'remote.page_refresh_failed':
       'Không thể cập nhật trang này. Thông tin đang hiển thị có thể đã cũ.',
     'profile.volume_changed':
