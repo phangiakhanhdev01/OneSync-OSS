@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type {
+  DashboardStats,
   RemoteAccessSnapshot,
   SettingsSnapshot,
   SyncCopyEvent,
@@ -314,41 +315,54 @@ describe('OneSync application shell', () => {
   })
 
   it('renders_dashboard_file_metrics', async () => {
-    let emitSyncStats:
-      | ((stats: { totalFilesSynced: number; filesSyncedToday: number; date: string }) => void)
-      | undefined
+    let deliverStats!: () => void
+    const dashboardStats = new Promise<DashboardStats>((resolve) => {
+      deliverStats = () => resolve({ filesToday: 3, totalFiles: 28, daysStored: 9 })
+    })
     desktopApi.isDesktopRuntime.mockReturnValue(true)
     desktopApi.getAppInfo.mockResolvedValue({ name: 'OneSync', version: '0.1.0', portable: false })
     desktopApi.getRuntimeStatus.mockResolvedValue({ profiles: 0, running: 0, lastUpdated: null })
-    desktopApi.getDashboardStats.mockResolvedValue({ filesToday: 3, totalFiles: 28, daysStored: 9 })
+    desktopApi.getDashboardStats.mockReturnValue(dashboardStats)
     desktopApi.getSettings.mockResolvedValue({ theme: 'light', language: 'en' })
     desktopApi.listProfiles.mockResolvedValue([])
     desktopApi.getSyncStatus.mockResolvedValue([])
     desktopApi.getLegacySettingsPath.mockResolvedValue(null)
     desktopApi.queryHistory.mockResolvedValue({ items: [] } as never)
-    desktopApi.onSyncStats.mockImplementation((callback) => {
-      emitSyncStats = callback
-      return Promise.resolve(() => {})
-    })
+    desktopApi.onSyncStats.mockResolvedValue(() => {})
 
     const { container } = render(<App />)
 
-    expect(await screen.findByText('Files copied today')).toBeTruthy()
-    expect(screen.getByText('Total file copies')).toBeTruthy()
-    expect(screen.getByText('3')).toBeTruthy()
-    expect(screen.getByText('28')).toBeTruthy()
+    function copyMetric(label: string) {
+      const card = screen.getByText(label).closest<HTMLElement>('.dashboard-metric-card')
+      if (!card) throw new Error(`Missing dashboard metric: ${label}`)
+      return within(card)
+    }
+
+    const filesToday = copyMetric('Files copied today')
+    const totalFiles = copyMetric('Total file copies')
+    const loadingCount = t('en', 'overview.metric_loading')
+    expect(filesToday.getByText(loadingCount)).toBeTruthy()
+    expect(totalFiles.getByText(loadingCount)).toBeTruthy()
     expect(screen.getByText('Active profiles')).toBeTruthy()
     expect(screen.getByText('Total profiles')).toBeTruthy()
     expect(container.querySelectorAll('.dashboard-metric-card')).toHaveLength(4)
     expect(container.querySelector('.overview-sync-card__label')).toBeNull()
-    const emptyHeading = screen.getByRole('heading', { name: 'No recent activity' })
+
+    await act(async () => deliverStats())
+    expect(filesToday.getByText('3')).toBeTruthy()
+    expect(totalFiles.getByText('28')).toBeTruthy()
+
+    const emptyHeading = await screen.findByRole('heading', { name: 'No recent activity' })
     expect(
       emptyHeading.closest('[data-slot="empty-title"]')?.closest('[data-slot="empty"]'),
     ).toBeTruthy()
-    await waitFor(() => expect(desktopApi.onSyncStats).toHaveBeenCalled())
-    act(() => emitSyncStats?.({ totalFilesSynced: 32, filesSyncedToday: 4, date: '2026-11-12' }))
-    expect(screen.getByText('4')).toBeTruthy()
-    expect(screen.getByText('32')).toBeTruthy()
+    const emitSyncStats = desktopApi.onSyncStats.mock.lastCall?.[0]
+    if (!emitSyncStats) throw new Error('Dashboard did not subscribe to sync stats')
+    await act(async () =>
+      emitSyncStats({ totalFilesSynced: 32, filesSyncedToday: 4, date: '2026-11-12' }),
+    )
+    expect(filesToday.getByText('4')).toBeTruthy()
+    expect(totalFiles.getByText('32')).toBeTruthy()
   })
 
   it('retries profile loading directly from the Overview global alert', async () => {
