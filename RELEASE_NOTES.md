@@ -1,5 +1,15 @@
 # OneSync Release Notes
 
+## 1.0.9 - 2026-12-18
+
+### Safer sync and more reliable History
+
+- OneSync checks that Windows drives still match your saved sync folders before writing. It pauses affected syncs and explains what to check if a drive no longer matches.
+- Sync protects files that change during a run and preserves the last known totals when the latest totals cannot be read.
+- History handles interrupted imports and unreadable records more reliably, while keeping existing settings and activity where possible.
+- Desktop starts more responsively. Remote access gives clearer feedback for accounts, downloads, and session changes.
+- Setup and Portable can run at the same time while keeping their application data separate. The Setup uninstaller keeps application data unless you choose to remove it.
+
 ## 1.0.8 - 2026-12-17
 
 ### Automatic updates and a clearer interface
