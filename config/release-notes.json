@@ -2,6 +2,25 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.10",
+      "date": "2026-12-18",
+      "draft": false,
+      "title": {
+        "en": "Fix false sync errors on Windows rescans",
+        "vi": "Sửa lỗi báo đồng bộ sai khi quét lại trên Windows"
+      },
+      "items": {
+        "en": [
+          "When matching files need no changes but OneSync cannot verify their Windows NTFS alternate data streams, it now counts them as skipped and shows one summary warning instead of reporting an error for each file.",
+          "OneSync leaves those files untouched. If a file needs to be changed, the existing safety checks still apply. Existing History entries are kept."
+        ],
+        "vi": [
+          "Khi các tệp đã khớp và không cần thay đổi nhưng OneSync không xác minh được luồng dữ liệu phụ NTFS, ứng dụng sẽ tính chúng là đã bỏ qua và hiển thị một cảnh báo tổng hợp thay vì báo lỗi cho từng tệp.",
+          "OneSync không ghi vào các tệp đó. Nếu cần thay đổi tệp, các kiểm tra an toàn vẫn áp dụng. Các mục Lịch sử cũ được giữ nguyên."
+        ]
+      }
+    },
+    {
       "version": "1.0.9",
       "date": "2026-12-18",
       "draft": false,
