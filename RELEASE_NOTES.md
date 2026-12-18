@@ -1,5 +1,12 @@
 # OneSync Release Notes
 
+## 1.0.10 - 2026-12-18
+
+### Fix false sync errors on Windows rescans
+
+- When matching files need no changes but OneSync cannot verify their Windows NTFS alternate data streams, it now counts them as skipped and shows one summary warning instead of reporting an error for each file.
+- OneSync leaves those files untouched. If a file needs to be changed, the existing safety checks still apply. Existing History entries are kept.
+
 ## 1.0.9 - 2026-12-18
 
 ### Safer sync and more reliable History
