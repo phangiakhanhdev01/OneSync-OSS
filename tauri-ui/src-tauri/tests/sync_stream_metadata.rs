@@ -48,6 +48,7 @@ fn compare_tagged_and_plain_pairs_without_editing_either_tree() {
     fs::create_dir(&source).unwrap();
     fs::create_dir(&target).unwrap();
     let modified = SystemTime::now() - Duration::from_secs(600);
+    let mut readonly_fixtures = Vec::new();
     for root in [&source, &target] {
         for name in [
             "plain.txt",
@@ -66,9 +67,11 @@ fn compare_tagged_and_plain_pairs_without_editing_either_tree() {
             }
             set_modified(&file, modified);
             if name == "readonly.txt" {
-                let mut permissions = fs::metadata(&file).unwrap().permissions();
+                let original_permissions = fs::metadata(&file).unwrap().permissions();
+                let mut permissions = original_permissions.clone();
                 permissions.set_readonly(true);
                 fs::set_permissions(&file, permissions).unwrap();
+                readonly_fixtures.push((file, original_permissions));
             }
         }
     }
@@ -120,10 +123,9 @@ fn compare_tagged_and_plain_pairs_without_editing_either_tree() {
             fs::read(side_note(&root.join("tagged.txt"))).unwrap(),
             b"innocuous fixture metadata"
         );
-        let file = root.join("readonly.txt");
-        let mut perms = fs::metadata(&file).unwrap().permissions();
-        perms.set_readonly(false);
-        fs::set_permissions(&file, perms).unwrap();
+    }
+    for (file, permissions) in readonly_fixtures {
+        fs::set_permissions(file, permissions).unwrap();
     }
     assert_eq!(
         fs::read(side_note(&source.join("source_note_only.txt"))).unwrap(),
