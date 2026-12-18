@@ -134,16 +134,18 @@ pub struct HistoryPage {
     pub last_item: usize,
 }
 
-/// Counts for an explicit legacy JSON history import.
+/// Counts for an explicit legacy History import.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HistoryJsonImportReport {
+pub struct HistoryImportReport {
     /// Valid rows inserted into the local store, excluding already-imported rows.
     pub imported: usize,
-    /// Valid JSON rows previously processed or matching an existing event.
+    /// Valid rows previously processed or matching an existing event.
     pub already_processed: usize,
     /// Entries that are not objects or lack a valid timestamp.
     pub invalid: usize,
 }
+
+pub type HistoryJsonImportReport = HistoryImportReport;
 
 pub struct HistoryStore {
     connection: Connection,
@@ -292,10 +294,33 @@ impl HistoryStore {
                 return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
             }
         };
-        let entries = serde_json::from_slice::<Vec<Value>>(&contents)
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let digest = sha256_hex(&contents);
         let migration_key = format!("history_json_import_{digest}");
+        // Retain the report for identical source bytes. A changed backup must
+        // still be hashed and validated, but unchanged backups need neither
+        // another JSON parse nor a write transaction on each Setup startup.
+        let cached: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT value FROM metadata WHERE key = ?1",
+                [&migration_key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some((already_processed, invalid)) = cached
+            .as_deref()
+            .and_then(|v| v.strip_prefix("counts-v1:"))
+            .and_then(|v| v.split_once(':'))
+            .and_then(|(valid, invalid)| Some((valid.parse().ok()?, invalid.parse().ok()?)))
+        {
+            return Ok(HistoryImportReport {
+                imported: 0,
+                already_processed,
+                invalid,
+            });
+        }
+        let entries = serde_json::from_slice::<Vec<Value>>(&contents)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -308,13 +333,18 @@ impl HistoryStore {
             .optional()?
             .unwrap_or(false);
         let report = Self::import_json_entries(&transaction, &entries, migrated)?;
-        if migrated {
-            return Ok(report);
-        }
-
+        // A timestamp-only marker from an older build remains authoritative:
+        // compute its counts once without re-inserting old events.
         transaction.execute(
-            "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
-            params![migration_key, timestamp_now()],
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES (?1, ?2)",
+            params![
+                migration_key,
+                format!(
+                    "counts-v1:{}:{}",
+                    report.imported + report.already_processed,
+                    report.invalid
+                )
+            ],
         )?;
         transaction.commit()?;
         Ok(report)
@@ -324,11 +354,20 @@ impl HistoryStore {
         &mut self,
         source_path: impl AsRef<Path>,
     ) -> rusqlite::Result<usize> {
+        Ok(self.import_legacy_database_report(source_path)?.imported)
+    }
+
+    pub fn import_legacy_database_report(
+        &mut self,
+        source_path: impl AsRef<Path>,
+    ) -> rusqlite::Result<HistoryImportReport> {
         let source_path = source_path.as_ref();
         match fs::metadata(source_path) {
             Ok(metadata) if metadata.is_file() => {}
-            Ok(_) => return Ok(0),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Ok(_) => return Ok(HistoryImportReport::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(HistoryImportReport::default());
+            }
             Err(error) => {
                 return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
             }
@@ -338,10 +377,15 @@ impl HistoryStore {
         let target_path = fs::canonicalize(&self.database_path)
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         if source_path == target_path {
-            return Ok(0);
+            return Ok(HistoryImportReport::default());
         }
 
-        let source_hash = Sha256::digest(source_path.as_os_str().as_encoded_bytes());
+        // Old cursors could advance past a structurally invalid row. Rescan
+        // each old source once under a new key, preserving deletion tombstones.
+        let source_hash = Sha256::new()
+            .chain_update(b"onesync-sqlite-validated-cursor-v2\0")
+            .chain_update(source_path.as_os_str().as_encoded_bytes())
+            .finalize();
         let mut source = Connection::open_with_flags(
             source_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -377,7 +421,7 @@ impl HistoryStore {
             source.prepare("SELECT id, payload FROM history_events WHERE id > ?1 ORDER BY id")?;
         let mut rows = statement.query([after_id])?;
         let mut last_row = None;
-        let mut imported = 0;
+        let mut report = HistoryImportReport::default();
         while let Some(row) = rows.next()? {
             let id = row.get::<_, i64>(0)?;
             let payload = row.get::<_, String>(1)?;
@@ -388,18 +432,34 @@ impl HistoryStore {
                     Box::new(error),
                 )
             })?;
-            if event.is_object()
-                && event["eventId"]
-                    .as_str()
-                    .is_none_or(|v| v.trim().is_empty())
+            if event
+                .as_object()
+                .and_then(|row| string_field(row, "time"))
+                .and_then(parse_timestamp_ms)
+                .is_none()
+            {
+                report.invalid += 1;
+                continue;
+            }
+            if event["eventId"]
+                .as_str()
+                .is_none_or(|v| v.trim().is_empty())
             {
                 event["eventId"] = Value::String(format!(
                     "legacy-sqlite-v1-{id}-{}",
                     sha256_hex(payload.as_bytes())
                 ));
             }
-            imported += usize::from(Self::insert_in_transaction(&transaction, &event)?);
-            last_row = Some((id, payload));
+            if Self::insert_in_transaction(&transaction, &event)? {
+                report.imported += 1;
+            } else {
+                report.already_processed += 1;
+            }
+            // Keep the checkpoint before the first bad row. Valid later rows
+            // can commit now; the identity ledger deduplicates them on retry.
+            if report.invalid == 0 {
+                last_row = Some((id, payload));
+            }
         }
         if let Some((id, payload)) = last_row {
             transaction.execute(
@@ -409,7 +469,7 @@ impl HistoryStore {
             )?;
         }
         transaction.commit()?;
-        Ok(imported)
+        Ok(report)
     }
 
     pub fn recent(&self, limit: usize) -> rusqlite::Result<Vec<Value>> {
@@ -770,8 +830,10 @@ impl HistoryStore {
         } else {
             format!("WHERE {}", conditions.join(" AND "))
         };
+        // The aggregate and rows must describe the same committed WAL snapshot.
+        let snapshot = self.connection.unchecked_transaction()?;
         let (events, files, bytes, unknown_byte_files, issues): (i64, i64, f64, i64, i64) =
-            self.connection.query_row(
+            snapshot.query_row(
                 &format!(
                     "SELECT COUNT(*) AS events,
                        COALESCE(SUM(is_sync_result), 0) AS files,
@@ -785,7 +847,7 @@ impl HistoryStore {
             )?;
 
         let limit = match options.limit {
-            25 | 50 | 100 | 200 => options.limit,
+            1..=100 | 200 => options.limit,
             _ => 50,
         };
         let events = events.max(0) as usize;
@@ -821,7 +883,7 @@ impl HistoryStore {
         let mut row_parameters = parameters;
         row_parameters.push((limit as i64).into());
         row_parameters.push((offset as i64).into());
-        let mut statement = self.connection.prepare(&format!(
+        let mut statement = snapshot.prepare(&format!(
             "SELECT history_events.payload,
                     EXISTS(
                       SELECT 1 FROM imported_history_events imported
@@ -851,6 +913,8 @@ impl HistoryStore {
                 Ok(payload)
             })
             .collect::<rusqlite::Result<Vec<Value>>>()?;
+        drop(statement);
+        snapshot.commit()?;
         let item_count = items.len();
 
         Ok(HistoryPage {
@@ -1270,6 +1334,12 @@ fn ensure_file_name_column(connection: &mut Connection) -> rusqlite::Result<()> 
         connection.execute("ALTER TABLE history_events ADD COLUMN file_name TEXT", [])?;
     }
 
+    // Older app versions may add another unbackfilled row. Index the work
+    // queue rather than scanning every historical event on every new handle.
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS history_missing_file_name
+        ON history_events(id) WHERE file_name IS NULL AND file_path IS NOT NULL",
+    )?;
     let transaction = connection.transaction()?;
     {
         let mut select = transaction.prepare(
@@ -1487,6 +1557,49 @@ mod downloadable_file_tests {
             "onesync-history-download-test-{}",
             uuid::Uuid::new_v4()
         ))
+    }
+
+    #[test]
+    fn history_page_keeps_summary_and_rows_on_one_snapshot() {
+        let dir = temp_directory();
+        let db = dir.join("history.sqlite");
+        let store = HistoryStore::open(&db, dir.join("history.json")).unwrap();
+        store
+            .insert(&json!({"eventId":"item", "time":"2026-11-17T08:00:00Z","message":"fixture"}))
+            .unwrap();
+        // Commit an independent writer during evaluation of the aggregate.
+        // Its deletion must not leak into the page SELECT in the same request.
+        let once = std::sync::atomic::AtomicBool::new(true);
+        store
+            .connection
+            .create_scalar_function(
+                "history_search_key",
+                1,
+                super::FunctionFlags::SQLITE_UTF8,
+                move |ctx| {
+                    if once.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                        Connection::open(&db)?
+                            .execute("DELETE FROM history_events WHERE event_id='item'", [])?;
+                    }
+                    ctx.get::<String>(0)
+                },
+            )
+            .unwrap();
+        let page = store
+            .query(
+                &HistoryFilters {
+                    query: Some("fixture".into()),
+                    ..Default::default()
+                },
+                &HistoryQueryOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(page.summary.events, 1);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0]["eventId"], "item");
+        assert!(store.recent(1).unwrap().is_empty());
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

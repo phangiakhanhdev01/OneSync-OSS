@@ -595,6 +595,7 @@ impl AccountStore {
         {
             return Err(AccountStoreError::InvalidCredentials);
         }
+        require_distinct_password(current_password, new_password)?;
         let password_hash = hash_password(new_password)?;
         let updated = connection
             .execute(
@@ -787,6 +788,14 @@ fn validate_password(password: &str) -> Result<(), AccountStoreError> {
     Ok(())
 }
 
+fn require_distinct_password(current: &str, replacement: &str) -> Result<(), AccountStoreError> {
+    if current == replacement {
+        Err(AccountStoreError::InvalidPassword)
+    } else {
+        Ok(())
+    }
+}
+
 fn argon2id() -> Argon2<'static> {
     let parameters = Params::new(ARGON2_MEMORY_KIB, ARGON2_ITERATIONS, ARGON2_LANES, None)
         .expect("fixed Argon2id parameters are valid");
@@ -870,6 +879,15 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn r6_remote_replacement_policy_requires_a_distinct_value() {
+        assert!(require_distinct_password("one", "two").is_ok());
+        assert!(matches!(
+            require_distinct_password("one", "one"),
+            Err(AccountStoreError::InvalidPassword)
+        ));
     }
 
     #[test]

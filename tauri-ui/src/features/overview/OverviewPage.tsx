@@ -676,6 +676,7 @@ function formatRecentActivity(event: HistoryItem, locale: SupportedLocale): stri
     return t(locale, 'history.activity_cleanup_warning')
   if (event.messageKey === 'syncAccessPolicyWarning')
     return t(locale, 'history.activity_access_policy_warning')
+  if (event.messageKey === 'autoStartFailed') return t(locale, 'history.activity_auto_start_failed')
   if (event.messageKey === 'copiedFile') return t(locale, 'history.activity_copied_file')
   if (event.messageKey === 'savedConflict') return t(locale, 'history.activity_saved_conflict')
   if (event.messageKey === 'settingsRecovered')

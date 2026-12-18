@@ -702,39 +702,39 @@ function HistoryView({
     if (!isDesktopRuntime()) return
 
     let active = true
-    let copyUnlisten: (() => void) | undefined
-    let progressUnlisten: (() => void) | undefined
-    const scheduleHistoryRefresh = () => liveRefresh.current?.schedule()
-    void Promise.all([
-      onCopyActivity(scheduleHistoryRefresh),
+    const disposers: (() => void)[] = []
+    const register = (listener: Promise<() => void>) => {
+      void Promise.resolve(listener)
+        .then((dispose) => {
+          if (!dispose) return
+          if (active) disposers.push(dispose)
+          else dispose()
+        })
+        .catch((error: unknown) => {
+          void logDiagnostic(
+            'history_live_updates',
+            error instanceof Error ? (error.stack ?? error.message) : String(error),
+          )
+        })
+    }
+    const scheduleHistoryRefresh = () => {
+      if (active) liveRefresh.current?.schedule()
+    }
+    register(onCopyActivity(scheduleHistoryRefresh))
+    register(
       onSyncProgress((event) => {
         if (
           ['completed', 'cancelled', 'failed'].includes(event.phase) ||
           (event.watchersDegraded ?? 0) > 0
-        )
+        ) {
           scheduleHistoryRefresh()
-      }),
-    ])
-      .then(([disposeCopy, disposeProgress]) => {
-        if (active) {
-          copyUnlisten = disposeCopy
-          progressUnlisten = disposeProgress
-        } else {
-          disposeCopy()
-          disposeProgress()
         }
-      })
-      .catch((error) => {
-        void logDiagnostic(
-          'history_live_updates',
-          error instanceof Error ? (error.stack ?? error.message) : String(error),
-        )
-      })
+      }),
+    )
 
     return () => {
       active = false
-      copyUnlisten?.()
-      progressUnlisten?.()
+      disposers.forEach((dispose) => dispose())
     }
   }, [])
 
@@ -1281,39 +1281,50 @@ function HistoryView({
         </Alert>
       )}
 
-      <div className="history-summary" aria-live="polite">
-        {result && result.items.length > 0 && (
-          <span className="history-summary__range">
-            <span className="sr-only">
-              {t(locale, 'history.item_range', {
-                first: formatHistoryNumber(result.firstItem, formatLocale),
-                last: formatHistoryNumber(result.lastItem, formatLocale),
-                total: formatHistoryNumber(result.summary.events, formatLocale),
-              })}
+      {result && !hasError && !isLoading && (
+        <div className="history-summary" aria-live="polite">
+          {result.items.length > 0 && (
+            <span className="history-summary__range">
+              <span className="sr-only">
+                {t(locale, 'history.item_range', {
+                  first: formatHistoryNumber(result.firstItem, formatLocale),
+                  last: formatHistoryNumber(result.lastItem, formatLocale),
+                  total: formatHistoryNumber(result.summary.events, formatLocale),
+                })}
+              </span>
+              <span aria-hidden="true">
+                {formatHistoryNumber(result.firstItem, formatLocale)}–
+                {formatHistoryNumber(result.lastItem, formatLocale)} /{' '}
+                {formatHistoryNumber(result.summary.events, formatLocale)}
+              </span>
             </span>
-            <span aria-hidden="true">
-              {formatHistoryNumber(result.firstItem, formatLocale)}–
-              {formatHistoryNumber(result.lastItem, formatLocale)} /{' '}
-              {formatHistoryNumber(result.summary.events, formatLocale)}
-            </span>
+          )}
+          <span>
+            {t(locale, 'history.summary_files', {
+              count: formatHistoryNumber(result.summary.files, formatLocale),
+            })}
           </span>
-        )}
-        <span>
-          {t(locale, 'history.summary_files', {
-            count: formatHistoryNumber(result?.summary.files ?? 0, formatLocale),
-          })}
-        </span>
-        <span>
-          {t(locale, 'history.summary_copied', {
-            value: formatBytes(result?.summary.bytes ?? 0, formatLocale),
-          })}
-        </span>
-        <span>
-          {t(locale, 'history.summary_issues', {
-            count: formatHistoryNumber(result?.summary.issues ?? 0, formatLocale),
-          })}
-        </span>
-      </div>
+          <span>
+            {t(
+              locale,
+              result.summary.files > 0 && result.summary.unknownByteFiles === result.summary.files
+                ? 'history.summary_copied_unknown'
+                : result.summary.unknownByteFiles > 0
+                  ? 'history.summary_copied_partial'
+                  : 'history.summary_copied',
+              {
+                value: formatBytes(result.summary.bytes, formatLocale),
+                count: formatHistoryNumber(result.summary.unknownByteFiles ?? 0, formatLocale),
+              },
+            )}
+          </span>
+          <span>
+            {t(locale, 'history.summary_issues', {
+              count: formatHistoryNumber(result.summary.issues, formatLocale),
+            })}
+          </span>
+        </div>
+      )}
 
       {hasError ? (
         <Alert
@@ -1824,6 +1835,7 @@ function formatHistoryActivity(
   if (item.messageKey === 'syncCleanupWarning') return t(locale, 'history.activity_cleanup_warning')
   if (item.messageKey === 'syncAccessPolicyWarning')
     return t(locale, 'history.activity_access_policy_warning')
+  if (item.messageKey === 'autoStartFailed') return t(locale, 'history.activity_auto_start_failed')
   if (item.messageKey === 'copiedFile') return t(locale, 'history.activity_copied_file')
   if (item.messageKey === 'savedConflict') return t(locale, 'history.activity_saved_conflict')
   if (item.messageKey === 'settingsRecovered')

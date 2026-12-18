@@ -35,6 +35,9 @@ struct SyncStatsState {
     snapshot: SyncStatsSnapshot,
     provenance: StatsProvenance,
     generation: u64,
+    // A History estimate is display-only when the canonical file could not
+    // be loaded. Track only this session's new copies for eventual recovery.
+    pending_baseline: Option<SyncStatsSnapshot>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -72,41 +75,65 @@ impl Drop for TemporaryStatsFile {
     }
 }
 
+impl StoredSyncStats {
+    fn provenance(&self) -> StatsProvenance {
+        // Old unmarked nonzero totals may be real; never replace them with an import.
+        self.provenance.unwrap_or(
+            if self.snapshot.total_files_synced == 0 && self.snapshot.files_synced_today == 0 {
+                StatsProvenance::HistoryBaseline
+            } else {
+                StatsProvenance::ExistingTotals
+            },
+        )
+    }
+}
+
+impl SyncStatsSnapshot {
+    fn record_copy(&mut self, today: &str) {
+        if self.date != today {
+            self.files_synced_today = 0;
+            self.date = today.to_owned();
+        }
+        self.total_files_synced = self
+            .total_files_synced
+            .saturating_add(1)
+            .min(MAX_SAFE_INTEGER);
+        self.files_synced_today = self
+            .files_synced_today
+            .saturating_add(1)
+            .min(MAX_SAFE_INTEGER);
+    }
+}
+
 impl SyncStatsStore {
     pub fn open(directory: &Path, history_fallback: &DashboardStats) -> Self {
         let today = local_date_key();
         let path = directory.join(SYNC_STATS_FILE);
         let fallback = snapshot_from_history(history_fallback, &today);
+        let mut pending_baseline = None;
         let (snapshot, provenance, should_write) = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<StoredSyncStats>(&bytes) {
                 Ok(stored) => {
-                    // Older files lack provenance. Only a zero seed can be safely
-                    // treated as a baseline without risking replacement of real totals.
-                    let provenance = stored.provenance.unwrap_or({
-                        if stored.snapshot.total_files_synced == 0
-                            && stored.snapshot.files_synced_today == 0
-                        {
-                            StatsProvenance::HistoryBaseline
-                        } else {
-                            StatsProvenance::ExistingTotals
-                        }
-                    });
+                    let provenance = stored.provenance();
                     let snapshot =
                         normalize_snapshot(stored.snapshot.clone(), history_fallback, &today);
                     let should_write = snapshot != stored.snapshot || stored.provenance.is_none();
                     (snapshot, provenance, should_write)
                 }
                 Err(error) => {
-                    log::error!("Unable to parse OneSync sync statistics: {error}");
-                    (fallback, StatsProvenance::HistoryBaseline, true)
+                    log::error!("Preserving unreadable OneSync sync statistics: {error}");
+                    pending_baseline =
+                        Some(snapshot_from_history(&DashboardStats::default(), &today));
+                    (fallback, StatsProvenance::HistoryBaseline, false)
                 }
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 (fallback, StatsProvenance::HistoryBaseline, true)
             }
             Err(error) => {
-                log::error!("Unable to read OneSync sync statistics: {error}");
-                (fallback, StatsProvenance::HistoryBaseline, true)
+                log::error!("Preserving inaccessible OneSync sync statistics: {error}");
+                pending_baseline = Some(snapshot_from_history(&DashboardStats::default(), &today));
+                (fallback, StatsProvenance::HistoryBaseline, false)
             }
         };
         let store = Self(Arc::new(SyncStatsInner {
@@ -115,6 +142,7 @@ impl SyncStatsStore {
                 snapshot,
                 provenance,
                 generation: 0,
+                pending_baseline,
             }),
             writer_scheduled: AtomicBool::new(false),
             file_write_lock: Mutex::new(()),
@@ -152,20 +180,10 @@ impl SyncStatsStore {
     pub fn record_sync_result(&self) -> SyncStatsSnapshot {
         let today = local_date_key();
         let mut state = self.lock_state();
-        if state.snapshot.date != today {
-            state.snapshot.files_synced_today = 0;
-            state.snapshot.date.clone_from(&today);
+        state.snapshot.record_copy(&today);
+        if let Some(pending) = &mut state.pending_baseline {
+            pending.record_copy(&today);
         }
-        state.snapshot.total_files_synced = state
-            .snapshot
-            .total_files_synced
-            .saturating_add(1)
-            .min(MAX_SAFE_INTEGER);
-        state.snapshot.files_synced_today = state
-            .snapshot
-            .files_synced_today
-            .saturating_add(1)
-            .min(MAX_SAFE_INTEGER);
         state.provenance = StatsProvenance::NativeCopies;
         state.generation = state.generation.wrapping_add(1);
         state.snapshot.clone()
@@ -209,7 +227,8 @@ impl SyncStatsStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut state = self.lock_state();
-        if state.provenance != StatsProvenance::HistoryBaseline {
+        if state.pending_baseline.is_some() || state.provenance != StatsProvenance::HistoryBaseline
+        {
             return Ok(LegacyStatsImport::Preserved);
         }
         // Imported and History-derived figures can overlap. Keep the larger
@@ -297,6 +316,16 @@ impl SyncStatsStore {
             .file_write_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Under the publication lock, retry the original read before ever
+        // writing a History estimate back to a file that may contain real totals.
+        if self.lock_state().pending_baseline.is_some() {
+            let result = self.recover_existing_baseline();
+            // Return the exact published generation, not a newer concurrent copy.
+            return match result {
+                Ok(generation) => (generation, Ok(())),
+                Err(error) => (self.lock_state().generation, Err(error)),
+            };
+        }
         let (snapshot, provenance, generation) = {
             let state = self.lock_state();
             (state.snapshot.clone(), state.provenance, state.generation)
@@ -305,6 +334,48 @@ impl SyncStatsStore {
             generation,
             write_sync_stats_file(&self.0.path, &snapshot, provenance),
         )
+    }
+
+    // Caller holds file_write_lock. Ordinary copy counters can advance while
+    // we reread; capture all deltas once the canonical baseline is verified.
+    fn recover_existing_baseline(&self) -> io::Result<u64> {
+        let stored: StoredSyncStats = serde_json::from_slice(&fs::read(&self.0.path)?)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        if !valid_counter(stored.snapshot.total_files_synced)
+            || !valid_counter(stored.snapshot.files_synced_today)
+            || !valid_date_key(&stored.snapshot.date)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid sync statistics baseline",
+            ));
+        }
+        let today = local_date_key();
+        let mut provenance = stored.provenance();
+        let mut recovered = normalize_snapshot(stored.snapshot, &DashboardStats::default(), &today);
+        let mut state = self.lock_state();
+        let pending = state
+            .pending_baseline
+            .as_ref()
+            .expect("recoveries are serialized");
+        if pending.total_files_synced != 0 {
+            recovered.total_files_synced = recovered
+                .total_files_synced
+                .saturating_add(pending.total_files_synced)
+                .min(MAX_SAFE_INTEGER);
+            if pending.date == today {
+                recovered.files_synced_today = recovered
+                    .files_synced_today
+                    .saturating_add(pending.files_synced_today)
+                    .min(MAX_SAFE_INTEGER);
+            }
+            provenance = StatsProvenance::NativeCopies;
+            write_sync_stats_file(&self.0.path, &recovered, provenance)?;
+        }
+        state.pending_baseline = None;
+        state.snapshot = recovered;
+        state.provenance = provenance;
+        Ok(state.generation)
     }
 
     fn lock_state(&self) -> MutexGuard<'_, SyncStatsState> {
@@ -788,7 +859,7 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_stored_json_is_replaced_with_history_fallback() {
+    fn unreadable_baseline_preserves_malformed_bytes_until_repaired() {
         let directory = temporary_directory();
         fs::write(directory.join("sync-stats.json"), b"not valid JSON").unwrap();
         let fallback = DashboardStats {
@@ -801,11 +872,66 @@ mod tests {
 
         assert_eq!(store.snapshot().total_files_synced, 11);
         assert_eq!(store.snapshot().files_synced_today, 3);
-        assert!(
-            serde_json::from_slice::<SyncStatsSnapshot>(
-                &fs::read(directory.join("sync-stats.json")).unwrap()
-            )
-            .is_ok()
+        let path = directory.join("sync-stats.json");
+        assert_eq!(fs::read(&path).unwrap(), b"not valid JSON");
+        let source = temporary_directory();
+        let settings = settings_path(&source);
+        let repaired = format!(
+            r#"{{"totalFilesSynced":80,"filesSyncedToday":7,"date":"{}"}}"#,
+            store.snapshot().date
+        );
+        fs::write(source.join("sync-stats.json"), &repaired).unwrap();
+        assert_eq!(
+            store.import_legacy_from_settings(&settings).unwrap(),
+            LegacyStatsImport::Preserved
+        );
+        store.refresh_history_fallback(&fallback);
+        store.record_sync_result();
+        assert_eq!(
+            store.flush().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"not valid JSON");
+        fs::write(&path, repaired).unwrap();
+        store.flush().unwrap();
+        store.flush().unwrap();
+        assert_eq!(
+            SyncStatsStore::open(&directory, &fallback).copy_counts(),
+            (8, 81)
+        );
+        fs::remove_dir_all(source).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unreadable_baseline_retries_locked_totals_without_losing_or_double_counting_copies() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = temporary_directory();
+        let path = directory.join("sync-stats.json");
+        let date = super::local_date_key();
+        let original = format!(r#"{{"totalFilesSynced":70,"filesSyncedToday":6,"date":"{date}"}}"#);
+        fs::write(&path, &original).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let history = DashboardStats {
+            files_today: 2,
+            total_files: 8,
+            days_stored: 1,
+        };
+        let store = SyncStatsStore::open(&directory, &history);
+        store.record_sync_result();
+        assert!(store.flush().is_err());
+        drop(lock);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        store.flush().unwrap();
+        assert_eq!(store.copy_counts(), (7, 71));
+        assert_eq!(
+            SyncStatsStore::open(&directory, &history).copy_counts(),
+            (7, 71)
         );
         fs::remove_dir_all(directory).unwrap();
     }

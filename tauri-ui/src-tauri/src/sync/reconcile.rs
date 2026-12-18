@@ -320,6 +320,13 @@ pub(crate) fn reconcile_changes(
     let mut summary = TreeReconcileSummary::default();
     let reconcile_file = |source: &Path, destination: &Path, relative: &Path| {
         let mut activities = Vec::new();
+        #[cfg(windows)]
+        if !options.include_hidden {
+            let depth = relative.components().count();
+            if hidden_branch(source, depth)? || hidden_branch(&destination.join(relative), depth)? {
+                return Ok((TreeFileOutcome::Skipped, activities));
+            }
+        }
         let result = reconcile_selected(
             source,
             destination,
@@ -372,6 +379,53 @@ pub(crate) fn reconcile_changes(
     }
 
     Ok(summary)
+}
+
+// Batch entries may wait while another application changes a visible file or
+// its parent folder to hidden. Check both branches again before resolving or
+// creating the destination, stopping at the user-selected root.
+#[cfg(windows)]
+fn hidden_branch(path: &Path, relative_depth: usize) -> io::Result<bool> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+    for entry in path.ancestors().take(relative_depth) {
+        match fs::symlink_metadata(entry) {
+            Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0 => {
+                return Ok(true);
+            }
+            Ok(_) => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
+}
+
+fn is_sync_artifact(name: &std::ffi::OsStr) -> bool {
+    let Some(rest) = name.to_str().and_then(|s| s.strip_prefix(".onesync-")) else {
+        return false;
+    };
+    let id = if let Some(recovery) = rest.strip_prefix("recovery-") {
+        let Some((id, tail)) = recovery.split_at_checked(36) else {
+            return false;
+        };
+        if tail.strip_prefix('-').is_none_or(|name| name.is_empty()) {
+            return false;
+        }
+        id
+    } else if let Some(id) = rest.strip_suffix(".tmp") {
+        id
+    } else {
+        return false;
+    };
+    // Match the canonical hyphenated lowercase v4 representation emitted by
+    // create_temporary_file / recovery_path, not a user naming convention.
+    id.len() == 36
+        && uuid::Uuid::parse_str(id).is_ok_and(|u| {
+            u.get_version_num() == 4
+                && u.get_variant() == uuid::Variant::RFC4122
+                && u.hyphenated().to_string() == id
+        })
 }
 
 fn check_root(path: &Path) -> io::Result<()> {
@@ -489,7 +543,7 @@ where
                 }
             };
             let relative_path = relative_directory.join(&file_name);
-            let is_internal_file = file_name.to_string_lossy().starts_with(".onesync-");
+            let is_internal_file = file_type.is_file() && is_sync_artifact(&file_name);
             summary.entries_scanned += 1;
             if summary.entries_scanned % 250 == 0 {
                 on_progress(summary);
@@ -514,8 +568,20 @@ where
                 use std::os::windows::fs::MetadataExt;
 
                 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002;
-                match entry.metadata() {
-                    Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0 => {
+                let hidden_on_either_side = entry.metadata().and_then(|source| {
+                    if source.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0 {
+                        return Ok(true);
+                    }
+                    // Each directory is checked before descent, so a hidden
+                    // peer parent excludes its whole branch on both passes.
+                    match fs::symlink_metadata(destination_root.join(&relative_path)) {
+                        Ok(peer) => Ok(peer.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+                        Err(error) => Err(error),
+                    }
+                });
+                match hidden_on_either_side {
+                    Ok(true) => {
                         summary.filtered += 1;
                         continue;
                     }

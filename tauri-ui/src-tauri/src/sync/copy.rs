@@ -61,6 +61,7 @@ impl FileSnapshot {
         {
             use std::os::windows::fs::MetadataExt;
 
+            super::windows_streams::require_unnamed_stream_only(_file)?;
             let modified = metadata.modified()?;
             Ok(Self {
                 size: metadata.len(),

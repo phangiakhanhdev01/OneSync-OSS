@@ -40,7 +40,7 @@ fn import_legacy_history_directory(
     // Each format owns its own transaction. An unreadable or unsupported
     // backup in one format never prevents an attempt on the other.
     let json = store.import_legacy_json_file_report(source_json);
-    let sqlite = store.import_legacy_database(source_database);
+    let sqlite = store.import_legacy_database_report(source_database);
     let mut summary = PreviousHistoryMigration::default();
     match json {
         Ok(report) => {
@@ -59,7 +59,16 @@ fn import_legacy_history_directory(
         }
     }
     match sqlite {
-        Ok(imported) => summary.events_imported += imported,
+        Ok(report) => {
+            summary.events_imported += report.imported;
+            summary.sqlite_incomplete = report.invalid != 0;
+            if report.invalid != 0 {
+                log::warn!(
+                    "Previous Tauri SQLite History contained {} invalid rows; source preserved",
+                    report.invalid
+                );
+            }
+        }
         Err(error) => {
             summary.sqlite_incomplete = true;
             log::warn!("Unable to import previous Tauri SQLite History; source preserved: {error}");
@@ -70,6 +79,7 @@ fn import_legacy_history_directory(
 
 #[derive(Default)]
 pub(super) struct PreviousTauriMigrationSummary {
+    pub(super) settings_incomplete: bool,
     pub(super) profiles_imported: usize,
     pub(super) profiles_skipped_conflict: usize,
     pub(super) history_events_imported: usize,
@@ -81,7 +91,8 @@ fn merge_previous_tauri_settings(
     source_settings_file: &Path,
     destination_directory: &Path,
 ) -> std::io::Result<(usize, usize)> {
-    let source_bytes = fs::read(source_settings_file)?;
+    let original = fs::read(source_settings_file)?;
+    let source_bytes = super::importable_settings_bytes(&original)?;
     let source_value = serde_json::from_slice::<serde_json::Value>(&source_bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     let source_settings = serde_json::from_value::<LegacySettingsFile>(source_value.clone())
@@ -90,12 +101,12 @@ fn merge_previous_tauri_settings(
 
     let destination_settings_file = settings_file_path_for_dir(destination_directory);
     let destination_bytes = match fs::read(&destination_settings_file) {
-        Ok(bytes) if bytes == source_bytes => {
+        Ok(bytes) if bytes == source_bytes.as_ref() => {
             return Ok((0, 0));
         }
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            publish_imported_settings(&source_bytes, destination_directory)?;
+            publish_imported_settings(&source_bytes, destination_directory, None)?;
             return Ok((
                 source_settings.syncs.map_or(0, |profiles| profiles.len()),
                 0,
@@ -212,7 +223,10 @@ pub(super) fn migrate_previous_tauri_setup_data(
     }
 
     let previous_settings_file = settings_file_path_for_dir(previous_directory);
-    if previous_settings_file.is_file() {
+    let settings = (|| -> std::io::Result<()> {
+        if !previous_settings_file.try_exists()? {
+            return Ok(());
+        }
         let _settings_write_guard = lock_settings_for_write();
         let completed = destination_directory.join(SETTINGS_MIGRATED);
         if !completed.try_exists()? {
@@ -226,6 +240,11 @@ pub(super) fn migrate_previous_tauri_setup_data(
             summary.profiles_imported = profiles_imported;
             summary.profiles_skipped_conflict = profiles_skipped_conflict;
         }
+        Ok(())
+    })();
+    if let Err(error) = settings {
+        summary.settings_incomplete = true;
+        log::warn!("Previous Tauri settings migration incomplete; source preserved: {error}");
     }
     let history = import_legacy_history_directory(previous_directory, destination_directory)
         .map_err(std::io::Error::other)?;

@@ -1132,6 +1132,49 @@ function RemoteWorkspace({
                   : copy.myAccount
 
   const { notify } = useNotifications()
+  const downloadController = useRef<AbortController | null>(null)
+  const [pendingDownload, setPendingDownload] = useState<RemoteHistoryItem | null>(null)
+
+  function cancelDownload() {
+    downloadController.current?.abort()
+    downloadController.current = null
+    setPendingDownload(null)
+  }
+
+  async function startDownload(item: RemoteHistoryItem) {
+    if (downloadController.current) return
+    const controller = new AbortController()
+    let session: AbortSignal | undefined
+    const cancelOnExit = () => controller.abort()
+    try {
+      session = api.signal()
+      session.addEventListener('abort', cancelOnExit, { once: true })
+      downloadController.current = controller
+      setPendingDownload(item)
+      await downloadHistoryItem(item, controller.signal)
+      if (!controller.signal.aborted) notify(copy.downloadStarted)
+    } catch (error) {
+      if (!controller.signal.aborted && !api.handleError(error))
+        notify(copy.downloadFailed, 'error')
+    } finally {
+      session?.removeEventListener('abort', cancelOnExit)
+      if (downloadController.current === controller) {
+        downloadController.current = null
+        if (!session?.aborted) setPendingDownload(null)
+      }
+    }
+  }
+
+  const downloadStatus = pendingDownload && (
+    <div className="flex min-w-0 items-center gap-2">
+      <span role="status" className="min-w-0 break-all">
+        {copy.downloading}: {pendingDownload.fileName || copy.unknown}
+      </span>
+      <Button appearance="secondary" onClick={cancelDownload}>
+        {copy.cancelDownload}
+      </Button>
+    </div>
+  )
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)')
@@ -1661,8 +1704,8 @@ function RemoteWorkspace({
           <section
             id="remote-content"
             className={`remote-content${isPaginatedPage ? ' remote-content--paginated' : ''}`}
-            aria-live="polite"
           >
+            {!historyDetails && downloadStatus}
             {pageError && (
               <MessageBar intent="error" className="remote-page-error">
                 <MessageBarBody>
@@ -1733,7 +1776,8 @@ function RemoteWorkspace({
                     /* Keep sizing active in this view. */
                   }
                 }}
-                onDownload={(item) => void downloadHistoryItem(item, copy, api, notify)}
+                downloadPending={pendingDownload !== null}
+                onDownload={(item) => void startDownload(item)}
                 onDetails={setHistoryDetails}
                 onFilterChange={async (nextFilters) => {
                   setHistoryFilters(nextFilters)
@@ -1911,7 +1955,8 @@ function RemoteWorkspace({
                   appearance="primary"
                   className="onesync-touch-target"
                   icon={<ArrowDownloadRegular />}
-                  onClick={() => void downloadHistoryItem(historyDetails, copy, api, notify)}
+                  disabled={pendingDownload !== null}
+                  onClick={() => void startDownload(historyDetails)}
                 >
                   {copy.download}
                 </Button>
@@ -1928,7 +1973,10 @@ function RemoteWorkspace({
         }
       >
         {historyDetails && (
-          <RemoteHistoryDetails item={historyDetails} copy={copy} locale={numberLocale} />
+          <>
+            {downloadStatus}
+            <RemoteHistoryDetails item={historyDetails} copy={copy} locale={numberLocale} />
+          </>
         )}
       </RemoteDialog>
     </>
@@ -2109,10 +2157,10 @@ function AuthenticationView({
                       {mode !== 'guest' && (
                         <RemoteAuthPasswordField
                           name="password"
-                          label={mode === 'register' ? copy.temporaryPassword : copy.password}
+                          label={mode === 'register' ? copy.createPassword : copy.password}
                           placeholder={
                             mode === 'register'
-                              ? copy.temporaryPasswordPlaceholder
+                              ? copy.newPasswordPlaceholder
                               : copy.passwordPlaceholder
                           }
                           autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
@@ -2594,6 +2642,7 @@ function HistoryView({
   locale,
   profiles,
   onColumnResize,
+  downloadPending,
   onDownload,
   onDetails,
   onFilterChange,
@@ -2610,6 +2659,7 @@ function HistoryView({
   locale: string
   profiles: RemoteProfile[]
   onColumnResize: (widths: Record<string, number>) => void
+  downloadPending: boolean
   onDownload: (item: RemoteHistoryItem) => void
   onDetails: (item: RemoteHistoryItem) => void
   onFilterChange: (filters: HistoryFilters) => void | Promise<void>
@@ -3525,6 +3575,7 @@ function HistoryView({
                                     appearance="secondary"
                                     className="onesync-touch-target"
                                     icon={<ArrowDownloadRegular />}
+                                    disabled={downloadPending}
                                     aria-label={`${copy.download}: ${item.fileName ?? ''}`}
                                     onClick={(event) => {
                                       event.stopPropagation()
@@ -3584,6 +3635,7 @@ function HistoryView({
                                         appearance="subtle"
                                         className="onesync-touch-target"
                                         icon={<ArrowDownloadRegular />}
+                                        disabled={downloadPending}
                                         aria-label={`${copy.download}: ${item.fileName ?? ''}`}
                                         onClick={(event) => {
                                           event.stopPropagation()
@@ -3632,6 +3684,7 @@ function HistoryView({
                                   appearance="subtle"
                                   className="onesync-touch-target"
                                   icon={<ArrowDownloadRegular />}
+                                  disabled={downloadPending}
                                   aria-label={`${copy.download}: ${item.fileName ?? ''}`}
                                   onClick={() => onDownload(item)}
                                 />
@@ -4596,39 +4649,28 @@ function AccountView({
   )
 }
 
-async function downloadHistoryItem(
-  item: RemoteHistoryItem,
-  copy: RemoteCopy,
-  api: SessionRequests,
-  notify: (message: string, intent?: 'success' | 'error') => void,
-) {
-  try {
-    const signal = api.signal()
-    const response = await fetch(`/api/v1/history/${encodeURIComponent(item.eventId)}/download`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal,
-    })
-    signal.throwIfAborted()
-    if (!response.ok) await parseJsonResponse(response)
-    const blob = await response.blob()
-    signal.throwIfAborted()
-    const disposition = response.headers.get('content-disposition') ?? ''
-    const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
-    const plainName = disposition.match(/filename="([^"]*)"/i)?.[1]
-    const fileName = encodedName
-      ? decodeURIComponent(encodedName)
-      : plainName || item.fileName || 'download'
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = fileName
-    document.body.append(anchor)
-    anchor.click()
-    anchor.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    notify(copy.downloadStarted)
-  } catch (error) {
-    if (!api.handleError(error)) notify(copy.downloadFailed, 'error')
-  }
+async function downloadHistoryItem(item: RemoteHistoryItem, signal: AbortSignal) {
+  const response = await fetch(`/api/v1/history/${encodeURIComponent(item.eventId)}/download`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  })
+  signal.throwIfAborted()
+  if (!response.ok) await parseJsonResponse(response)
+  const blob = await response.blob()
+  signal.throwIfAborted()
+  const disposition = response.headers.get('content-disposition') ?? ''
+  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+  const plainName = disposition.match(/filename="([^"]*)"/i)?.[1]
+  const fileName = encodedName
+    ? decodeURIComponent(encodedName)
+    : plainName || item.fileName || 'download'
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.append(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

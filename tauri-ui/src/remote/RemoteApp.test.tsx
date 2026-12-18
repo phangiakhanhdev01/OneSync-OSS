@@ -1042,7 +1042,8 @@ describe('remote UI user operations', () => {
     expect(
       view.container.querySelector<HTMLInputElement>('.remote-auth-form input[name="password"]')
         ?.placeholder,
-    ).toBe(copy.temporaryPasswordPlaceholder)
+    ).toBe('12 or more characters')
+    expect(screen.getByText('Create password')).toBeTruthy()
     expect(
       view.container.querySelector<HTMLInputElement>(
         '.remote-auth-form input[name="confirmPassword"]',
@@ -1924,6 +1925,40 @@ describe('remote UI user operations', () => {
       }
     },
   )
+
+  it('announces a pending download by name and allows cancellation without saving', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'history')
+    const trigger = screen.getAllByRole('button', { name: `${copy.download}: report-01.txt` })[0]
+    let signal: AbortSignal | null | undefined
+    let finish!: (response: Response) => void
+    fetchMock.mockImplementationOnce((_url, options) => {
+      signal = options?.signal
+      return new Promise<Response>((resolve) => {
+        finish = resolve
+      })
+    })
+    fireEvent.click(trigger)
+    expect((trigger as HTMLButtonElement).disabled).toBe(true)
+    expect(await screen.findByText('Downloading: report-01.txt')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel download' }))
+    expect(signal?.aborted).toBe(true)
+    expect((trigger as HTMLButtonElement).disabled).toBe(false)
+    await act(async () => finish(new Response(new Blob(['fixture']))))
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(screen.queryByText(copy.downloadFailed)).toBeNull()
+  })
+
+  it('shows the published calendar date in About, regardless of browser time zone', async () => {
+    const view = await renderRemote()
+    await selectRoute(view.container, 'about')
+    expect(await screen.findByText(/November 17, 2026/)).toBeTruthy()
+  })
+
+  it('does not announce the entire periodically refreshed page', async () => {
+    const view = await renderRemote()
+    expect(view.container.querySelector('#remote-content')?.getAttribute('aria-live')).toBeNull()
+  })
 
   it('starts a restricted session on the password form without reading protected data', async () => {
     identity = { role: 'administrator', username: 'audit-admin', mustChangePassword: true }

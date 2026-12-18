@@ -54,7 +54,7 @@ fn cleanup_after_publication(
 }
 
 fn recovery_path(destination: &Path) -> PathBuf {
-    // The scanner ignores the .onesync- prefix. Leave enough of the original
+    // The scanner recognizes this UUID-based recovery name. Leave enough of the original
     // name to identify a recovery file even after an interrupted operation.
     let prefix = format!(".onesync-recovery-{}-", uuid::Uuid::new_v4());
     let name = destination

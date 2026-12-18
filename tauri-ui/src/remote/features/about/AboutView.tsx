@@ -19,7 +19,8 @@ export function AboutView({
   const info = application.application
   const releaseNotes = (info.releaseNotes ?? []).filter((release) => !release.draft).slice(0, 3)
   const formatDate = (date: string) => {
-    const parsed = new Date(date)
+    // Release dates are calendar dates, not UTC instants.
+    const parsed = new Date(`${date}T00:00:00`)
     return Number.isNaN(parsed.getTime())
       ? copy.unknown
       : new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(parsed)

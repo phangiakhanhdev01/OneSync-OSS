@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const {
   setupTarget,
+  setupBaseline,
   hostedRunner,
   uninstallChoice,
   verifyAutostartIsolation,
@@ -24,15 +25,28 @@ test('runner guard rejects a local session or an unsupported runner', () => {
   assert.equal(hostedRunner(env, 'win32'), true)
 })
 
+test('baseline choices use only the released digest pins', () => {
+  assert.deepEqual(setupBaseline(), {
+    version: '1.0.8',
+    sha256: 'be5139b9af7d45f5a512db6fd72af0f921f422f590722d20c246f64e73ca94e7',
+  })
+  assert.deepEqual(setupBaseline('previous'), {
+    version: '1.0.7',
+    sha256: '220dd25971bc9f1ba680901f03cbc6b2a201c093dce10a31ccb07bcca5b71da4',
+  })
+  assert.throws(() => setupBaseline('other'))
+})
+
 test('target validation refuses same or older builds, prereleases and non-version input', () => {
-  for (const bad of ['', '1.0.5', '1.0.6', '1.0.7', '1.0.7-beta.1', '1.0.07', '1.0.7/../x']) {
+  for (const bad of ['', '1.0.6', '1.0.7', '1.0.8', '1.0.9-beta.1', '1.0.09', '1.0.9/../x']) {
     assert.throws(() => setupTarget('public', bad))
   }
-  assert.equal(setupTarget('draft', '1.0.8'), '1.0.8')
+  assert.equal(setupTarget('draft', '1.0.9'), '1.0.9')
   assert.equal(setupTarget('public', '1.1.0'), '1.1.0')
-  assert.equal(setupTarget('baseline', ''), '1.0.7')
-  assert.throws(() => setupTarget('baseline', '1.0.7'))
-  assert.throws(() => setupTarget('unknown', '1.0.7'))
+  assert.equal(setupTarget('baseline', ''), '1.0.8')
+  assert.equal(setupTarget('public', '1.0.8', '1.0.7'), '1.0.8')
+  assert.throws(() => setupTarget('baseline', '1.0.8'))
+  assert.throws(() => setupTarget('unknown', '1.0.8'))
 })
 
 test('only supported hosted run modes can request an uninstall', () => {

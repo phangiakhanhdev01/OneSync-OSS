@@ -893,17 +893,14 @@ fn normalize_format_locale(value: Option<&str>) -> Option<String> {
 }
 
 fn is_valid_format_locale(value: &str) -> bool {
-    let mut subtags = value.split('-');
-    let Some(language) = subtags.next() else {
-        return false;
-    };
-    (2..=8).contains(&language.len())
-        && language.bytes().all(|byte| byte.is_ascii_alphabetic())
-        && subtags.all(|subtag| {
-            !subtag.is_empty()
-                && subtag.len() <= 8
-                && subtag.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        })
+    // ICU accepts some non-Intl spellings (e.g. underscores). Require
+    // ASCII hyphenated input before parsing the Unicode locale grammar.
+    !value.is_empty()
+        && value.len() <= 255
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && icu_locale_core::Locale::try_from_str(value).is_ok()
 }
 
 fn validate_format_locale(value: Option<&str>) -> std::io::Result<Option<String>> {
@@ -956,13 +953,10 @@ fn read_settings_from_dir(directory: &Path) -> SettingsSnapshot {
 }
 
 fn read_settings_snapshot_from_dir(directory: &Path) -> std::io::Result<SettingsSnapshot> {
-    let settings = read_settings_document(directory)?;
-    let parsed = serde_json::from_value::<LegacySettingsFile>(settings)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    Ok(settings_snapshot(&parsed))
+    read_checked_settings(directory).map(|parsed| settings_snapshot(&parsed))
 }
 
-fn validate_startup_settings(directory: &Path) -> std::io::Result<SettingsSnapshot> {
+fn read_checked_settings(directory: &Path) -> std::io::Result<LegacySettingsFile> {
     let settings_value = read_settings_document(directory)?;
     if settings_value
         .get("syncs")
@@ -976,8 +970,19 @@ fn validate_startup_settings(directory: &Path) -> std::io::Result<SettingsSnapsh
     let parsed = serde_json::from_value::<LegacySettingsFile>(settings_value)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     validate_legacy_settings(&parsed)?;
-    read_profiles_checked_from_dir(directory)?;
-    Ok(settings_snapshot(&parsed))
+    Ok(parsed)
+}
+
+fn validate_startup_settings(directory: &Path) -> std::io::Result<(SettingsSnapshot, Vec<String>)> {
+    let parsed = read_checked_settings(directory)?;
+    let settings = settings_snapshot(&parsed);
+    let profiles = parsed
+        .syncs
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(profile_summary_from_legacy)
+        .collect::<Vec<_>>();
+    Ok((settings, auto_start_profile_ids(&profiles)))
 }
 
 fn backup_corrupt_settings_file(directory: &Path) -> std::io::Result<PathBuf> {
@@ -994,33 +999,33 @@ fn backup_corrupt_settings_file(directory: &Path) -> std::io::Result<PathBuf> {
     Ok(backup_path)
 }
 
-fn load_startup_settings_from_dir(directory: &Path) -> (SettingsSnapshot, bool, Option<String>) {
+fn load_startup_settings_from_dir(
+    directory: &Path,
+) -> (SettingsSnapshot, bool, Option<String>, Vec<String>) {
     match validate_startup_settings(directory) {
-        Ok(settings) => (settings, true, None),
+        Ok((settings, ids)) => (settings, true, None, ids),
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
             match backup_corrupt_settings_file(directory) {
                 Ok(backup_path) => {
                     let backup = backup_path.to_string_lossy().into_owned();
                     log::error!("Corrupt OneSync settings were preserved at {backup}: {error}");
-                    (default_settings_snapshot(), true, Some(backup))
+                    (default_settings_snapshot(), true, Some(backup), vec![])
                 }
                 Err(backup_error) => {
                     log::error!("Unable to back up corrupt OneSync settings: {backup_error}");
-                    (default_settings_snapshot(), false, None)
+                    (default_settings_snapshot(), false, None, vec![])
                 }
             }
         }
         Err(error) => {
             log::error!("Unable to load saved settings during startup: {error}");
-            (default_settings_snapshot(), false, None)
+            (default_settings_snapshot(), false, None, vec![])
         }
     }
 }
 
 fn read_profiles_checked_from_dir(directory: &Path) -> std::io::Result<Vec<ProfileSummary>> {
-    let settings = read_settings_document(directory)?;
-    let parsed = serde_json::from_value::<LegacySettingsFile>(settings)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let parsed = read_checked_settings(directory)?;
     parsed
         .syncs
         .unwrap_or_default()
@@ -1189,31 +1194,68 @@ where
     Ok(updated_settings)
 }
 
+// An imported preference is not local consent to start a network service.
+fn importable_settings_bytes(bytes: &[u8]) -> std::io::Result<std::borrow::Cow<'_, [u8]>> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    if !value.is_object() || value.get("syncs").is_some_and(|v| !v.is_array()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid settings document",
+        ));
+    }
+    if value.get("remoteAccessEnabled") == Some(&serde_json::Value::Bool(true)) {
+        value["remoteAccessEnabled"] = serde_json::Value::Bool(false);
+        return serde_json::to_vec(&value)
+            .map(std::borrow::Cow::Owned)
+            .map_err(std::io::Error::other);
+    }
+    Ok(std::borrow::Cow::Borrowed(bytes))
+}
+
 fn import_legacy_settings_file(
     source_file: &Path,
     destination_directory: &Path,
 ) -> std::io::Result<SettingsSnapshot> {
     let _settings_write_guard = lock_settings_for_write();
     let bytes = fs::read(source_file)?;
-    let settings = serde_json::from_slice::<LegacySettingsFile>(&bytes)
+    // Validate the original input first, including serde's duplicate-field checks.
+    let mut settings = serde_json::from_slice::<LegacySettingsFile>(&bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     validate_legacy_settings(&settings)?;
-
-    publish_imported_settings(&bytes, destination_directory)?;
+    let sanitized = importable_settings_bytes(&bytes)?;
+    // Older releases published the exact original, including this preference.
+    // Treat an exact match as a retry, not new consent and not a settings edit.
+    let alternate = (sanitized.as_ref() != bytes).then_some(bytes.as_slice());
+    let matched_original = publish_imported_settings(&sanitized, destination_directory, alternate)?;
+    if !matched_original {
+        settings.remote_access_enabled = Some(false);
+    }
     Ok(settings_snapshot(&settings))
 }
 
-// Caller holds SETTINGS_WRITE_LOCK and has validated these exact bytes.
-fn publish_imported_settings(bytes: &[u8], destination_directory: &Path) -> std::io::Result<()> {
+// Caller holds SETTINGS_WRITE_LOCK and has validated both accepted byte forms.
+// Returns true only if the existing file exactly matches the optional original.
+fn publish_imported_settings(
+    bytes: &[u8],
+    destination_directory: &Path,
+    accepted_original: Option<&[u8]>,
+) -> std::io::Result<bool> {
     let target = settings_file_path_for_dir(destination_directory);
-    match fs::read(&target) {
-        Ok(existing) if existing == bytes => return Ok(()),
-        Ok(_) => {
-            return Err(std::io::Error::new(
+    let check_existing = |existing: &[u8]| {
+        if existing == bytes {
+            Ok(false)
+        } else if accepted_original == Some(existing) {
+            Ok(true)
+        } else {
+            Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 "Tauri settings already exist",
-            ));
+            ))
         }
+    };
+    match fs::read(&target) {
+        Ok(existing) => return check_existing(&existing),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
@@ -1236,15 +1278,12 @@ fn publish_imported_settings(bytes: &[u8], destination_directory: &Path) -> std:
     match publish_new_settings_file(&temporary_path, &target) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if fs::read(&target)? == bytes {
-                return Ok(());
-            }
-            return Err(error);
+            return check_existing(&fs::read(&target)?);
         }
         Err(error) => return Err(error),
     }
     drop(temporary);
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(not(windows))]
@@ -2045,17 +2084,20 @@ fn validate_profile_for_start(
     active_profiles: &[String],
 ) -> std::io::Result<LegacyProfile> {
     let settings = read_settings_document(directory)?;
-    let profile = settings
-        .get("syncs")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|profiles| {
-            profiles
-                .iter()
-                .find(|profile| profile["id"].as_str() == Some(profile_id))
-        })
-        .ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "profile was not found")
-        })?;
+    let profiles = settings.get("syncs").and_then(serde_json::Value::as_array);
+    let mut matches = profiles
+        .into_iter()
+        .flatten()
+        .filter(|profile| profile["id"].as_str() == Some(profile_id));
+    let profile = matches.next().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "profile was not found")
+    })?;
+    if matches.next().is_some() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "ambiguous profile identifier",
+        ));
+    }
     let summary = profile_summary_from_value(profile)?;
     let validated_profile = profile_value(
         ProfileDraft {
@@ -2964,17 +3006,20 @@ pub fn run() {
             if let Some(previous_directory) = previous_tauri_directory.as_deref() {
                 match migrate_previous_tauri_setup_data(previous_directory, &startup_directory) {
                     Ok(summary) => {
-                        if summary.profiles_imported > 0
+                        if summary.settings_incomplete || summary.profiles_imported > 0
                             || summary.profiles_skipped_conflict > 0
                             || summary.history_events_imported > 0
                             || summary.history_json_incomplete
                             || summary.history_sqlite_incomplete
                         {
                             log::info!(
-                                "Previous Tauri data migration: {} profiles imported, {} profiles kept in the previous data folder due to path conflicts, {} History events imported",
+                                "Previous Tauri data migration: {} profiles imported, {} profiles kept in the previous data folder due to path conflicts, {} History events imported (settings incomplete: {}, JSON incomplete: {}, SQLite incomplete: {})",
                                 summary.profiles_imported,
                                 summary.profiles_skipped_conflict,
-                                summary.history_events_imported
+                                summary.history_events_imported,
+                                summary.settings_incomplete,
+                                summary.history_json_incomplete,
+                                summary.history_sqlite_incomplete
                             );
                         }
                     }
@@ -3010,7 +3055,7 @@ pub fn run() {
                 }
             }
             app.manage(sync_stats);
-            let (settings, settings_are_valid, recovery_backup) =
+            let (settings, settings_are_valid, recovery_backup, profile_ids) =
                 load_startup_settings_from_dir(&startup_directory);
             app.state::<StartupSettingsWarning>().set(recovery_backup.clone());
             if let Some(backup_path) = recovery_backup
@@ -3082,7 +3127,6 @@ pub fn run() {
                 }
             }
             let sync_runs = app.state::<SyncRunRegistry>().inner().clone();
-            let profile_ids = auto_start_profile_ids(&read_profiles_from_dir(&startup_directory));
             let failed_profiles = start_profiles_independently(&profile_ids, |profile_id| {
                 start_sync_profile_background(
                     app.handle(),
@@ -3357,6 +3401,7 @@ pub struct LegacyImportSummary {
     pub profiles_imported: usize,
     pub history_events_imported: usize,
     pub history_import_incomplete: bool,
+    pub lifecycle_apply_failed: bool,
     pub history_rows_rejected: usize,
     pub history_json_rows_already_processed: usize,
     pub sync_stats_imported: bool,
@@ -3583,23 +3628,28 @@ fn get_sync_status(sync_runs: tauri::State<'_, SyncRunRegistry>) -> Vec<SyncProg
 }
 
 #[tauri::command]
-fn start_all_sync_profiles(
+async fn start_all_sync_profiles(
     app_handle: tauri::AppHandle,
     data_directory: tauri::State<'_, ApplicationDataDirectory>,
     sync_runs: tauri::State<'_, SyncRunRegistry>,
-) -> Vec<BulkSyncResult> {
+) -> Result<Vec<BulkSyncResult>, String> {
     let directory = data_directory.0.clone();
     let registry = sync_runs.inner().clone();
-    let profile_ids = read_profiles_from_dir(&directory)
-        .into_iter()
-        .filter(|profile| !registry.is_running(&profile.id))
-        .map(|profile| profile.id)
-        .collect::<Vec<_>>();
-    let results = run_bulk_start(&profile_ids, |profile_id| {
-        start_sync_profile_background(&app_handle, &directory, profile_id, &registry)
-    });
-    refresh_tray(&app_handle, &registry);
-    results
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile_ids = read_profiles_checked_from_dir(&directory)
+            .map_err(|e| settings_read_error_code(&e))?
+            .into_iter()
+            .filter(|profile| !registry.is_running(&profile.id))
+            .map(|profile| profile.id)
+            .collect::<Vec<_>>();
+        let results = run_bulk_start(&profile_ids, |profile_id| {
+            start_sync_profile_background(&app_handle, &directory, profile_id, &registry)
+        });
+        refresh_tray(&app_handle, &registry);
+        Ok(results)
+    })
+    .await
+    .map_err(|_| "sync_failed".to_string())?
 }
 
 #[tauri::command]
@@ -3820,18 +3870,18 @@ fn import_legacy_history_best_effort(
                 (0, true, 0, 0)
             }
         };
-    let (database_imported, database_incomplete) =
-        match store.import_legacy_database(source_directory.join("history.sqlite")) {
-            Ok(count) => (count, false),
+    let (database_imported, database_incomplete, database_rejected) =
+        match store.import_legacy_database_report(source_directory.join("history.sqlite")) {
+            Ok(report) => (report.imported, report.invalid != 0, report.invalid),
             Err(error) => {
                 log::error!("Unable to import legacy OneSync SQLite History: {error}");
-                (0, true)
+                (0, true, 0)
             }
         };
     (
         json_imported + database_imported,
         json_incomplete || database_incomplete,
-        rejected,
+        rejected + database_rejected,
         already_processed,
     )
 }
@@ -3879,6 +3929,7 @@ fn import_legacy_bundle(
         profiles_imported,
         history_events_imported,
         history_import_incomplete,
+        lifecycle_apply_failed: false,
         history_rows_rejected,
         history_json_rows_already_processed,
         sync_stats_imported,
@@ -3886,8 +3937,25 @@ fn import_legacy_bundle(
     })
 }
 
+fn apply_imported_lifecycle(
+    result: &mut LegacyImportSummary,
+    portable: bool,
+    apply_login: impl FnOnce(bool) -> Result<(), String>,
+    apply_tray: impl FnOnce(bool),
+) {
+    result.settings.launch_at_login =
+        effective_launch_at_login(result.settings.launch_at_login, portable);
+    apply_tray(result.settings.start_in_tray);
+    if !portable && let Err(error) = apply_login(result.settings.launch_at_login) {
+        log::warn!("Settings imported but launch-at-login could not be applied: {error}");
+        result.lifecycle_apply_failed = true;
+    }
+}
+
 #[tauri::command]
 async fn import_legacy_settings(
+    app_handle: tauri::AppHandle,
+    portable: tauri::State<'_, PortableInstall>,
     data_directory: tauri::State<'_, ApplicationDataDirectory>,
     sync_stats: tauri::State<'_, SyncStatsStore>,
     source_path: String,
@@ -3895,8 +3963,25 @@ async fn import_legacy_settings(
     let destination_directory = data_directory.0.clone();
     let sync_stats = sync_stats.inner().clone();
     let source_path = PathBuf::from(source_path);
+    let is_portable = portable.0;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        import_legacy_bundle(&source_path, &destination_directory, &sync_stats)
+        // Serialize publication and OS/tray application against lifecycle edits.
+        let _guard = APPLICATION_PREFERENCES_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut result = import_legacy_bundle(&source_path, &destination_directory, &sync_stats)?;
+        apply_imported_lifecycle(
+            &mut result,
+            is_portable,
+            |enabled| set_os_autostart(&app_handle, enabled),
+            |enabled| {
+                app_handle
+                    .state::<LifecyclePreferences>()
+                    .start_in_tray
+                    .store(enabled, Ordering::Release)
+            },
+        );
+        Ok::<_, std::io::Error>(result)
     })
     .await
     .map_err(|_| "settings_import_failed".to_string())?;
@@ -4508,14 +4593,15 @@ mod tests {
         assert_eq!(updated.theme, "dark");
         assert!(updated.start_in_tray);
 
-        let (reloaded, valid, recovery_backup) = super::load_startup_settings_from_dir(&directory);
+        let (reloaded, valid, recovery_backup, _) =
+            super::load_startup_settings_from_dir(&directory);
         assert!(valid);
         assert!(reloaded.remote_access_enabled);
         assert!(reloaded.start_in_tray);
         assert!(recovery_backup.is_none());
 
         super::update_remote_access_preference_in_dir(&directory, false).unwrap();
-        let (reloaded, valid, _) = super::load_startup_settings_from_dir(&directory);
+        let (reloaded, valid, _, _) = super::load_startup_settings_from_dir(&directory);
         assert!(valid);
         assert!(!reloaded.remote_access_enabled);
 
@@ -4558,6 +4644,171 @@ mod tests {
         assert_eq!(persisted["notificationsEnabled"], true);
         assert_eq!(persisted["formatLocale"], "de-DE");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn format_locale_parses_complete_language_tags() {
+        for value in ["vi-VN", "zh-Hant-TW", "en-US-u-hc-h23", "de-CH-1901"] {
+            assert!(super::is_valid_format_locale(value), "{value}");
+        }
+        for value in [
+            "en_US",
+            "en-u",
+            "en-a",
+            "de-1901-1901",
+            "en-US-US",
+            "en-abc",
+            "abcd",
+            "en--US",
+        ] {
+            assert!(!super::is_valid_format_locale(value), "{value}");
+            assert!(super::normalize_format_locale(Some(value)).is_none());
+        }
+    }
+
+    #[test]
+    fn startup_ids_come_only_from_the_validated_snapshot() {
+        let dir = temp_settings_dir();
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            br#"{"syncs":[{"id":"first","source":"a","destination":"b","autoStart":true}]}"#,
+        )
+        .unwrap();
+        let (_, valid, _, ids) = super::load_startup_settings_from_dir(&dir);
+        assert!(valid);
+        assert_eq!(ids, vec!["first"]);
+        let bad = br#"{"syncs":[{"id":"duplicate","source":"a","destination":"b","autoStart":true},{"id":"duplicate"}]}"#;
+        fs::write(&path, bad).unwrap();
+        assert!(super::read_profiles_checked_from_dir(&dir).is_err());
+        assert!(super::read_settings_snapshot_from_dir(&dir).is_err());
+        assert_eq!(
+            super::validate_profile_for_start(&dir, "duplicate", &[])
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        // The same read-only synthetic handle prevents Windows from renaming the
+        // malformed file for recovery without requiring any special privileges.
+        #[cfg(windows)]
+        let _handle = {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&path)
+                .unwrap()
+        };
+        let (_, valid, _, ids) = super::load_startup_settings_from_dir(&dir);
+        assert!(ids.is_empty());
+        #[cfg(windows)]
+        {
+            assert!(!valid);
+            drop(_handle);
+        }
+        #[cfg(not(windows))]
+        assert!(valid);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_import_retry_accepts_exact_previous_settings_without_changing_remote() {
+        let root = temp_settings_dir();
+        let legacy = root.join("legacy");
+        let target = root.join("target");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        let bytes = br#"{
+  "remoteAccessEnabled": true,
+  "theme": "dark",
+  "syncs": [{"id":"saved-profile"}]
+}"#;
+        let source = legacy.join("settings.json");
+        let installed = target.join("settings.json");
+        fs::write(&source, bytes).unwrap();
+        fs::write(&installed, bytes).unwrap();
+        let history = legacy.join("history.json");
+        fs::write(
+            &history,
+            br#"[{"eventId":"first","time":"2026-01-02T03:04:05Z"},null]"#,
+        )
+        .unwrap();
+        let stats_source = legacy.join("sync-stats.json");
+        fs::write(&stats_source, b"{").unwrap();
+
+        let stats = super::SyncStatsStore::open(&target, &super::DashboardStats::default());
+        let first = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        assert!(first.settings.remote_access_enabled);
+        assert!(first.history_import_incomplete);
+        assert_eq!(first.history_events_imported, 1);
+        assert_eq!(first.sync_stats_status, super::LegacyStatsImport::Failed);
+        assert_eq!(fs::read(&installed).unwrap(), bytes);
+
+        fs::write(&history, br#"[{"eventId":"first","time":"2026-01-02T03:04:05Z"},{"eventId":"repaired","time":"2026-01-02T03:04:05Z"}]"#).unwrap();
+        fs::write(
+            &stats_source,
+            br#"{"totalFilesSynced":42,"filesSyncedToday":0,"date":"2026-01-02"}"#,
+        )
+        .unwrap();
+        let replay = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        assert!(replay.settings.remote_access_enabled);
+        assert!(!replay.history_import_incomplete);
+        assert_eq!(replay.history_events_imported, 1);
+        assert_eq!(replay.history_json_rows_already_processed, 1);
+        assert_eq!(replay.sync_stats_status, super::LegacyStatsImport::Imported);
+        assert_eq!(stats.copy_counts().1, 42);
+        assert_eq!(fs::read(&installed).unwrap(), bytes);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+
+        let divergent = br#"{"theme":"light","remoteAccessEnabled":true}"#;
+        fs::write(&installed, divergent).unwrap();
+        assert_eq!(
+            super::import_legacy_bundle(&source, &target, &stats)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&installed).unwrap(), divergent);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imported_lifecycle_is_applied_without_enabling_remote_or_mutating_portable_login() {
+        let root = temp_settings_dir();
+        let target = root.join("target");
+        let source = root.join("settings.json");
+        let bytes = br#"{"startInTray":true,"launchAtLogin":true,"remoteAccessEnabled":true,"extra":"keep"}"#;
+        fs::write(&source, bytes).unwrap();
+        let stats = super::SyncStatsStore::open(&target, &super::DashboardStats::default());
+        let mut import = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        super::apply_imported_lifecycle(
+            &mut import,
+            false,
+            |login| {
+                assert!(login);
+                Err("fixture failure".into())
+            },
+            |tray| assert!(tray),
+        );
+        assert!(import.lifecycle_apply_failed);
+        assert!(!import.settings.remote_access_enabled);
+        let mut retry = super::import_legacy_bundle(&source, &target, &stats).unwrap();
+        super::apply_imported_lifecycle(
+            &mut retry,
+            true,
+            |_| panic!("portable login"),
+            |tray| assert!(tray),
+        );
+        assert!(!retry.lifecycle_apply_failed);
+        assert!(!retry.settings.launch_at_login);
+        assert!(!super::read_settings_from_dir(&target).remote_access_enabled);
+        assert_eq!(fs::read(source).unwrap(), bytes);
+        assert_eq!(
+            super::read_settings_document(&target).unwrap()["extra"],
+            "keep"
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -4794,7 +5045,7 @@ mod tests {
                 .kind(),
             std::io::ErrorKind::InvalidData
         );
-        let (startup_settings, startup_settings_are_valid, backup_path) =
+        let (startup_settings, startup_settings_are_valid, backup_path, _) =
             super::load_startup_settings_from_dir(&directory);
         assert!(startup_settings_are_valid);
         assert_eq!(startup_settings.theme, "system");
@@ -4818,7 +5069,7 @@ mod tests {
         let original = br#"{"theme":"dark","syncs":[{"id":"duplicate"},{"id":"duplicate"}]}"#;
         fs::write(&settings_path, original).unwrap();
 
-        let (settings, settings_are_valid, backup_path) =
+        let (settings, settings_are_valid, backup_path, _) =
             super::load_startup_settings_from_dir(&directory);
 
         assert!(settings_are_valid);
@@ -6951,7 +7202,7 @@ mod tests {
         let original = br#"{"theme":"dark","syncs":null}"#;
         fs::write(&settings_path, original).unwrap();
 
-        let (settings, settings_are_valid, backup_path) =
+        let (settings, settings_are_valid, backup_path, _) =
             super::load_startup_settings_from_dir(&directory);
 
         assert!(settings_are_valid);

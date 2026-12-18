@@ -7,6 +7,7 @@ on:
       - 'scripts/prepare-release-assets.ps1'
       - 'tauri-ui/scripts/test-hosted-setup-upgrade*.cjs'
       - 'tauri-ui/scripts/test-hosted-uninstall-dialog.ps1'
+      - 'tauri-ui/scripts/test-package-notification-smoke*.cjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -14,6 +15,15 @@ on:
         type: choice
         options: [baseline, draft, public]
         default: baseline
+      baseline:
+        description: Pinned public Setup to start from
+        type: choice
+        options: [current, previous]
+        default: current
+      notification_smoke:
+        description: Also check a copy notification request on the selected baseline (install scenario only)
+        type: boolean
+        default: false
       version:
         description: Expected stable version, without v (required for draft and public)
         type: string
@@ -30,7 +40,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.mode || 'baseline' }}-${{ inputs.version || 'pinned' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.mode || 'baseline' }}-${{ inputs.baseline || 'current' }}-${{ inputs.version || 'pinned' }}-${{ inputs.notification_smoke || false }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
@@ -42,6 +52,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 25
     env:
+      ONESYNC_UPGRADE_BASELINE: ${{ inputs.baseline || 'current' }}
+      ONESYNC_NOTIFICATION_SMOKE: ${{ (inputs.notification_smoke && matrix.scenario == 'install') && 'true' || 'false' }}
       ONESYNC_UPGRADE_MODE: ${{ inputs.mode || 'baseline' }}
       ONESYNC_UPGRADE_VERSION: ${{ inputs.version || '' }}
       ONESYNC_UNINSTALL_CHOICE: ${{ matrix.scenario == 'install' && 'none' || matrix.scenario }}
@@ -55,7 +67,7 @@ jobs:
           cache: npm
           cache-dependency-path: tauri-ui/package-lock.json
       - run: npm ci --prefix tauri-ui
-      - run: node --test tauri-ui/scripts/test-hosted-setup-upgrade.node-test.cjs
+      - run: node --test tauri-ui/scripts/test-hosted-setup-upgrade.node-test.cjs tauri-ui/scripts/test-package-notification-smoke.node-test.cjs
       - name: Fetch and verify trusted Setup packages
         shell: pwsh
         env:
@@ -67,7 +79,9 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'onesync-upgrade-assets'
           New-Item -ItemType Directory -Path $dir | Out-Null
           $baseline = Join-Path $dir 'baseline.exe'
-          $baselineConfig = Get-Content -Raw -LiteralPath config/setup-upgrade-baseline.json | ConvertFrom-Json
+          $pin = node -p "JSON.stringify(require('./tauri-ui/scripts/test-hosted-setup-upgrade.cjs').setupBaseline(process.env.ONESYNC_UPGRADE_BASELINE))"
+          if ($LASTEXITCODE) { throw 'Invalid Setup baseline choice.' }
+          $baselineConfig = $pin | ConvertFrom-Json
           $baselineVersion = $baselineConfig.version
           if ($baselineVersion -cnotmatch '^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$' -or
               $baselineConfig.sha256 -cnotmatch '^[0-9a-f]{64}$') {
