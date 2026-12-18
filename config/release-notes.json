@@ -2,6 +2,31 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.9",
+      "date": "2026-12-18",
+      "draft": false,
+      "title": {
+        "en": "Safer sync and more reliable History",
+        "vi": "Đồng bộ an toàn hơn và Lịch sử ổn định hơn"
+      },
+      "items": {
+        "en": [
+          "OneSync checks that Windows drives still match your saved sync folders before writing. It pauses affected syncs and explains what to check if a drive no longer matches.",
+          "Sync protects files that change during a run and preserves the last known totals when the latest totals cannot be read.",
+          "History handles interrupted imports and unreadable records more reliably, while keeping existing settings and activity where possible.",
+          "Desktop starts more responsively. Remote access gives clearer feedback for accounts, downloads, and session changes.",
+          "Setup and Portable can run at the same time while keeping their application data separate. The Setup uninstaller keeps application data unless you choose to remove it."
+        ],
+        "vi": [
+          "OneSync xác nhận ổ Windows vẫn khớp với thư mục đã lưu trước khi ghi tệp. Nếu ổ không còn khớp, ứng dụng tạm dừng lượt đồng bộ liên quan và hướng dẫn bạn kiểm tra.",
+          "Đồng bộ bảo vệ tệp thay đổi trong lúc chạy và giữ số liệu đã biết gần nhất khi chưa đọc được số liệu mới.",
+          "Lịch sử xử lý ổn định hơn khi việc nhập bị gián đoạn hoặc có bản ghi không đọc được, đồng thời giữ cài đặt và hoạt động cũ khi có thể.",
+          "Ứng dụng Desktop phản hồi nhanh hơn khi mở. Trang Truy cập từ xa báo rõ hơn về tài khoản, tải tệp và thay đổi phiên.",
+          "Bản cài đặt và bản Portable có thể chạy cùng lúc và giữ dữ liệu ứng dụng riêng. Khi gỡ bản cài đặt, dữ liệu được giữ lại trừ khi bạn chọn xóa."
+        ]
+      }
+    },
+    {
       "version": "1.0.8",
       "date": "2026-12-17",
       "draft": false,
