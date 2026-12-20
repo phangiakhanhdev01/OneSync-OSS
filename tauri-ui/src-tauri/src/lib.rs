@@ -39,7 +39,6 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 #[cfg(test)]
 use watch_inbox::{WatchInbox, WatchSignal};
 
-static NEXT_SETTINGS_IMPORT: AtomicU64 = AtomicU64::new(0);
 static SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
 static APPLICATION_PREFERENCES_LOCK: Mutex<()> = Mutex::new(());
 const PACKAGE_MODE: Option<&str> = option_env!("ONESYNC_PACKAGE_MODE");
@@ -200,11 +199,8 @@ fn prepare_portable_data_directory(
     };
     #[cfg(not(windows))]
     fs::create_dir_all(&data_directory)?;
-    let probe_path = data_directory.join(format!(
-        ".onesync-write-test-{}-{}.tmp",
-        std::process::id(),
-        NEXT_SETTINGS_IMPORT.fetch_add(1, Ordering::Relaxed)
-    ));
+    let probe_path =
+        data_directory.join(format!(".onesync-write-test-{}.tmp", uuid::Uuid::new_v4()));
     OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1262,18 +1258,10 @@ fn publish_imported_settings(
 
     fs::create_dir_all(destination_directory)?;
     let temporary_path = destination_directory.join(format!(
-        ".settings.json.import-{}-{}.tmp",
-        std::process::id(),
-        NEXT_SETTINGS_IMPORT.fetch_add(1, Ordering::Relaxed)
+        ".settings.json.import-{}.tmp",
+        uuid::Uuid::new_v4()
     ));
-    let temporary = ImportedSettingsTemp(temporary_path.clone());
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary_path)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
+    let temporary = StagedDataFile::write(&temporary_path, bytes)?;
 
     match publish_new_settings_file(&temporary_path, &target) {
         Ok(()) => {}
@@ -1414,18 +1402,10 @@ fn write_settings_document(directory: &Path, settings: &serde_json::Value) -> st
     let serialized = serde_json::to_vec(settings)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     let temporary_path = directory.join(format!(
-        ".settings.json.update-{}-{}.tmp",
-        std::process::id(),
-        NEXT_SETTINGS_IMPORT.fetch_add(1, Ordering::Relaxed)
+        ".settings.json.update-{}.tmp",
+        uuid::Uuid::new_v4()
     ));
-    let temporary = ImportedSettingsTemp(temporary_path.clone());
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary_path)?;
-    file.write_all(&serialized)?;
-    file.sync_all()?;
-    drop(file);
+    let temporary = StagedDataFile::write(&temporary_path, &serialized)?;
 
     fs::rename(&temporary_path, settings_file_path_for_dir(directory))?;
     drop(temporary);
@@ -2620,11 +2600,23 @@ fn validate_legacy_settings(settings: &LegacySettingsFile) -> std::io::Result<()
     Ok(())
 }
 
-struct ImportedSettingsTemp(PathBuf);
+struct StagedDataFile<'a>(&'a Path);
 
-impl Drop for ImportedSettingsTemp {
+impl<'a> StagedDataFile<'a> {
+    fn write(path: &'a Path, bytes: &[u8]) -> std::io::Result<Self> {
+        // Only take responsibility for cleanup after exclusive creation succeeds.
+        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        let staged = Self(path);
+        let result = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        result?;
+        Ok(staged)
+    }
+}
+
+impl Drop for StagedDataFile<'_> {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = fs::remove_file(self.0);
     }
 }
 
@@ -5118,11 +5110,30 @@ mod tests {
     }
 
     #[test]
+    fn staging_cleans_up_only_files_it_created() {
+        let directory = temp_settings_dir();
+        let path = directory.join("data.tmp");
+        let staged = super::StagedDataFile::write(&path, b"first").unwrap();
+        assert!(matches!(
+            super::StagedDataFile::write(&path, b"second"),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"first");
+        drop(staged);
+        assert!(!path.exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn interrupted_settings_temp_does_not_replace_or_block_valid_settings() {
         let directory = temp_settings_dir();
         let settings_path = super::settings_file_path_for_dir(&directory);
         fs::write(&settings_path, br#"{"theme":"dark","language":"en"}"#).unwrap();
-        let interrupted_temp = directory.join(".settings.json.update-interrupted.tmp");
+        // A reused process ID must not collide with an interrupted first save.
+        let interrupted_temp = directory.join(format!(
+            ".settings.json.update-{}-0.tmp",
+            std::process::id()
+        ));
         fs::write(&interrupted_temp, br#"{"theme":"light""#).unwrap();
 
         let loaded = super::read_settings_snapshot_from_dir(&directory).unwrap();

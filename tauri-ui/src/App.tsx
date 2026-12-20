@@ -308,10 +308,18 @@ function mergeProgressEvents(
   snapshot: SyncProgressEvent[],
   liveEvents: Map<string, { event: SyncProgressEvent; sequence: number }>,
   requestSequence: number,
+  actionSequence = requestSequence,
 ): SyncProgressEvent[] {
   const merged = new Map(snapshot.map((event) => [event.profileId, event]))
   for (const [profileId, live] of liveEvents) {
-    if (live.sequence > requestSequence) merged.set(profileId, live.event)
+    // Finished runs can leave the active registry before a bulk command returns.
+    if (
+      live.sequence > requestSequence ||
+      (live.sequence > actionSequence &&
+        !merged.has(profileId) &&
+        ['completed', 'cancelled', 'failed'].includes(live.event.phase))
+    )
+      merged.set(profileId, live.event)
   }
   return [...merged.values()]
 }
@@ -415,7 +423,7 @@ function App() {
   const [remoteAccountReadFailed, setRemoteAccountReadFailed] = useState(false)
   const [remoteAccountWriteFailed, setRemoteAccountWriteFailed] = useState(false)
   const settingsRef = useRef<SettingsSnapshot | null>(null)
-  const pendingCopyEvents = useRef<SyncCopyEvent[]>([])
+  const pendingCopyEvents = useRef<SyncCopyEvent[] | null>([])
   const isDark = themePreference === 'dark' || (themePreference === 'system' && systemPrefersDark)
   const [legacySettingsPath, setLegacySettingsPath] = useState<string | null>(null)
   const [profileDialogOpen, setProfileDialogOpen] = useState(false)
@@ -462,23 +470,33 @@ function App() {
     new Map<string, { event: SyncProgressEvent; sequence: number }>(),
   )
   const syncProgressListenerReady = useRef<Promise<void>>(Promise.resolve())
-  const onProfileStopped = useCallback(async (profileId: string) => {
-    setProfiles((current) =>
-      current.map((profile) =>
-        profile.id === profileId ? { ...profile, status: 'idle' } : profile,
-      ),
-    )
+  const latestRuntimeRead = useRef<symbol | null>(null)
+  const refreshRuntimeStatus = useCallback(async () => {
+    const read = Symbol()
+    latestRuntimeRead.current = read
     try {
-      const [nextProfiles, nextRuntimeStatus] = await Promise.all([
-        listProfiles(),
-        getRuntimeStatus(),
-      ])
-      setProfiles(nextProfiles)
-      setRuntimeStatus(nextRuntimeStatus)
+      const status = await getRuntimeStatus()
+      if (latestRuntimeRead.current === read) setRuntimeStatus(status ?? null)
     } catch (error) {
-      recordDiagnostic('refresh_profile_after_stop', error)
+      if (latestRuntimeRead.current === read) throw error
     }
   }, [])
+  const onProfileStopped = useCallback(
+    async (profileId: string) => {
+      setProfiles((current) =>
+        current.map((profile) =>
+          profile.id === profileId ? { ...profile, status: 'idle' } : profile,
+        ),
+      )
+      try {
+        const [nextProfiles] = await Promise.all([listProfiles(), refreshRuntimeStatus()])
+        setProfiles(nextProfiles)
+      } catch (error) {
+        recordDiagnostic('refresh_profile_after_stop', error)
+      }
+    },
+    [refreshRuntimeStatus],
+  )
   const { runs, run, stop, updateRun, forgetRun, clearResults } = useProfileRuns(
     syncProgressListenerReady,
     onProfileStopped,
@@ -651,23 +669,27 @@ function App() {
     }
   }, [])
 
-  const refreshOverviewData = useCallback(async () => {
-    const [, historyResult] = await Promise.all([
-      readDashboardStats(),
-      settle(
-        queryHistory(
-          { level: null, syncId: null, query: '', from: null, to: null },
-          { page: 1, limit: 5, sortKey: 'time', sortDirection: 'desc', includeUnassigned: false },
-        ),
-      ),
-    ])
-    if (historyResult.ok) {
-      setRecentEvents(historyResult.value.items)
+  const latestHistoryRead = useRef<symbol | null>(null)
+  const readRecentHistory = useCallback(async () => {
+    // Startup, navigation and sync events can request overlapping snapshots.
+    const read = Symbol()
+    latestHistoryRead.current = read
+    try {
+      const result = await queryHistory(
+        { level: null, syncId: null, query: '', from: null, to: null },
+        { page: 1, limit: 5, sortKey: 'time', sortDirection: 'desc', includeUnassigned: false },
+      )
+      if (latestHistoryRead.current !== read) return
+      setRecentEvents(result.items)
       setRecentHistoryFailed(false)
-    } else {
-      setRecentHistoryFailed(true)
+    } catch {
+      if (latestHistoryRead.current === read) setRecentHistoryFailed(true)
     }
-  }, [readDashboardStats])
+  }, [])
+
+  const refreshOverviewData = useCallback(async () => {
+    await Promise.all([readDashboardStats(), readRecentHistory()])
+  }, [readDashboardStats, readRecentHistory])
 
   const scheduleOverviewRefresh = useCallback(() => overviewRefreshQueue.current?.schedule(), [])
   useEffect(() => {
@@ -733,7 +755,9 @@ function App() {
         setProfilesLoadFailed(true)
       },
     )
-    loadBeforeImport(getRuntimeStatus(), (status) => setRuntimeStatus(status ?? null))
+    void refreshRuntimeStatus().catch(() => {
+      if (active && !importedAtLeastOnce.current) setBridgeError(true)
+    })
     loadBeforeImport(
       getSettings(),
       (snapshot) => {
@@ -743,7 +767,11 @@ function App() {
         setSettingsRecoveryBackup(snapshot.recoveryBackup ?? null)
         setSettingsLoadFailed(false)
       },
-      () => setSettingsLoadFailed(true),
+      () => {
+        // A later import must not replay an entire session of copy notifications.
+        pendingCopyEvents.current = null
+        setSettingsLoadFailed(true)
+      },
     )
     loadBeforeImport(getLegacySettingsPath(), setLegacySettingsPath)
     void readDashboardStats().then(({ ok }) => {
@@ -761,8 +789,9 @@ function App() {
 
     return () => {
       active = false
+      latestRuntimeRead.current = null
     }
-  }, [readDashboardStats])
+  }, [readDashboardStats, refreshRuntimeStatus])
 
   useEffect(() => {
     if (!isDesktopRuntime()) return
@@ -771,6 +800,7 @@ function App() {
     let unlisten: (() => void) | undefined
     const subscription = Promise.resolve(
       onCopyActivity((event) => {
+        if (!active) return
         scheduleOverviewRefresh()
         if (event.messageKey === 'savedConflict') {
           conflictNoticeSequence.current += 1
@@ -778,7 +808,7 @@ function App() {
         }
         const currentSettings = settingsRef.current
         if (!currentSettings) {
-          pendingCopyEvents.current.push(event)
+          pendingCopyEvents.current?.push(event)
           return
         }
         if (currentSettings.notificationsEnabled)
@@ -822,8 +852,9 @@ function App() {
 
   useEffect(() => {
     if (!settings) return
-    const queuedEvents = pendingCopyEvents.current.splice(0)
-    if (settings.notificationsEnabled) {
+    const queuedEvents = pendingCopyEvents.current
+    pendingCopyEvents.current = null
+    if (settings.notificationsEnabled && queuedEvents) {
       for (const event of queuedEvents) showCopyNotification(event, locale)
     }
   }, [settings, locale])
@@ -835,9 +866,9 @@ function App() {
     let unlisten: (() => void) | undefined
     const subscription = Promise.resolve(
       onSyncProgress((event) => {
+        if (!active || terminalRunIds.current.has(event.runId)) return
         const currentRunId = latestRunIds.current.get(event.profileId)
         if (event.phase === 'started') {
-          if (terminalRunIds.current.has(event.runId)) return
           if (
             currentRunId &&
             currentRunId !== event.runId &&
@@ -866,9 +897,7 @@ function App() {
               profile.id === event.profileId ? { ...profile, status: 'running' } : profile,
             ),
           )
-          void getRuntimeStatus()
-            .then(setRuntimeStatus)
-            .catch(() => {})
+          void refreshRuntimeStatus().catch(() => {})
         } else if (
           event.phase === 'completed' ||
           event.phase === 'cancelled' ||
@@ -884,9 +913,7 @@ function App() {
             ),
           )
           scheduleOverviewRefresh()
-          void getRuntimeStatus()
-            .then(setRuntimeStatus)
-            .catch(() => {})
+          void refreshRuntimeStatus().catch(() => {})
         }
       }),
     )
@@ -905,32 +932,16 @@ function App() {
       active = false
       unlisten?.()
     }
-  }, [scheduleOverviewRefresh, updateRun])
+  }, [refreshRuntimeStatus, scheduleOverviewRefresh, updateRun])
 
   useEffect(() => {
     if (!isDesktopRuntime() || page !== 'overview') return
 
-    let active = true
-    const loadRecentHistory = async () => {
-      try {
-        const result = await queryHistory(
-          { level: null, syncId: null, query: '', from: null, to: null },
-          { page: 1, limit: 5, sortKey: 'time', sortDirection: 'desc', includeUnassigned: false },
-        )
-        if (active) {
-          setRecentEvents(result.items)
-          setRecentHistoryFailed(false)
-        }
-      } catch {
-        if (active) setRecentHistoryFailed(true)
-      }
-    }
-
-    void loadRecentHistory()
+    void readRecentHistory()
     return () => {
-      active = false
+      latestHistoryRead.current = null
     }
-  }, [page])
+  }, [page, readRecentHistory])
 
   const selectedPage = pages.find((item) => item.id === page) ?? pages[0]
   const toggleWindowMaximize = () => {
@@ -1152,20 +1163,19 @@ function App() {
     }
   }
 
-  const refreshSyncStatus = async () => {
+  const refreshSyncStatus = async (actionSequence: number) => {
     const progressRequestSequence = progressEventSequence.current
-    const [nextStatus, nextRuntimeStatus] = await Promise.all([getSyncStatus(), getRuntimeStatus()])
+    const [nextStatus] = await Promise.all([getSyncStatus(), refreshRuntimeStatus()])
     const currentStatus = mergeProgressEvents(
       nextStatus ?? [],
       liveProgressEvents.current,
       progressRequestSequence,
+      actionSequence,
     )
     for (const run of currentStatus) {
       latestRunIds.current.set(run.profileId, run.runId)
-      terminalRunIds.current.delete(run.runId)
     }
     setSyncProgress(currentStatus)
-    setRuntimeStatus(nextRuntimeStatus)
   }
 
   const handleStartAllProfiles = async () => {
@@ -1174,6 +1184,7 @@ function App() {
     clearResults()
     try {
       await syncProgressListenerReady.current
+      const actionSequence = progressEventSequence.current
       const results = await startAllSyncProfiles()
       for (const result of results) {
         if (result.error)
@@ -1182,7 +1193,7 @@ function App() {
           })
       }
       if (results.some((result) => result.error)) setBulkSyncFailed(true)
-      await refreshSyncStatus()
+      await refreshSyncStatus(actionSequence)
     } catch {
       setBulkSyncFailed(true)
     } finally {
@@ -1195,9 +1206,10 @@ function App() {
     setBulkSyncFailed(false)
     try {
       await syncProgressListenerReady.current
+      const actionSequence = progressEventSequence.current
       const results = await stopAllSyncProfiles()
       if (results.some((result) => result.error)) setBulkSyncFailed(true)
-      await refreshSyncStatus()
+      await refreshSyncStatus(actionSequence)
     } catch {
       setBulkSyncFailed(true)
     } finally {
@@ -1473,7 +1485,7 @@ function App() {
       // A failed UI refresh cannot undo an import already committed on disk.
       const [nextProfiles, nextStatus] = await Promise.allSettled([
         listProfiles(),
-        getRuntimeStatus(),
+        refreshRuntimeStatus(),
       ])
       if (nextProfiles.status === 'fulfilled') {
         setProfiles(nextProfiles.value)
@@ -1484,8 +1496,8 @@ function App() {
         setProfilesLoadFailed(true)
         recordDiagnostic('legacy_import_profiles_refresh', nextProfiles.reason)
       }
-      if (nextStatus.status === 'fulfilled') setRuntimeStatus(nextStatus.value)
-      else recordDiagnostic('legacy_import_status_refresh', nextStatus.reason)
+      if (nextStatus.status === 'rejected')
+        recordDiagnostic('legacy_import_status_refresh', nextStatus.reason)
       scheduleOverviewRefresh()
     } catch (error) {
       setLegacyImportState({ failed: true })

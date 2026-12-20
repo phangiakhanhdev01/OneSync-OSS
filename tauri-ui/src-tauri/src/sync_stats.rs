@@ -1,7 +1,7 @@
 use crate::history_store::DashboardStats;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -11,7 +11,6 @@ use time::{Date, Month, OffsetDateTime, UtcOffset};
 
 const SYNC_STATS_FILE: &str = "sync-stats.json";
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-static NEXT_TEMPORARY_FILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -67,14 +66,6 @@ pub enum LegacyStatsImport {
     Failed,
 }
 
-struct TemporaryStatsFile(PathBuf);
-
-impl Drop for TemporaryStatsFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
 impl StoredSyncStats {
     fn provenance(&self) -> StatsProvenance {
         // Old unmarked nonzero totals may be real; never replace them with an import.
@@ -89,6 +80,15 @@ impl StoredSyncStats {
 }
 
 impl SyncStatsSnapshot {
+    // Imported and History-derived figures can overlap. Keep the larger
+    // observed count even if a retry follows a History deletion.
+    fn preserve_counts_from(&mut self, previous: &Self) {
+        self.total_files_synced = self.total_files_synced.max(previous.total_files_synced);
+        if self.date == previous.date {
+            self.files_synced_today = self.files_synced_today.max(previous.files_synced_today);
+        }
+    }
+
     fn record_copy(&mut self, today: &str) {
         if self.date != today {
             self.files_synced_today = 0;
@@ -231,16 +231,7 @@ impl SyncStatsStore {
         {
             return Ok(LegacyStatsImport::Preserved);
         }
-        // Imported and History-derived figures can overlap. Keep the larger
-        // observed count rather than adding estimates or reducing a valid total.
-        imported.total_files_synced = imported
-            .total_files_synced
-            .max(state.snapshot.total_files_synced);
-        if state.snapshot.date == today {
-            imported.files_synced_today = imported
-                .files_synced_today
-                .max(state.snapshot.files_synced_today);
-        }
+        imported.preserve_counts_from(&state.snapshot);
         write_sync_stats_file(&self.0.path, &imported, StatsProvenance::LegacyImport)?;
         state.snapshot = imported;
         state.provenance = StatsProvenance::LegacyImport;
@@ -254,7 +245,9 @@ impl SyncStatsStore {
         if state.provenance != StatsProvenance::HistoryBaseline {
             return;
         }
-        state.snapshot = snapshot_from_history(history_fallback, &today);
+        let mut refreshed = snapshot_from_history(history_fallback, &today);
+        refreshed.preserve_counts_from(&state.snapshot);
+        state.snapshot = refreshed;
         state.generation = state.generation.wrapping_add(1);
         drop(state);
         if let Err(error) = self.flush() {
@@ -472,19 +465,8 @@ fn write_sync_stats_file(
         provenance: Some(provenance),
     })
     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let temporary_path = directory.join(format!(
-        ".sync-stats.json-{}-{}.tmp",
-        std::process::id(),
-        NEXT_TEMPORARY_FILE.fetch_add(1, Ordering::Relaxed)
-    ));
-    let temporary = TemporaryStatsFile(temporary_path.clone());
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary_path)?;
-    file.write_all(&serialized)?;
-    file.sync_all()?;
-    drop(file);
+    let temporary_path = directory.join(format!(".sync-stats.json-{}.tmp", uuid::Uuid::new_v4()));
+    let temporary = crate::StagedDataFile::write(&temporary_path, &serialized)?;
     fs::rename(&temporary_path, path)?;
     drop(temporary);
     Ok(())
@@ -760,6 +742,12 @@ mod tests {
         });
         assert_eq!(store.snapshot().total_files_synced, 8);
         assert_eq!(store.snapshot().files_synced_today, 4);
+
+        // A retry without a legacy stats file refreshes from History again,
+        // even if the user has since cleared the imported rows.
+        store.refresh_history_fallback(&DashboardStats::default());
+        let reopened = SyncStatsStore::open(&directory, &DashboardStats::default());
+        assert_eq!(reopened.copy_counts(), (4, 8));
 
         let after_sync = store.record_sync_result();
         store.refresh_history_fallback(&DashboardStats {

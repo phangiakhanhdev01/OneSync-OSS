@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::history_store::{
     HistoryFilters, HistoryPage, HistoryQueryOptions, HistoryStore, file_name_from_path,
+    history_date_bound,
 };
 use crate::remote_accounts::{
     AccountRole, AccountStore, AccountStoreError, AccountSummary, CredentialVersion,
@@ -2597,11 +2598,11 @@ async fn get_history(
     if query
         .from
         .as_deref()
-        .is_some_and(|date| !valid_history_date(date))
+        .is_some_and(|date| history_date_bound(date, false).is_err())
         || query
             .to
             .as_deref()
-            .is_some_and(|date| !valid_history_date(date))
+            .is_some_and(|date| history_date_bound(date, true).is_err())
         || query
             .from
             .as_deref()
@@ -2661,26 +2662,6 @@ async fn get_history(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, "history_unavailable");
     };
     Json(remote_history_response(history)).into_response()
-}
-
-fn valid_history_date(value: &str) -> bool {
-    let parts = value.split('-').collect::<Vec<_>>();
-    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
-        return false;
-    }
-    let Ok(year) = parts[0].parse::<i32>() else {
-        return false;
-    };
-    let Ok(month) = parts[1].parse::<u8>() else {
-        return false;
-    };
-    let Ok(day) = parts[2].parse::<u8>() else {
-        return false;
-    };
-    let Ok(month) = time::Month::try_from(month) else {
-        return false;
-    };
-    time::Date::from_calendar_date(year, month, day).is_ok()
 }
 
 fn remote_history_file_name(path: &str) -> Option<String> {
@@ -4317,10 +4298,21 @@ mod tests {
 
     #[test]
     fn history_date_validation_rejects_invalid_or_noncanonical_dates() {
-        assert!(valid_history_date("2026-11-17"));
-        assert!(!valid_history_date("2026-2-17"));
-        assert!(!valid_history_date("2026-02-30"));
-        assert!(!valid_history_date("2026/02/17"));
+        assert!(history_date_bound("2026-11-17", false).is_ok());
+        assert_eq!(
+            history_date_bound("2024-02-29", true).unwrap().to_string(),
+            "2024-03-01"
+        );
+        for value in [
+            "2026-2-17",
+            "2026-02-30",
+            "2026/02/17",
+            "0999-01-01",
+            "2026-+2-17",
+            "2026-02-+1",
+        ] {
+            assert!(history_date_bound(value, false).is_err(), "{value}");
+        }
     }
 
     #[test]

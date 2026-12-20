@@ -12,16 +12,17 @@ export function useOverviewStats(
     status: enabled ? 'loading' : 'unavailable',
     stats: null,
   }))
-  const readSequence = useRef(0)
+  const latestRead = useRef<symbol | null>(null)
   const liveSequence = useRef(0)
   const latestKnownTotal = useRef<number | null>(null)
 
   const readDashboardStats = useCallback(async () => {
-    const read = ++readSequence.current
+    const read = Symbol()
+    latestRead.current = read
     const liveAtStart = liveSequence.current
     try {
       const snapshot = await getDashboardStats()
-      if (read === readSequence.current) {
+      if (read === latestRead.current) {
         const latestTotal = latestKnownTotal.current
         // When a live event overlaps the read, only a higher cumulative
         // count proves the snapshot is newer. Equal totals can straddle
@@ -41,7 +42,7 @@ export function useOverviewStats(
       }
       return { ok: true }
     } catch {
-      if (read === readSequence.current)
+      if (read === latestRead.current)
         setView((current) =>
           current.status === 'ready' ? current : { status: 'unavailable', stats: null },
         )
@@ -77,7 +78,7 @@ export function useOverviewStats(
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       pendingDay = null
-      readSequence.current++
+      latestRead.current = null
       clearTimeout(timer)
       window.removeEventListener('focus', checkDate)
       document.removeEventListener('visibilitychange', onVisible)
