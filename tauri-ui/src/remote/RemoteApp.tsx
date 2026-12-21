@@ -6,12 +6,7 @@ import {
 import { MaskedDateInput } from '@/components/MaskedDateInput'
 import { HistoryFilterLayout } from '@/components/HistoryFilterLayout'
 import { MaskedNumberInput } from '@/components/MaskedNumberInput'
-import {
-  calendarDate,
-  dateRange,
-  historySizeRange,
-  remoteHistorySize,
-} from '@/lib/input-validation'
+import { historyFilterDates, historySizeRange, remoteHistorySize } from '@/lib/input-validation'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -2787,9 +2782,9 @@ function HistoryView({
 
   const applyDraftFilters = (close: () => void) => {
     const next = { ...draft, fileNameQuery: filters.fileNameQuery, page: 1 }
-    const from = !next.from || calendarDate.safeParse(next.from).success
-    const to = !next.to || calendarDate.safeParse(next.to).success
-    const dates = dateRange.safeParse(next)
+    const from = historyFilterDates.shape.from.safeParse(next.from).success
+    const to = historyFilterDates.shape.to.safeParse(next.to).success
+    const dates = historyFilterDates.safeParse(next)
     const min = remoteHistorySize.safeParse(next.minBytes)
     const max = remoteHistorySize.safeParse(next.maxBytes)
     if (!from || !to) {

@@ -282,7 +282,7 @@ fn destination_path_cannot_escape_its_root() {
     let result = copy_file_atomically(
         &fixture.source,
         &fixture.destination,
-        PathBuf::from("..\\outside.txt"),
+        PathBuf::from("..").join("outside.txt"),
         &expected_source,
         None,
     );

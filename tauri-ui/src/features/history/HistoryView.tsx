@@ -7,12 +7,7 @@ import {
 import { MaskedDateInput } from '@/components/MaskedDateInput'
 import { HistoryFilterLayout } from '@/components/HistoryFilterLayout'
 import { MaskedNumberInput } from '@/components/MaskedNumberInput'
-import {
-  calendarDate,
-  dateRange,
-  desktopHistorySize,
-  historySizeRange,
-} from '@/lib/input-validation'
+import { desktopHistorySize, historyFilterDates, historySizeRange } from '@/lib/input-validation'
 import {
   useEffect,
   useLayoutEffect,
@@ -338,13 +333,11 @@ function HistoryView({
   const maxSizeFilter = parseHistorySizeFilter(filters.maxSizeMb)
   const draftMinSizeFilter = parseHistorySizeFilter(filterDraft.minSizeMb)
   const draftMaxSizeFilter = parseHistorySizeFilter(filterDraft.maxSizeMb)
-  const invalidDateRange = !dateRange.safeParse(filters).success
+  const invalidDateRange = !historyFilterDates.safeParse(filters).success
   const invalidSizeRange = !validSizeRange(minSizeFilter, maxSizeFilter)
-  const invalidDraftFrom = Boolean(
-    filterDraft.from && !calendarDate.safeParse(filterDraft.from).success,
-  )
-  const invalidDraftTo = Boolean(filterDraft.to && !calendarDate.safeParse(filterDraft.to).success)
-  const invalidDraftDateRange = !dateRange.safeParse(filterDraft).success
+  const invalidDraftFrom = !historyFilterDates.shape.from.safeParse(filterDraft.from).success
+  const invalidDraftTo = !historyFilterDates.shape.to.safeParse(filterDraft.to).success
+  const invalidDraftDateRange = !historyFilterDates.safeParse(filterDraft).success
   const invalidDraftSizeRange = !validSizeRange(draftMinSizeFilter, draftMaxSizeFilter)
   const entryLocale = formatLocale ?? Intl.DateTimeFormat().resolvedOptions().locale
   const hasActiveFilters = Boolean(

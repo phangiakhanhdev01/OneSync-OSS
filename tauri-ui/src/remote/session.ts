@@ -75,15 +75,27 @@ async function fetchJson<T>(path: string, options: RequestInit): Promise<T> {
 }
 
 export async function parseJsonResponse<T>(response: Response): Promise<T> {
-  let data: { error?: string } | null = null
+  let data: unknown
   try {
-    data = (await response.json()) as { error?: string }
+    data = await response.json()
   } catch {
-    data = null
+    // Preserve the HTTP status even when an error body is unreadable.
   }
   if (!response.ok) {
-    const code = data?.error ?? 'request_failed'
+    const error = (data as { error?: unknown } | null)?.error
+    const code = typeof error === 'string' && error ? error : 'request_failed'
     throw Object.assign(new Error(code), { code, status: response.status }) as ApiError
+  }
+  // LAN successes are nonempty objects, including pages with no rows. An
+  // error envelope under a 2xx status cannot confirm a write either.
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    Array.isArray(data) ||
+    Object.keys(data).length === 0 ||
+    'error' in data
+  ) {
+    throw new TypeError('request_failed')
   }
   return data as T
 }

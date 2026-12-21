@@ -90,12 +90,22 @@ async function bumpVersion(root, level, note = "", date = new Date()) {
       notesMarkdown + "\n",
     ];
     for (const [index, name] of names.entries()) {
-      changed.push(name);
       await writeAtomic(path.join(root, name), updates[index]);
+      changed.push(name);
     }
     return { version, draft: entry.draft };
   } catch (error) {
-    for (const name of changed.reverse()) await writeAtomic(path.join(root, name), originals.get(name));
+    const failed = [];
+    for (const name of changed.reverse()) {
+      try {
+        await writeAtomic(path.join(root, name), originals.get(name));
+      } catch (rollbackError) {
+        failed.push(`${name} (${rollbackError.message})`);
+      }
+    }
+    if (failed.length) {
+      throw new Error(`${error.message}. Could not restore ${failed.join(", ")}.`, { cause: error });
+    }
     throw error;
   } finally {
     await lock.close();

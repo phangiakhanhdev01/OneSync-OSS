@@ -32,11 +32,18 @@ function runNpm(cwd, args) {
   return run(cwd, "npm", args, [0, 1]);
 }
 
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 function npmFindings(report, lock, project, scope) {
   if (
     report.error ||
     !report.vulnerabilities ||
-    !report.metadata?.vulnerabilities ||
+    typeof report.vulnerabilities !== "object" ||
+    Array.isArray(report.vulnerabilities) ||
+    report.metadata?.vulnerabilities?.total !==
+      Object.keys(report.vulnerabilities).length ||
     !lock.packages
   ) {
     throw new Error(
@@ -45,8 +52,20 @@ function npmFindings(report, lock, project, scope) {
   }
   const findings = [];
   for (const entry of Object.values(report.vulnerabilities)) {
-    for (const advisory of entry.via ?? []) {
-      if (typeof advisory === "string") continue; // Same advisory propagated through parent packages.
+    if (
+      !nonEmptyString(entry.name) ||
+      !Array.isArray(entry.via) ||
+      !entry.via.length
+    )
+      throw new Error("Missing npm advisory for " + project);
+    let versions;
+    for (const advisory of entry.via) {
+      // npm counts parent packages too. Only skip a reference if its dependency is in the report.
+      if (typeof advisory === "string") {
+        if (!Object.hasOwn(report.vulnerabilities, advisory))
+          throw new Error("Missing npm dependency advisory for " + project);
+        continue;
+      }
       if (
         !advisory.source ||
         !["info", "low", "moderate", "high", "critical"].includes(
@@ -55,11 +74,14 @@ function npmFindings(report, lock, project, scope) {
       ) {
         throw new Error("Malformed npm advisory for " + project);
       }
-      const versions = new Set(
-        entry.nodes.map((name) => lock.packages[name]?.version).filter(Boolean),
-      );
-      if (versions.size === 0)
-        throw new Error("Cannot identify npm advisory package version");
+      if (!versions) {
+        const installed = entry.nodes.map(
+          (name) => lock.packages[name]?.version,
+        );
+        if (!installed.length || !installed.every(nonEmptyString))
+          throw new Error("Cannot identify npm advisory package version");
+        versions = new Set(installed);
+      }
       for (const version of versions) {
         findings.push({
           id: String(advisory.source),
@@ -71,12 +93,17 @@ function npmFindings(report, lock, project, scope) {
       }
     }
   }
+  if (report.metadata.vulnerabilities.total && !findings.length)
+    throw new Error("No direct npm advisories found for " + project);
   return findings;
 }
 
 function rustFindings(report, sarif, runtimeTree) {
+  const { list, count, found } = report.vulnerabilities ?? {};
   if (
-    !Array.isArray(report.vulnerabilities?.list) ||
+    !Array.isArray(list) ||
+    (count !== undefined && count !== list.length) ||
+    (found !== undefined && found !== Boolean(list.length)) ||
     !Array.isArray(sarif.runs)
   ) {
     throw new Error("Invalid cargo audit output");
@@ -91,12 +118,19 @@ function rustFindings(report, sarif, runtimeTree) {
   const scores = new Map();
   for (const run of sarif.runs) {
     for (const rule of run.tool?.driver?.rules ?? []) {
-      if (rule.properties?.["security-severity"] != null) {
-        scores.set(rule.id, Number(rule.properties["security-severity"]));
-      }
+      const raw = rule.properties?.["security-severity"];
+      // Number() alone turns blanks, false and empty arrays into a low score.
+      const score =
+        typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim())
+          ? Number(raw)
+          : raw;
+      if (Number.isFinite(score) && score >= 0 && score <= 10)
+        scores.set(rule.id, score);
     }
   }
-  return report.vulnerabilities.list.map(({ advisory, package: pkg }) => {
+  return list.map(({ advisory, package: pkg }) => {
+    if (![advisory?.id, pkg?.name, pkg?.version].every(nonEmptyString))
+      throw new Error("Missing cargo audit advisory or package identity");
     const score = scores.get(advisory.id);
     const severity = !Number.isFinite(score)
       ? "unrated"

@@ -1455,6 +1455,10 @@ fn timestamp_now() -> String {
 }
 
 fn local_date_bound(value: &str, exclusive_end: bool) -> rusqlite::Result<i64> {
+    local_midnight_timestamp(history_date_bound(value, exclusive_end)?)
+}
+
+pub(super) fn history_date_bound(value: &str, exclusive_end: bool) -> rusqlite::Result<Date> {
     let invalid_date = || {
         rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -1462,7 +1466,13 @@ fn local_date_bound(value: &str, exclusive_end: bool) -> rusqlite::Result<i64> {
         )))
     };
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || *byte == b'-')
+    {
         return Err(invalid_date());
     }
     let year = value[0..4].parse::<i32>().map_err(|_| invalid_date())?;
@@ -1483,7 +1493,7 @@ fn local_date_bound(value: &str, exclusive_end: bool) -> rusqlite::Result<i64> {
             )))
         })?;
     }
-    local_midnight_timestamp(date)
+    Ok(date)
 }
 
 fn local_midnight_timestamp(date: Date) -> rusqlite::Result<i64> {

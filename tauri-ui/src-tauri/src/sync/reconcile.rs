@@ -689,9 +689,12 @@ where
         &batch_config,
         on_progress,
     )?;
-    // If a root went offline during the pass, let the watcher reattach
-    // instead of reporting only per-file errors and returning to idle.
-    if summary.errors != 0 && !summary.cancelled {
+    // A stop request during the last file or progress callback has no next
+    // directory entry or worker iteration to observe it.
+    summary.cancelled |= is_cancelled(options);
+    // A root can go offline after the last successful copy or while scanning
+    // filtered entries. A one-way destination has no watcher of its own.
+    if !summary.cancelled {
         check_root(source_root)?;
         check_root(destination_root)?;
     }
@@ -752,6 +755,9 @@ fn compile_patterns(patterns: &[String]) -> Vec<Vec<char>> {
 }
 
 fn matches_any_pattern(relative_path: &Path, patterns: &[Vec<char>]) -> bool {
+    if patterns.is_empty() {
+        return false;
+    }
     let normalized_path = relative_path.to_string_lossy().replace('\\', "/");
     let path_chars: Vec<char> = normalized_path.chars().collect();
     patterns
@@ -761,6 +767,7 @@ fn matches_any_pattern(relative_path: &Path, patterns: &[Vec<char>]) -> bool {
 
 fn path_matches_pattern(path: &[char], pattern: &[char]) -> bool {
     let mut states = vec![false; pattern.len() + 1];
+    let mut next_states = vec![false; pattern.len() + 1];
 
     for position in 0..=path.len() {
         if position == 0 || path[position - 1] == '/' {
@@ -783,7 +790,7 @@ fn path_matches_pattern(path: &[char], pattern: &[char]) -> bool {
             break;
         }
 
-        let mut next_states = vec![false; pattern.len() + 1];
+        next_states.fill(false);
         for pattern_position in 0..pattern.len() {
             if !states[pattern_position] {
                 continue;
@@ -798,7 +805,7 @@ fn path_matches_pattern(path: &[char], pattern: &[char]) -> bool {
                 _ => {}
             }
         }
-        states = next_states;
+        std::mem::swap(&mut states, &mut next_states);
     }
 
     false
@@ -1226,6 +1233,11 @@ fn reconcile_selected(
         if comparison == ComparisonResult::Unchanged {
             return Ok(Done(TwoWayOutcome::Unchanged));
         }
+        // Leave a newer peer intact even when the bytes match. The reverse
+        // pass will carry its modification time back to the older file.
+        if policy == Some(ConflictPolicy::Newest) && peer.modified() > source_snapshot.modified() {
+            return Ok(Done(TwoWayOutcome::DestinationNewer));
+        }
         if comparison == ComparisonResult::SameContent {
             if source_snapshot.modified() == peer.modified() {
                 return Ok(Done(TwoWayOutcome::Unchanged));
@@ -1239,14 +1251,8 @@ fn reconcile_selected(
             )?;
             return map_atomic_outcome(outcome).map(Done);
         }
-        if policy == Some(ConflictPolicy::Newest) {
-            match peer.modified().cmp(&source_snapshot.modified()) {
-                std::cmp::Ordering::Greater => return Ok(Done(TwoWayOutcome::DestinationNewer)),
-                std::cmp::Ordering::Equal => {
-                    return Ok(Done(TwoWayOutcome::EqualTimestampConflict));
-                }
-                std::cmp::Ordering::Less => {}
-            }
+        if policy == Some(ConflictPolicy::Newest) && peer.modified() == source_snapshot.modified() {
+            return Ok(Done(TwoWayOutcome::EqualTimestampConflict));
         }
         if policy == Some(ConflictPolicy::KeepBoth) {
             let hash = match digest {
@@ -1387,7 +1393,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::Duration;
 
@@ -1403,6 +1409,114 @@ mod tests {
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&destination).unwrap();
         (root, source, destination)
+    }
+
+    fn tree_options() -> super::TreeReconcileOptions {
+        super::TreeReconcileOptions {
+            include_subfolders: true,
+            include_hidden: false,
+            max_file_size_bytes: None,
+            batch_size: 4,
+            max_concurrent_files: 1,
+            exclusions: Vec::new(),
+            include_patterns: Vec::new(),
+            cancellation: None,
+        }
+    }
+
+    #[test]
+    fn newest_preserves_the_later_timestamp_when_contents_match() {
+        let (root, source, destination) = temp_sync_dirs();
+        let older = source.join("report.txt");
+        let newer = destination.join("report.txt");
+        fs::write(&older, b"same bytes").unwrap();
+        fs::write(&newer, b"same bytes").unwrap();
+        let latest = fs::metadata(&newer).unwrap().modified().unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&older)
+            .unwrap()
+            .set_modified(latest - Duration::from_secs(60))
+            .unwrap();
+
+        let summary = super::reconcile_two_way_tree(
+            &source,
+            &destination,
+            super::ComparisonMode::Content,
+            super::ConflictPolicy::Newest,
+            tree_options(),
+        )
+        .unwrap();
+
+        assert_eq!(summary.errors, 0);
+        assert_eq!(summary.copied, 0);
+        assert_eq!(summary.timestamp_updated, 1);
+        for path in [older, newer] {
+            assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), latest);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_destination_lost_after_the_last_copy_is_not_reported_as_healthy() {
+        let (root, source, destination) = temp_sync_dirs();
+        fs::write(source.join("file.txt"), b"done").unwrap();
+        let offline = root.join("offline");
+        let result = super::reconcile_one_way_tree_with_activity_and_progress(
+            &source,
+            &destination,
+            super::ComparisonMode::Fast,
+            tree_options(),
+            |_| {},
+            |_| fs::rename(&destination, &offline).unwrap(),
+        );
+
+        assert_eq!(fs::read(offline.join("file.txt")).unwrap(), b"done");
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn filter_states_reset_between_characters_and_pattern_attempts() {
+        let patterns = super::compile_patterns(&["*.jpg".into(), "albums/??.txt".into()]);
+        for (path, expected) in [
+            ("albums/ab.TXT", true),
+            ("albums/abc.txt", false),
+            ("albums/ab.txt.tmp", false),
+            ("nested/albums/ab.txt", true),
+            ("nested/photo.jpg", true),
+            ("nested/photo.jpg/notes", false),
+        ] {
+            assert_eq!(
+                super::matches_any_pattern(Path::new(path), &patterns),
+                expected,
+                "{path}"
+            );
+        }
+        assert!(!super::matches_any_pattern(Path::new("file.txt"), &[]));
+    }
+
+    #[test]
+    fn cancellation_during_final_progress_keeps_the_completed_file_count() {
+        let (root, source, destination) = temp_sync_dirs();
+        fs::write(source.join("file.txt"), b"done").unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let summary = super::reconcile_one_way_tree_with_activity_and_progress(
+            &source,
+            &destination,
+            super::ComparisonMode::Fast,
+            super::TreeReconcileOptions {
+                cancellation: Some(Arc::clone(&cancelled)),
+                ..tree_options()
+            },
+            |_| {},
+            |_| cancelled.store(true, Ordering::Release),
+        )
+        .unwrap();
+
+        assert!(summary.cancelled);
+        assert_eq!(summary.copied, 1);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

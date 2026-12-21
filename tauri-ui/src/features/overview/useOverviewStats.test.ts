@@ -40,6 +40,25 @@ it('ignores an older concurrent read even when it returns last', async () => {
   expect(result.current.dashboardStats).toEqual(readCopyCount(21))
 })
 
+it('discards a pending snapshot when the desktop listener is disabled', async () => {
+  let finish!: (snapshot: DashboardStats) => void
+  services.getDashboardStats.mockImplementationOnce(
+    () => new Promise((resolve) => (finish = resolve)),
+  )
+  const reportDiagnostic = vi.fn()
+  const { result, rerender } = renderHook(
+    (enabled) => useOverviewStats(enabled, reportDiagnostic),
+    { initialProps: true },
+  )
+  const pending = result.current.readDashboardStats()
+  rerender(false)
+  await act(async () => {
+    finish(readCopyCount(13))
+    await pending
+  })
+  expect(result.current.dashboardStats).toBeNull()
+})
+
 it('ignores late events older than a server snapshot but lets the daily count reset', async () => {
   services.getDashboardStats.mockResolvedValue(readCopyCount(21))
   const reportDiagnostic = vi.fn()

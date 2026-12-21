@@ -11,6 +11,14 @@ export const dateRange = z
   .object({ from: optionalDate, to: optionalDate })
   .refine(({ from, to }) => !from || !to || from <= to, { path: ['to'], message: 'range' })
 
+// history_date_bound requires years >= 1000 and advances the end date by one day.
+// Deletion uses timestamps and keeps the full calendar range.
+const historyFilterDate = optionalDate.refine((date) => !date || date >= '1000-01-01')
+export const historyFilterDates = dateRange.safeExtend({
+  from: historyFilterDate,
+  to: historyFilterDate.refine((date) => date !== '9999-12-31'),
+})
+
 export function localDateAtStart(value: string): Date | null {
   const parsed = calendarDate.safeParse(value)
   if (!parsed.success) return null
@@ -70,21 +78,21 @@ const controlCharacters = /\p{Cc}/u
 const noControls = (value: string) => !controlCharacters.test(value)
 
 function isAbsoluteProfilePath(value: string): boolean {
-  const path = value.trim().replace(/\//g, '\\')
+  const path = value.replace(/\//g, '\\')
   if (!path || path.length > MAX_PROFILE_PATH_LENGTH || !noControls(path) || /^\\\\\.\\/.test(path))
     return false
-  return (
-    /^[a-z]:\\/i.test(path) ||
-    /^\\\\[^\\]+\\[^\\]+(?:\\|$)/.test(path) ||
-    /^\\\\\?\\[a-z]:\\/i.test(path) ||
-    /^\\\\\?\\unc\\[^\\]+\\[^\\]+(?:\\|$)/i.test(path)
-  )
+  // An incomplete extended path must not pass as a share on a server named "?".
+  if (/^\\\\\?\\[a-z]:/i.test(path)) return /^\\\\\?\\[a-z]:\\/i.test(path)
+  if (/^\\\\\?\\unc(?:\\|$)/i.test(path)) return /^\\\\\?\\unc\\[^\\]+\\[^\\]+(?:\\|$)/i.test(path)
+  return /^[a-z]:\\/i.test(path) || /^\\\\[^\\]+\\[^\\]+(?:\\|$)/.test(path)
 }
 
 function normalizeProfilePathForOverlap(value: string): string {
-  let path = value.trim().replace(/\//g, '\\')
+  let path = value.replace(/\//g, '\\')
+  // Extended Windows paths preserve trailing spaces in a folder name.
+  if (!path.startsWith('\\\\?\\')) path = path.trimEnd()
   if (/^\\\\\?\\unc\\/i.test(path)) path = '\\\\' + path.slice(8)
-  else if (/^\\\\\?[a-z]:\\/i.test(path)) path = path.slice(4)
+  else if (/^\\\\\?\\[a-z]:\\/i.test(path)) path = path.slice(4)
   return path.replace(/\\+$/, '').toLowerCase()
 }
 

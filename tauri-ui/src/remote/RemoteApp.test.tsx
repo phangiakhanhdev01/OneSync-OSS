@@ -428,6 +428,25 @@ afterEach(async () => {
 })
 
 describe('remote read deadlines', () => {
+  it.each(['', '{"created":', 'null', '[]', 'true', '{}', '{"error":"request_failed"}'])(
+    'treats an invalid write acknowledgement (%s) as unknown without replaying the request',
+    async (body) => {
+      fetchMock.mockResolvedValueOnce(new Response(body, { status: 201 }))
+      await expect(requestJson('/api/v1/accounts', { method: 'POST' })).rejects.toMatchObject({
+        code: 'mutation_outcome_unknown',
+      })
+      expect(fetchMock).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('retains an authentication failure status even when the body is unreadable', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }))
+    await expect(requestJson('/api/v1/session')).rejects.toMatchObject({
+      status: 401,
+      code: 'request_failed',
+    })
+  })
+
   it('ends a lost mutation with an unknown result, without replaying it', async () => {
     vi.useFakeTimers()
     try {
@@ -537,6 +556,14 @@ describe('remote read deadlines', () => {
       })
       const renderedFile = () => screen.queryAllByText('report-01.txt')
       expect(renderedFile().length).toBeGreaterThan(0)
+      for (const body of ['{"items":[', '{}']) {
+        fetchMock.mockResolvedValueOnce(new Response(body))
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000)
+        })
+        expect(renderedFile().length).toBeGreaterThan(0)
+      }
+
       forcedFailure = {
         path: '/api/v1/history',
         method: 'GET',
@@ -1380,6 +1407,10 @@ describe('remote UI user operations', () => {
     await waitFor(() => expect(screen.getAllByText('report-01.txt').length).toBeGreaterThan(0))
 
     fireEvent.click(screen.getByRole('button', { name: copy.filterButton }))
+    fireEvent.input(screen.getByLabelText(copy.to), { target: { value: '9999-12-31' } })
+    fireEvent.click(screen.getByRole('button', { name: copy.applyFilters }))
+    expect(await screen.findByText(copy.invalidDate)).toBeTruthy()
+    expect(requests.some((request) => request.path.includes('to=9999-12-31'))).toBe(false)
     fireEvent.input(screen.getByLabelText(copy.from), { target: { value: '2026-11-20' } })
     fireEvent.input(screen.getByLabelText(copy.to), { target: { value: '2026-11-19' } })
     fireEvent.click(screen.getByRole('button', { name: copy.applyFilters }))

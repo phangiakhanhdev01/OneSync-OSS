@@ -1255,6 +1255,39 @@ describe('OneSync application shell', () => {
     ).toBeTruthy()
   })
 
+  it('retains the final counts when a profile finishes before Start all returns', async () => {
+    configureHistoryDesktop()
+    desktopApi.listProfiles.mockResolvedValue([
+      {
+        id: 'profile-1',
+        name: 'Archive',
+        source: 'C:/Source',
+        destination: 'D:/Destination',
+        mode: 'one-way',
+        status: 'idle',
+      },
+    ])
+    desktopApi.startAllSyncProfiles.mockImplementationOnce(async () => {
+      desktopApi.onSyncProgress.mock.calls[0][0]({
+        profileId: 'profile-1',
+        runId: 'run-1',
+        scanId: 1,
+        phase: 'completed',
+        scanned: 25,
+        copied: 25,
+      })
+      return [{ profileId: 'profile-1', started: true }]
+    })
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+    await screen.findByRole('button', { name: 'Run sync for Archive' })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Start all' }))
+    })
+    expect(desktopApi.getSyncStatus).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Sync complete: 25 copied, 0 unchanged, 0 skipped')).toBeTruthy()
+  })
+
   it('shows_final_counts_for_a_bulk_run_that_finishes_before_intermediate_progress_is_published', async () => {
     let emitProgress: ((event: SyncProgressEvent) => void) | undefined
     desktopApi.isDesktopRuntime.mockReturnValue(true)
@@ -1328,6 +1361,18 @@ describe('OneSync application shell', () => {
     )
 
     expect(await screen.findByText('Sync complete: 25 copied, 0 unchanged, 0 skipped')).toBeTruthy()
+
+    act(() =>
+      emitProgress?.({
+        profileId: 'profile-1',
+        runId: 'run-1',
+        scanId: 1,
+        phase: 'copying',
+        scanned: 25,
+        copied: 12,
+      }),
+    )
+    expect(screen.getByText('Sync complete: 25 copied, 0 unchanged, 0 skipped')).toBeTruthy()
   })
 
   it('refreshes_profile_progress_from_the_backend_while_a_fast_run_is_active', async () => {
@@ -1402,6 +1447,45 @@ describe('OneSync application shell', () => {
     act(() => emitProgress?.(completedBatch))
 
     expect(await screen.findByText(/Copying: 25\/25 checked, 25 copied/)).toBeTruthy()
+  })
+
+  it('keeps Pause all enabled when an idle startup snapshot arrives after a run starts', async () => {
+    configureHistoryDesktop()
+    desktopApi.listProfiles.mockResolvedValue([
+      {
+        id: 'profile-1',
+        name: 'Archive',
+        source: 'C:/Source',
+        destination: 'D:/Destination',
+        mode: 'one-way',
+        status: 'idle',
+      },
+    ])
+    let finishStartup!: () => void
+    desktopApi.getRuntimeStatus
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishStartup = () => resolve({ profiles: 1, running: 0, lastUpdated: null })
+          }),
+      )
+      .mockResolvedValue({ profiles: 1, running: 1, lastUpdated: null })
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Profiles' }))
+    const pauseAll = await screen.findByRole('button', { name: 'Pause all' })
+    await act(async () => {
+      desktopApi.onSyncProgress.mock.calls[0][0]({
+        profileId: 'profile-1',
+        runId: 'run-1',
+        scanId: 0,
+        phase: 'started',
+        scanned: 0,
+        copied: 0,
+      })
+    })
+    expect(pauseAll.hasAttribute('disabled')).toBe(false)
+    await act(async () => finishStartup())
+    expect(pauseAll.hasAttribute('disabled')).toBe(false)
   })
 
   it('enables Pause all after a live sync run starts', async () => {
@@ -1581,6 +1665,38 @@ describe('OneSync application shell', () => {
     await act(async () => resolveOld({ filesToday: 80, totalFiles: 172, daysStored: 2 }))
     expect(screen.getByText('173', { exact: true })).toBeTruthy()
     expect(screen.queryByText('172', { exact: true })).toBeNull()
+  })
+
+  it('keeps live recent activity when the startup History read arrives late', async () => {
+    configureHistoryDesktop([
+      {
+        eventId: 'live-copy',
+        time: '2026-11-12T08:00:00Z',
+        syncId: 'profile-1',
+        level: 'success',
+        messageKey: 'copiedFile',
+        filePath: 'C:/Source/report.txt',
+      },
+    ])
+    let finishStartup!: (value: { items: [] }) => void
+    desktopApi.queryHistory.mockImplementationOnce(
+      () => new Promise((resolve) => (finishStartup = resolve)),
+    )
+    render(<App />)
+    const emitProgress = desktopApi.onSyncProgress.mock.calls[0][0]
+    act(() =>
+      emitProgress({
+        profileId: 'profile-1',
+        runId: 'run-live-copy',
+        scanId: 1,
+        phase: 'copying',
+        scanned: 1,
+        copied: 1,
+      }),
+    )
+    expect(await screen.findByText('report.txt')).toBeTruthy()
+    await act(async () => finishStartup({ items: [] }))
+    expect(screen.getByText('report.txt')).toBeTruthy()
   })
 
   it('refreshes Overview metrics and recent activity after live sync progress', async () => {
@@ -1941,6 +2057,34 @@ describe('OneSync application shell', () => {
 
     await screen.findByRole('alert')
     expect(notifications.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('does not replay copies made while settings were unavailable after an import', async () => {
+    configureHistoryDesktop()
+    desktopApi.getSettings.mockRejectedValueOnce(new Error('unavailable'))
+    dialogApi.open.mockResolvedValue('C:/Fixtures/import.json')
+    desktopApi.importLegacySettings.mockResolvedValue({
+      settings: { theme: 'light', language: 'en', notificationsEnabled: true },
+      profilesImported: 0,
+      historyEventsImported: 0,
+    })
+    await act(async () => {
+      render(<App />)
+    })
+    const emitCopy = () =>
+      desktopApi.onCopyActivity.mock.calls[0][0]({
+        profileId: 'profile-1',
+        messageKey: 'copiedFile',
+        detail: 'report.txt',
+      })
+    act(emitCopy)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import settings' }))
+    })
+    expect(notificationApi.sendNotification).not.toHaveBeenCalled()
+    act(emitCopy)
+    expect(notificationApi.sendNotification).toHaveBeenCalledTimes(1)
   })
 
   it('shows a localized OS notification for an enabled successful copy event', async () => {
@@ -4730,6 +4874,9 @@ describe('OneSync application shell', () => {
     let callCount = desktopApi.queryHistory.mock.calls.length
 
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.input(screen.getByLabelText('From'), { target: { value: '0999-12-31' } })
+    expect(screen.getByText('Enter a complete, valid date in the displayed format.')).toBeTruthy()
+    expect(desktopApi.queryHistory).toHaveBeenCalledTimes(callCount)
     fireEvent.input(screen.getByLabelText('From'), { target: { value: '2026-11-12' } })
     fireEvent.input(screen.getByLabelText('To'), { target: { value: '2026-11-02' } })
     expect(screen.getByRole('alert').textContent).toBe('Start date must not be after end date.')
