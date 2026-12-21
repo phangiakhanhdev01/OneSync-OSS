@@ -1,5 +1,15 @@
 # OneSync Release Notes
 
+## 1.0.11 - 2026-12-21
+
+### More reliable sync results and remote access
+
+- With “Newest file” selected, two-way sync keeps the later modification time when both files have identical content.
+- OneSync detects stop requests and disconnected folders even at the end of a sync. The Overview page keeps the latest status and recent activity when refreshes overlap.
+- An interrupted save no longer blocks the next settings update. Retrying an import after clearing History preserves previously recorded sync totals.
+- Desktop and remote History filters now reject the same unsupported dates.
+- Remote access keeps the last visible History results if a refresh fails. If the host sends an unreadable reply to a change, OneSync reports the outcome as unknown and does not repeat the request.
+
 ## 1.0.10 - 2026-12-18
 
 ### Fix false sync errors on Windows rescans
