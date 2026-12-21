@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.0.10"
+version = "1.0.11"
 description = "Real-time local file synchronization"
 authors = ["OneSync"]
 license = "MIT"

@@ -2,6 +2,31 @@
   "developer": "OneSync",
   "releases": [
     {
+      "version": "1.0.11",
+      "date": "2026-12-21",
+      "draft": false,
+      "title": {
+        "en": "More reliable sync results and remote access",
+        "vi": "Kết quả đồng bộ chính xác hơn và truy cập từ xa ổn định hơn"
+      },
+      "items": {
+        "en": [
+          "With “Newest file” selected, two-way sync keeps the later modification time when both files have identical content.",
+          "OneSync detects stop requests and disconnected folders even at the end of a sync. The Overview page keeps the latest status and recent activity when refreshes overlap.",
+          "An interrupted save no longer blocks the next settings update. Retrying an import after clearing History preserves previously recorded sync totals.",
+          "Desktop and remote History filters now reject the same unsupported dates.",
+          "Remote access keeps the last visible History results if a refresh fails. If the host sends an unreadable reply to a change, OneSync reports the outcome as unknown and does not repeat the request."
+        ],
+        "vi": [
+          "Khi bạn chọn “Tệp mới nhất”, tính năng đồng bộ hai chiều sẽ giữ thời gian sửa đổi mới hơn nếu hai tệp có nội dung giống nhau.",
+          "OneSync phát hiện yêu cầu dừng và tình trạng mất kết nối với thư mục ngay cả ở cuối lượt đồng bộ. Trang Tổng quan giữ trạng thái và hoạt động mới nhất khi nhiều lần làm mới diễn ra cùng lúc.",
+          "Nếu quá trình lưu bị gián đoạn, bạn vẫn có thể lưu cài đặt ở lần tiếp theo. Khi bạn nhập lại dữ liệu sau khi xóa Lịch sử, OneSync giữ nguyên tổng số tệp đã đồng bộ trước đó.",
+          "Bộ lọc Lịch sử trên ứng dụng Desktop và trang Truy cập từ xa đều từ chối các ngày nằm ngoài phạm vi hỗ trợ.",
+          "Trang Truy cập từ xa giữ lại kết quả Lịch sử đang hiển thị nếu không thể làm mới. Nếu không đọc được phản hồi của máy chủ sau khi bạn thực hiện thay đổi, OneSync báo chưa xác định được kết quả và không gửi lại yêu cầu."
+        ]
+      }
+    },
+    {
       "version": "1.0.10",
       "date": "2026-12-18",
       "draft": false,
