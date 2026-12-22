@@ -145,7 +145,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `log` | `0.4.35` | `MIT OR Apache-2.0` | The Rust Project Developers | <https://github.com/rust-lang/log> |
 | `markup5ever` | `0.40.0` | `MIT OR Apache-2.0` | The html5ever Project Developers | <https://github.com/servo/html5ever> |
 | `matchit` | `0.8.4` | `MIT AND BSD-3-Clause` | Ibraheem Ahmed | <https://github.com/ibraheemdev/matchit> |
-| `mdns-sd` | `0.22.1` | `Apache-2.0 OR MIT` | Han Xu | <https://github.com/keepsimple1/mdns-sd> |
+| `mdns-sd` | `0.23.1` | `Apache-2.0 OR MIT` | Han Xu | <https://github.com/keepsimple1/mdns-sd> |
 | `memchr` | `2.8.4` | `Unlicense OR MIT` | Andrew Gallant; bluss | <https://github.com/BurntSushi/memchr> |
 | `mime` | `0.3.18` | `MIT OR Apache-2.0` | Sean McArthur | <https://github.com/hyperium/mime> |
 | `mime_guess` | `2.0.5` | `MIT` | Austin Bonander | <https://github.com/abonander/mime_guess> |
@@ -314,7 +314,6 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `winapi-util` | `0.1.11` | `Unlicense OR MIT` | Andrew Gallant | <https://github.com/BurntSushi/winapi-util> |
 | `window-vibrancy` | `0.8.1` | `Apache-2.0 OR MIT` | Tauri Programme within The Commons Conservancy | <https://github.com/tauri-apps/tauri-plugin-vibrancy> |
 | `windows` | `0.62.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
-| `windows_x86_64_msvc` | `0.52.6` | `MIT OR Apache-2.0` | Microsoft | <https://github.com/microsoft/windows-rs> |
 | `windows-collections` | `0.3.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-core` | `0.62.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-future` | `0.3.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
@@ -330,9 +329,7 @@ Cargo target: `x86_64-pc-windows-msvc` (normal dependency edges). npm scope: pro
 | `windows-strings` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-strings` | `0.5.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-sys` | `0.101.0` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
-| `windows-sys` | `0.52.0` | `MIT OR Apache-2.0` | Microsoft | <https://github.com/microsoft/windows-rs> |
 | `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
-| `windows-targets` | `0.52.6` | `MIT OR Apache-2.0` | Microsoft | <https://github.com/microsoft/windows-rs> |
 | `windows-threading` | `0.2.1` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `windows-version` | `0.1.7` | `MIT OR Apache-2.0` |  | <https://github.com/microsoft/windows-rs> |
 | `winnow` | `1.0.5` | `MIT` |  | <https://github.com/winnow-rs/winnow> |
@@ -8109,7 +8106,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Text 112: `LICENSE-APACHE`
 
-Used by: `Cargo mdns-sd@0.22.1`
+Used by: `Cargo mdns-sd@0.23.1`
 
 ````text
                               Apache License
@@ -8317,7 +8314,7 @@ limitations under the License.
 
 ### Text 113: `LICENSE-MIT`
 
-Used by: `Cargo mdns-sd@0.22.1`
+Used by: `Cargo mdns-sd@0.23.1`
 
 ````text
 MIT License
@@ -14681,7 +14678,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ### Text 222: `license-apache-2.0`
 
-Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.52.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-targets@0.52.6`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `Cargo windows_x86_64_msvc@0.52.6`
+Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`
 
 ````text
                                  Apache License
@@ -14889,7 +14886,7 @@ Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo 
 
 ### Text 223: `license-mit`
 
-Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.52.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-targets@0.52.6`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `Cargo windows_x86_64_msvc@0.52.6`, `npm @types/react-dom@19.3.0`, `npm @types/react@19.3.4`
+Used by: `Cargo windows-collections@0.3.2`, `Cargo windows-core@0.62.2`, `Cargo windows-future@0.3.2`, `Cargo windows-implement@0.60.2`, `Cargo windows-interface@0.59.3`, `Cargo windows-link@0.101.0`, `Cargo windows-link@0.2.1`, `Cargo windows-numerics@0.3.1`, `Cargo windows-registry@0.101.0`, `Cargo windows-registry@0.6.1`, `Cargo windows-result@0.101.0`, `Cargo windows-result@0.4.1`, `Cargo windows-strings@0.101.0`, `Cargo windows-strings@0.5.1`, `Cargo windows-sys@0.101.0`, `Cargo windows-sys@0.61.2`, `Cargo windows-threading@0.2.1`, `Cargo windows-version@0.1.7`, `Cargo windows@0.62.2`, `npm @types/react-dom@19.3.0`, `npm @types/react@19.3.4`
 
 ````text
     MIT License

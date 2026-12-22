@@ -28,7 +28,7 @@ argon2 = { version = "0.6", features = ["getrandom"] }
 futures-util = "0.3"
 icu_locale_core = { version = "2.4", features = ["alloc"] }
 if-addrs = "0.16.0"
-mdns-sd = "0.22.0"
+mdns-sd = "0.23.1"
 mime_guess = "2.0.5"
 rcgen = { version = "0.14", features = ["x509-parser"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
