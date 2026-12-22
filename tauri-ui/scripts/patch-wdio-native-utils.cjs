@@ -24,7 +24,7 @@ function requireExpectedVersion(root, name, expectedVersion) {
 
 const tauriServiceEntry = require.resolve('@wdio/tauri-service')
 const tauriServiceRoot = packageRoot(tauriServiceEntry)
-requireExpectedVersion(tauriServiceRoot, '@wdio/tauri-service', '2.0.0-next.2')
+requireExpectedVersion(tauriServiceRoot, '@wdio/tauri-service', '2.0.0-next.5')
 
 // Check the upstream extractor before writing any compatibility patches.
 for (const relativePath of ['dist/cjs/index.js', 'dist/esm/index.js']) {
