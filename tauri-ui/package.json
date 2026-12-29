@@ -34,7 +34,7 @@
     "lint:css": "stylelint \"src/**/*.css\""
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/inter": "^6.0.0",
     "@maskito/core": "5.7.0",
     "@maskito/kit": "5.7.0",
     "@maskito/react": "5.7.0",
